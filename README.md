@@ -1,6 +1,6 @@
 ## État actuel
 
-Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, serveur HTTP avec les routes `/` et `POST /message`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat.db`). Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
+Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, page d'accueil HTML/CSS embarquée (`go:embed`), serveur HTTP avec les routes `GET /api/v1/messages`, `GET /api/v1/peers` et `POST /api/v1/message`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat.db`). Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
 
 ## Utilisation
 
@@ -35,10 +35,9 @@ Changer le chemin de la base SQLite (optionnel) :
 ```
 
 Cibles Makefile disponibles :
-- `make build` — compile le binaire dans `bin/uchat`
-- `make run` — lance le serveur (bloquant)
-- `make vet` — exécute `go vet`
-- `make test` — exécute `go test`
-- `make clean` — supprime le binaire et la base SQLite
-- `make fmt` — formate le code
-- `make testdb` — exécute un test SQLite (optionnel)
+- `- `make build` — compile le binaire dans `bin/uchat`
+- `- `make run` — lance le serveur (bloquant)
+- `- `make vet` — exécute `go vet`
+- `- `make test` — exécute `go test`
+- `- `make clean` — supprime le binaire et la base SQLite
+- `- `make fmt` — formate le code

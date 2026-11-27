@@ -1,9 +1,39 @@
 package web
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+
+	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
+)
+
+//go:embed static/index.html
+var indexHTMLRaw []byte
+
+//go:embed static/style.css
+var styleCSS []byte
+
+//go:embed static/uchat.js
+var uchatJSRaw []byte
+
+// inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
+// so the client form's byte limit and the server-side limit never drift apart.
+func inject(raw []byte) []byte {
+	return bytes.ReplaceAll(
+		raw,
+		[]byte("{{MAX_MESSAGE_SIZE}}"),
+		[]byte(strconv.Itoa(server.MaxMessageSize)),
+	)
+}
+
+var (
+	indexHTML = inject(indexHTMLRaw)
+	uchatJS   = inject(uchatJSRaw)
 )
 
 // Sender is anything able to send a message to a peer address.
@@ -11,19 +41,67 @@ type Sender interface {
 	SendMsg(address, msg string) error
 }
 
+// MessageLister lists stored messages.
+type MessageLister interface {
+	Messages() ([]store.Message, error)
+}
+
+// PeerLister lists known peer addresses.
+type PeerLister interface {
+	Peers() []string
+}
+
 type messageRequest struct {
 	Adresse string `json:"adresse"`
 	Message string `json:"message"`
 }
 
-// New creates an HTTP server listening on addr that serves "hello world" on /
-// and accepts POST /message with a JSON body { "adresse": "...", "message": "..." }.
-func New(addr string, sender Sender) *http.Server {
+// New creates the web server:
+//   - GET /                  homepage (embedded HTML/CSS/JS)
+//   - GET /style.css         embedded stylesheet
+//   - GET /uchat.js          embedded client script
+//   - GET /api/v1/messages   all stored messages as JSON
+//   - GET /api/v1/peers      known peer addresses as JSON
+//   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
+func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *http.Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintln(w, "hello world")
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(indexHTML)
 	})
-	mux.HandleFunc("/message", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/style.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(styleCSS)
+	})
+	mux.HandleFunc("/uchat.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Write(uchatJS)
+	})
+	mux.HandleFunc("/api/v1/messages", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		msgs, err := messages.Messages()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, msgs)
+	})
+	mux.HandleFunc("/api/v1/peers", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, peers.Peers())
+	})
+	mux.HandleFunc("/api/v1/message", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -33,6 +111,10 @@ func New(addr string, sender Sender) *http.Server {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if len(req.Message) > server.MaxMessageSize {
+			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if err := sender.SendMsg(req.Adresse, req.Message); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -40,8 +122,16 @@ func New(addr string, sender Sender) *http.Server {
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprintln(w, "message sent")
 	})
+
 	return &http.Server{
 		Addr:    addr,
 		Handler: mux,
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

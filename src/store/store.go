@@ -13,6 +13,14 @@ type Store struct {
 	db *sql.DB
 }
 
+// Message is a stored chat message.
+type Message struct {
+	ID        int64  `json:"id"`
+	Timestamp string `json:"timestamp"`
+	Sender    string `json:"sender"`
+	Message   string `json:"message"`
+}
+
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -32,6 +40,30 @@ func (s *Store) Record(sender, message string) error {
 	const q = "INSERT INTO message (timestamp, sender, message) VALUES (?, ?, ?)"
 	_, err := s.db.Exec(q, timestamp(), sender, message)
 	return err
+}
+
+// Messages returns all stored messages in chronological order.
+func (s *Store) Messages() ([]Message, error) {
+	const q = `SELECT id, timestamp, sender, message
+		FROM message ORDER BY id ASC`
+	rows, err := s.db.Query(q)
+	if err != nil {
+		return nil, fmt.Errorf("query messages: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Message, 0)
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message); err != nil {
+			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Close closes the database.

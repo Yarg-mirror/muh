@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>uchat — decentralized chat</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <h1>uchat</h1>
+    </div>
+    <p class="tagline">Decentralized peer-to-peer chat over UDP</p>
+  </header>
+
+  <main class="layout">
+    <section class="card send">
+      <h2>Send a message</h2>
+      <form id="send-form">
+        <label for="peer">Peer</label>
+        <select id="peer" name="peer" required>
+          <option value="" disabled selected>Choose a peer…</option>
+        </select>
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="3"
+                  placeholder="Type something…" required></textarea>
+        <div class="counter" id="counter">0 / {{MAX_MESSAGE_SIZE}} bytes</div>
+        <button type="submit">Send</button>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card feed">
+      <h2>Recent messages</h2>
+      <ul id="messages" class="messages">
+        <li class="empty">No messages yet.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="footer">uchat · vanilla · go:embed</footer>
+
+  <script src="/uchat.js"></script>
+</body>
+</html>

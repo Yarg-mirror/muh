@@ -1,0 +1,137 @@
+const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
+
+function byteLength(s) {
+  return new TextEncoder().encode(s).length;
+}
+
+function updateCounter(messageEl, counterEl) {
+  const bytes = byteLength(messageEl.value);
+  counterEl.textContent = bytes + ' / ' + MAX_BYTES + ' bytes';
+  counterEl.classList.toggle('over', bytes > MAX_BYTES);
+  return bytes <= MAX_BYTES;
+}
+
+async function loadJSON(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return await res.json();
+}
+
+function renderPeers(peers) {
+  const peerSelect = document.getElementById('peer');
+  const status = document.getElementById('status');
+  peerSelect.textContent = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  placeholder.textContent = 'Choose a peer…';
+  peerSelect.appendChild(placeholder);
+  for (const p of peers) {
+    const opt = document.createElement('option');
+    opt.value = p;
+    opt.textContent = p;
+    peerSelect.appendChild(opt);
+  }
+  if (!peers.length) {
+    status.textContent = 'No known peers yet.';
+    status.className = 'status error';
+  }
+}
+
+function render(items) {
+  const list = document.getElementById('messages');
+  list.textContent = '';
+  if (!items.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No messages yet.';
+    list.appendChild(li);
+    return;
+  }
+  for (const m of items) {
+    const li = document.createElement('li');
+    li.className = 'msg';
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+
+    const sender = document.createElement('span');
+    sender.className = 'sender';
+    sender.textContent = m.sender;
+
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = m.timestamp;
+
+    meta.append(sender, time);
+
+    const body = document.createElement('p');
+    body.className = 'body';
+    body.textContent = m.message;
+
+    li.append(meta, body);
+    list.appendChild(li);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+async function load(messageEl, counterEl) {
+  const status = document.getElementById('status');
+  try {
+    const [msgs, peers] = await Promise.all([
+      loadJSON('/api/v1/messages'),
+      loadJSON('/api/v1/peers'),
+    ]);
+    render(msgs);
+    renderPeers(peers);
+    updateCounter(messageEl, counterEl);
+  } catch (err) {
+    status.textContent = 'Failed to load: ' + err.message;
+    status.className = 'status error';
+  }
+}
+
+function init() {
+  const form = document.getElementById('send-form');
+  const peerSelect = document.getElementById('peer');
+  const status = document.getElementById('status');
+  const messageEl = document.getElementById('message');
+  const counterEl = document.getElementById('counter');
+
+  messageEl.addEventListener('input', () => updateCounter(messageEl, counterEl));
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const address = peerSelect.value.trim();
+    const message = messageEl.value.trim();
+    if (!address || !message) return;
+    if (!updateCounter(messageEl, counterEl)) {
+      status.textContent = 'Message too large: ' + byteLength(messageEl.value) +
+        ' bytes (max ' + MAX_BYTES + ').';
+      status.className = 'status error';
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adresse: address, message: message })
+      });
+      if (!res.ok) throw new Error(await res.text());
+      messageEl.value = '';
+      updateCounter(messageEl, counterEl);
+      status.textContent = 'Message sent to ' + address + '.';
+      status.className = 'status ok';
+      await load(messageEl, counterEl);
+    } catch (err) {
+      status.textContent = 'Send failed: ' + err.message;
+      status.className = 'status error';
+    }
+  });
+
+  updateCounter(messageEl, counterEl);
+  load(messageEl, counterEl);
+}
+
+init();

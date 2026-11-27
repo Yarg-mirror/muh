@@ -43,7 +43,7 @@ func main() {
 	srv := mustServer(cfg.port, st)
 	defer srv.Close()
 
-	run(cfg, srv)
+	run(cfg, srv, st)
 }
 
 func mustServer(port int, st *store.Store) *server.Server {
@@ -55,12 +55,12 @@ func mustServer(port int, st *store.Store) *server.Server {
 	return srv
 }
 
-func run(cfg config, srv *server.Server) {
+func run(cfg config, srv *server.Server, st *store.Store) {
 	connectPeers(srv, cfg.peers)
 	go srv.Serve()
 	go srv.StartPing(cfg.pingInterval)
 
-	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv)
+	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
 	waitForShutdown(startWebServer(webServer))
 	shutdownWeb(webServer)
 }

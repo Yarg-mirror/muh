@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net"
+	"sort"
 	"time"
 )
 
@@ -11,12 +12,20 @@ type Recorder interface {
 	Record(sender, message string) error
 }
 
+// PeerLister lists the known peer addresses.
+type PeerLister interface {
+	Peers() []string
+}
+
+// MaxMessageSize is the UDP read buffer size and maximum chat payload.
+const MaxMessageSize = 1200
+
 // Server is a UDP server that listens on its own port and exchanges
 // messages with a list of peers (decentralized P2P).
 type Server struct {
 	Port     int
 	Conn     *net.UDPConn
-	Peers    map[string]*net.UDPAddr
+	peers    map[string]*net.UDPAddr
 	recorder Recorder
 }
 
@@ -29,7 +38,7 @@ func New(port int, recorder Recorder) (*Server, error) {
 	return &Server{
 		Port:     port,
 		Conn:     conn,
-		Peers:    make(map[string]*net.UDPAddr),
+		peers:    make(map[string]*net.UDPAddr),
 		recorder: recorder,
 	}, nil
 }
@@ -37,7 +46,7 @@ func New(port int, recorder Recorder) (*Server, error) {
 // Serve runs the receive loop and handles incoming messages.
 func (s *Server) Serve() {
 	fmt.Printf("UDP server listening on :%d\n", s.Port)
-	buf := make([]byte, 4096)
+	buf := make([]byte, MaxMessageSize)
 	for {
 		n, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
@@ -63,20 +72,20 @@ func (s *Server) handle(remote *net.UDPAddr, msg string, n int) {
 
 // Connect adds a peer server address to the peer list.
 func (s *Server) Connect(server string) error {
-	if _, ok := s.Peers[server]; ok {
+	if _, ok := s.peers[server]; ok {
 		return nil
 	}
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
-	s.Peers[server] = addr
+	s.peers[server] = addr
 	return nil
 }
 
 // SendMsg sends msg to the peer at the given server address.
 func (s *Server) SendMsg(server string, msg string) error {
-	addr, ok := s.Peers[server]
+	addr, ok := s.peers[server]
 	if !ok {
 		return fmt.Errorf("server not connected to %s", server)
 	}
@@ -93,7 +102,7 @@ func (s *Server) StartPing(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for range ticker.C {
-		for server := range s.Peers {
+		for server := range s.peers {
 			if err := s.SendMsg(server, "ping"); err != nil {
 				fmt.Printf("failed to send ping to %s: %v\n", server, err)
 			}
@@ -114,6 +123,16 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 // Close closes the server connection.
 func (s *Server) Close() error {
 	return s.Conn.Close()
+}
+
+// Peers returns the sorted list of known peer addresses.
+func (s *Server) Peers() []string {
+	out := make([]string, 0, len(s.peers))
+	for addr := range s.peers {
+		out = append(out, addr)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *Server) recordIfChat(sender, msg string) {
