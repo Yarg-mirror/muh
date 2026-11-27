@@ -20,7 +20,8 @@ forwarding entre nodes).
 - Lorsqu'un node reçoit un `"ping"`, il répond `"pong"` à l'expéditeur uniquement.
 - Les actions d'envoi et de réception sont journalisées sur la sortie standard.
 - Un serveur HTTP écoute sur `-web-port` (défaut 8080). La route `/` renvoie
-  `hello world`.
+  `hello world` et la route `POST /message` envoie un message à un peer. Le serveur
+  UDP est exposé au package web via l'interface `Sender` (`SendMsg`).
 - La goroutine principale ne fait aucun travail réseau : les serveurs UDP et HTTP
   tournent chacun dans leur propre goroutine. `main` attend un signal (ou une erreur
   fatale du serveur HTTP), puis coordonne l'arrêt gracieux.
@@ -69,6 +70,8 @@ Changer le port web :
 ```bash
 ./bin/uchat -port 34567 -web-port 9090
 curl http://127.0.0.1:9090/
+curl -X POST http://127.0.0.1:9090/message \
+  -d '{"adresse":"127.0.0.1:34568","message":"hello peer"}'
 ```
 
 Cibles Makefile disponibles :
@@ -82,6 +85,6 @@ Cibles Makefile disponibles :
 ## État actuel
 
 Application minimale fonctionnelle : découverte statique des peers, échange
-bidirectionnel `ping`/`pong` sur UDP, serveur HTTP minimal avec la route `/`,
-arrêt gracieux sur signal. Aucun protocole de découverte dynamique, aucun routage de
-messages entre nodes non connectés directement.
+bidirectionnel `ping`/`pong` sur UDP, serveur HTTP avec les routes `/` et
+`POST /message`, arrêt gracieux sur signal. Aucun protocole de découverte dynamique,
+aucun routage de messages entre nodes non connectés directement.
