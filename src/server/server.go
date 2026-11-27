@@ -9,8 +9,8 @@ import (
 // Server is a UDP server that listens on its own port and exchanges
 // messages with a list of peers (decentralized P2P).
 type Server struct {
-	Port int
-	Conn *net.UDPConn
+	Port  int
+	Conn  *net.UDPConn
 	Peers map[string]*net.UDPAddr
 }
 
@@ -20,7 +20,11 @@ func New(port int) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
-	return &Server{Port: port, Conn: conn, Peers: make(map[string]*net.UDPAddr)}, nil
+	return &Server{
+		Port:  port,
+		Conn:  conn,
+		Peers: make(map[string]*net.UDPAddr),
+	}, nil
 }
 
 // Serve runs the receive loop and answers ping messages.
