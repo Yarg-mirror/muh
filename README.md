@@ -1,1 +1,63 @@
 # uchat
+
+UDP peer-to-peer application minimale en Go.
+
+## Description
+
+`uchat` est un serveur UDP qui lance un node capable d'envoyer et de recevoir des messages `ping`/`pong` vers plusieurs peers connectés. Chaque instance est indépendante : elle écoute sur son propre port UDP, maintient sa liste de peers, et répond directement à l'émetteur d'un message (aucun relais, aucun forwarding entre nodes).
+
+## Fonctionnement
+
+- Chaque node lie une socket UDP sur le port donné par `-port`.
+- La liste des peers est fournie via `-peers` (adresses `ip:port`, séparées par des virgules ou des espaces).
+- À intervalles réguliers (`-ping-interval`, défaut 10s), chaque node envoie `"ping"` à tous ses peers.
+- Lorsqu'un node reçoit un `"ping"`, il répond `"pong"` à l'expéditeur uniquement.
+- Les actions d'envoi et de réception sont journalisées sur la sortie standard.
+- L'arrêt propre se fait sur `SIGINT` / `SIGTERM` (Ctrl+C).
+
+## Arborescence
+
+```
+uchat/
+├── go.mod
+├── Makefile
+├── README.md
+├── bin/               # binaires compilés
+├── src/
+│   ├── main.go        # point d'entrée (flags, boucle de signaux)
+│   └── server/        # package serveur (écoute, connect, ping, pong, shutdown gracieux)
+```
+
+## Utilisation
+
+Compiler :
+
+```bash
+make build
+```
+
+Lancer un node sur le port 34567 sans peer :
+
+```bash
+./bin/uchat -port 34567
+```
+
+Lancer plusieurs nodes connectés entre eux (exemple 3 nodes) :
+
+```bash
+./bin/uchat -port 34567 -peers "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 5s &
+./bin/uchat -port 34568 -peers "127.0.0.1:34567,127.0.0.1:34569" -ping-interval 7s &
+./bin/uchat -port 34569 -peers "127.0.0.1:34567,127.0.0.1:34568" -ping-interval 9s &
+```
+
+Cibles Makefile disponibles :
+
+- `make build` — compile le binaire dans `bin/uchat`
+- `make run` — lance le serveur (bloquant)
+- `make vet` — exécute `go vet`
+- `make test` — exécute `go test`
+- `make clean` — supprime le binaire
+
+## État actuel
+
+Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, arrêt gracieux sur signal. Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
