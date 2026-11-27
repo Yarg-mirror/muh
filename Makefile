@@ -18,4 +18,4 @@ test:
 	go test ./src
 
 clean:
-	rm -f $(BINARY)
+	rm -rf ./bin

@@ -6,28 +6,35 @@ import (
 	"time"
 )
 
+// Recorder stores non-ping/pong messages (sent or received).
+type Recorder interface {
+	Record(sender, message string) error
+}
+
 // Server is a UDP server that listens on its own port and exchanges
 // messages with a list of peers (decentralized P2P).
 type Server struct {
-	Port  int
-	Conn  *net.UDPConn
-	Peers map[string]*net.UDPAddr
+	Port     int
+	Conn     *net.UDPConn
+	Peers    map[string]*net.UDPAddr
+	recorder Recorder
 }
 
 // New creates a UDP server bound to the given port.
-func New(port int) (*Server, error) {
+func New(port int, recorder Recorder) (*Server, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
 	return &Server{
-		Port:  port,
-		Conn:  conn,
-		Peers: make(map[string]*net.UDPAddr),
+		Port:     port,
+		Conn:     conn,
+		Peers:    make(map[string]*net.UDPAddr),
+		recorder: recorder,
 	}, nil
 }
 
-// Serve runs the receive loop and answers ping messages.
+// Serve runs the receive loop and handles incoming messages.
 func (s *Server) Serve() {
 	fmt.Printf("UDP server listening on :%d\n", s.Port)
 	buf := make([]byte, 4096)
@@ -36,13 +43,21 @@ func (s *Server) Serve() {
 		if err != nil {
 			return
 		}
-		msg := string(buf[:n])
-		fmt.Printf("received %d bytes from %s: %s\n", n, remote, msg)
-		if msg == "ping" {
-			if err := s.Respond(remote, []byte("pong")); err != nil {
-				fmt.Printf("failed to respond: %v\n", err)
-			}
+		s.handle(remote, string(buf[:n]), n)
+	}
+}
+
+func (s *Server) handle(remote *net.UDPAddr, msg string, n int) {
+	fmt.Printf("received %d bytes from %s: %s\n", n, remote, msg)
+	switch msg {
+	case "ping":
+		if err := s.Respond(remote, []byte("pong")); err != nil {
+			fmt.Printf("failed to respond: %v\n", err)
 		}
+	case "pong":
+		return
+	default:
+		s.recordIfChat(remote.String(), msg)
 	}
 }
 
@@ -69,6 +84,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 		return err
 	}
 	fmt.Printf("sent %d bytes to %s: %s\n", len(msg), server, msg)
+	s.recordIfChat(server, msg)
 	return nil
 }
 
@@ -91,10 +107,20 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 		return err
 	}
 	fmt.Printf("sent %d bytes to %s: %s\n", len(data), remote, data)
+	s.recordIfChat(remote.String(), string(data))
 	return nil
 }
 
 // Close closes the server connection.
 func (s *Server) Close() error {
 	return s.Conn.Close()
+}
+
+func (s *Server) recordIfChat(sender, msg string) {
+	if msg == "ping" || msg == "pong" || s.recorder == nil {
+		return
+	}
+	if err := s.recorder.Record(sender, msg); err != nil {
+		fmt.Printf("failed to record message: %v\n", err)
+	}
 }

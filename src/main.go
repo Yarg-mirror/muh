@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
 	"github.com/kane/uchat/src/web"
 )
 
@@ -26,18 +27,35 @@ type config struct {
 	peers        string
 	pingInterval time.Duration
 	webPort      int
+	dbPath       string
 }
 
 func main() {
 	cfg := parseFlags()
 
-	srv, err := server.New(cfg.port)
+	st, err := store.Open(cfg.dbPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open database: %v\n", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	srv := mustServer(cfg.port, st)
+	defer srv.Close()
+
+	run(cfg, srv)
+}
+
+func mustServer(port int, st *store.Store) *server.Server {
+	srv, err := server.New(port, st)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to start server: %v\n", err)
 		os.Exit(1)
 	}
-	defer srv.Close()
+	return srv
+}
 
+func run(cfg config, srv *server.Server) {
 	connectPeers(srv, cfg.peers)
 	go srv.Serve()
 	go srv.StartPing(cfg.pingInterval)
@@ -53,12 +71,14 @@ func parseFlags() config {
 	ping := flag.Duration("ping-interval", defaultPingInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
+	db := flag.String("db", "uchat.db", "SQLite database path")
 	flag.Parse()
 	return config{
 		port:         *port,
 		peers:        *peers,
 		pingInterval: *ping,
 		webPort:      *webPort,
+		dbPath:       *db,
 	}
 }
 
