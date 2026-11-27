@@ -1,7 +1,7 @@
 package main
 
-import "fmt"
+import "github.com/kane/uchat/src/server"
 
 func main() {
-	fmt.Println("Hello, World!")
+	server.Start()
 }
