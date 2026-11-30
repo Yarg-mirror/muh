@@ -126,12 +126,26 @@ func (s *Server) Close() error {
 }
 
 // Peers returns the sorted list of known peer addresses.
+// Peers are sorted by port number numerically, then by address for ties.
 func (s *Server) Peers() []string {
-	out := make([]string, 0, len(s.peers))
-	for addr := range s.peers {
-		out = append(out, addr)
+	type peerEntry struct {
+		addr string
+		port int
 	}
-	sort.Strings(out)
+	entries := make([]peerEntry, 0, len(s.peers))
+	for addr, udpAddr := range s.peers {
+		entries = append(entries, peerEntry{addr: addr, port: udpAddr.Port})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].port != entries[j].port {
+			return entries[i].port < entries[j].port
+		}
+		return entries[i].addr < entries[j].addr
+	})
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.addr)
+	}
 	return out
 }
 

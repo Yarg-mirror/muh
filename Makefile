@@ -1,7 +1,5 @@
 BINARY := bin/uchat
 
-.PHONY: all build run vet test clean
-
 all: build
 
 build:
@@ -19,3 +17,7 @@ test:
 
 clean:
 	rm -rf ./bin
+	rm -f uchat.db
+
+fmt:
+	go fmt ./...
