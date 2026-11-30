@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -25,20 +26,29 @@ type Message struct {
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
+		slog.Error("failed to open database", "path", path, "error", err)
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1)
 	if err := createSchema(db); err != nil {
 		db.Close()
+		slog.Error("failed to create schema", "path", path, "error", err)
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db}
+	slog.Info("database opened", "path", path)
+	return s, nil
 }
 
 // Record inserts a non-ping/pong message with its UTC timestamp.
 func (s *Store) Record(sender, message string) error {
 	const q = "INSERT INTO message (timestamp, sender, message) VALUES (?, ?, ?)"
 	_, err := s.db.Exec(q, timestamp(), sender, message)
+	if err != nil {
+		slog.Error("failed to record message", "sender", sender, "error", err)
+		return err
+	}
+	slog.Debug("message recorded", "sender", sender, "message", message)
 	return err
 }
 
@@ -48,6 +58,7 @@ func (s *Store) Messages() ([]Message, error) {
 		FROM message ORDER BY id ASC`
 	rows, err := s.db.Query(q)
 	if err != nil {
+		slog.Error("failed to query messages", "error", err)
 		return nil, fmt.Errorf("query messages: %w", err)
 	}
 	defer rows.Close()
@@ -56,19 +67,27 @@ func (s *Store) Messages() ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message); err != nil {
+			slog.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
+		slog.Error("rows error after iteration", "error", err)
 		return nil, err
 	}
+	slog.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error {
-	return s.db.Close()
+	if err := s.db.Close(); err != nil {
+		slog.Error("failed to close database", "error", err)
+		return err
+	}
+	slog.Info("database closed")
+	return nil
 }
 
 func createSchema(db *sql.DB) error {
@@ -81,6 +100,7 @@ func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
+	slog.Debug("schema created/verified")
 	return nil
 }
 

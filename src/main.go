@@ -4,6 +4,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -29,27 +31,31 @@ type config struct {
 	pingInterval time.Duration
 	webPort      int
 	dbPath       string
+	logLevel     string
 }
 
 func main() {
 	cfg := parseFlags()
+	slog.SetDefault(newLogger(os.Stderr, cfg.logLevel))
+	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort)
 
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to open database: %v\n", err)
+		slog.Error("failed to open database", "error", err)
 		os.Exit(1)
 	}
 	defer st.Close()
 
 	srv, err := server.New(cfg.port, st)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to start server: %v\n", err)
+		slog.Error("failed to start server", "error", err)
 		os.Exit(1)
 	}
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to listen on web port %d: %v\n", cfg.webPort, err)
+		slog.Error("failed to listen on web port",
+			"port", cfg.webPort, "error", err)
 		os.Exit(1)
 	}
 
@@ -60,25 +66,29 @@ func main() {
 	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
 	go func() {
 		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintf(os.Stderr, "web server error: %v\n", err)
+			slog.Error("web server error", "error", err)
 		}
 	}()
+	slog.Info("web server listening", "port", cfg.webPort)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
-	fmt.Println("shutdown signal received, exiting...")
+	slog.Info("shutdown signal received, exiting...")
 
 	shutdownWeb(webServer)
 	srv.Close()
+	slog.Info("shutdown complete")
 }
 
 func shutdownWeb(webServer *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "web server shutdown error: %v\n", err)
+		slog.Error("web server shutdown error", "error", err)
+		return
 	}
+	slog.Info("web server shut down")
 }
 
 func parseFlags() config {
@@ -88,6 +98,8 @@ func parseFlags() config {
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
 	db := flag.String("db", "uchat.db", "SQLite database path")
+	logLevel := flag.String("log-level", "info",
+		"log level: debug, info, warn, error")
 	flag.Parse()
 	return config{
 		port:         *port,
@@ -95,13 +107,53 @@ func parseFlags() config {
 		pingInterval: *ping,
 		webPort:      *webPort,
 		dbPath:       *db,
+		logLevel:     *logLevel,
 	}
 }
 
 func connectPeers(srv *server.Server, peers string) {
 	for _, p := range strings.Fields(strings.ReplaceAll(peers, ",", " ")) {
 		if err := srv.Connect(p); err != nil {
-			fmt.Fprintf(os.Stderr, "failed to connect to peer %s: %v\n", p, err)
+			slog.Error("failed to connect to peer", "peer", p, "error", err)
 		}
+	}
+}
+
+func newLogger(w io.Writer, level string) *slog.Logger {
+	var lvl slog.Level
+	switch strings.ToLower(level) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	default:
+		lvl = slog.LevelInfo
+	}
+	opts := &slog.HandlerOptions{
+		Level: lvl,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.LevelKey {
+				if l, ok := a.Value.Any().(slog.Level); ok {
+					a.Value = slog.StringValue(levelName(l))
+				}
+			}
+			return a
+		},
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
+}
+
+func levelName(l slog.Level) string {
+	switch {
+	case l >= slog.LevelError:
+		return "ERROR"
+	case l >= slog.LevelWarn:
+		return "WARN"
+	case l >= slog.LevelInfo:
+		return "INFO"
+	default:
+		return "DEBUG"
 	}
 }

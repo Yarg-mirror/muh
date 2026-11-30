@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"sort"
 	"time"
@@ -28,23 +29,27 @@ type Server struct {
 func New(port int, recorder Recorder) (*Server, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
+		slog.Error("failed to listen on UDP port", "port", port, "error", err)
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
-	return &Server{
+	s := &Server{
 		Port:     port,
 		Conn:     conn,
 		peers:    make(map[string]*net.UDPAddr),
 		recorder: recorder,
-	}, nil
+	}
+	slog.Info("UDP server created", "port", port)
+	return s, nil
 }
 
 // Serve runs the receive loop and handles incoming messages.
 func (s *Server) Serve() {
-	fmt.Printf("UDP server listening on :%d\n", s.Port)
+	slog.Info("UDP server listen loop started", "port", s.Port)
 	buf := make([]byte, MaxMessageSize)
 	for {
 		n, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
+			slog.Error("UDP read error", "port", s.Port, "error", err)
 			return
 		}
 		s.handle(remote, string(buf[:n]))
@@ -52,13 +57,15 @@ func (s *Server) Serve() {
 }
 
 func (s *Server) handle(remote *net.UDPAddr, msg string) {
-	fmt.Printf("received %d bytes from %s: %s\n", len(msg), remote, msg)
+	slog.Debug("message received", "remote", remote.String(), "bytes", len(msg), "msg", msg)
 	switch msg {
 	case "ping":
+		slog.Debug("ping received", "remote", remote.String())
 		if err := s.Respond(remote, []byte("pong")); err != nil {
-			fmt.Printf("failed to respond: %v\n", err)
+			slog.Error("failed to respond to ping", "remote", remote.String(), "error", err)
 		}
 	case "pong":
+		slog.Debug("pong received", "remote", remote.String())
 		return
 	default:
 		s.recordIfChat(remote.String(), msg)
@@ -68,13 +75,16 @@ func (s *Server) handle(remote *net.UDPAddr, msg string) {
 // Connect adds a peer server address to the peer list.
 func (s *Server) Connect(server string) error {
 	if _, ok := s.peers[server]; ok {
+		slog.Debug("peer already known", "peer", server)
 		return nil
 	}
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
+		slog.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	s.peers[server] = addr
+	slog.Info("peer added", "peer", server)
 	return nil
 }
 
@@ -82,12 +92,14 @@ func (s *Server) Connect(server string) error {
 func (s *Server) SendMsg(server string, msg string) error {
 	addr, ok := s.peers[server]
 	if !ok {
+		slog.Warn("send skipped: peer not connected", "peer", server)
 		return fmt.Errorf("server not connected to %s", server)
 	}
 	if _, err := s.Conn.WriteToUDP([]byte(msg), addr); err != nil {
+		slog.Error("failed to send message", "peer", server, "msg", msg, "error", err)
 		return err
 	}
-	fmt.Printf("sent %d bytes to %s: %s\n", len(msg), server, msg)
+	slog.Info("message sent", "peer", server, "bytes", len(msg), "msg", msg)
 	s.recordIfChat(server, msg)
 	return nil
 }
@@ -96,10 +108,13 @@ func (s *Server) SendMsg(server string, msg string) error {
 func (s *Server) StartPing(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	slog.Info("ping loop started", "interval", interval.String())
 	for range ticker.C {
 		for server := range s.peers {
 			if err := s.SendMsg(server, "ping"); err != nil {
-				fmt.Printf("failed to send ping to %s: %v\n", server, err)
+				slog.Error("failed to send ping", "peer", server, "error", err)
+			} else {
+				slog.Debug("ping sent", "peer", server)
 			}
 		}
 	}
@@ -108,16 +123,22 @@ func (s *Server) StartPing(interval time.Duration) {
 // Respond sends data back to the sender of a message.
 func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
+		slog.Error("failed to respond", "remote", remote.String(), "data", string(data), "error", err)
 		return err
 	}
-	fmt.Printf("sent %d bytes to %s: %s\n", len(data), remote, data)
+	slog.Debug("response sent", "remote", remote.String(), "bytes", len(data), "data", string(data))
 	s.recordIfChat(remote.String(), string(data))
 	return nil
 }
 
 // Close closes the server connection.
 func (s *Server) Close() error {
-	return s.Conn.Close()
+	if err := s.Conn.Close(); err != nil {
+		slog.Error("failed to close UDP connection", "port", s.Port, "error", err)
+		return err
+	}
+	slog.Info("UDP server closed", "port", s.Port)
+	return nil
 }
 
 // Peers returns the sorted list of known peer addresses.
@@ -141,6 +162,7 @@ func (s *Server) Peers() []string {
 	for _, e := range entries {
 		out = append(out, e.addr)
 	}
+	slog.Debug("peers listed", "count", len(out))
 	return out
 }
 
@@ -149,6 +171,6 @@ func (s *Server) recordIfChat(sender, msg string) {
 		return
 	}
 	if err := s.recorder.Record(sender, msg); err != nil {
-		fmt.Printf("failed to record message: %v\n", err)
+		slog.Error("failed to record message", "sender", sender, "msg", msg, "error", err)
 	}
 }
