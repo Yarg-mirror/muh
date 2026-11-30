@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -40,10 +41,37 @@ func main() {
 	}
 	defer st.Close()
 
+	// 1. Check UDP port early
 	srv := mustServer(cfg.port, st)
-	defer srv.Close()
 
-	run(cfg, srv, st)
+	// 2. Check web port early
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to listen on web port %d: %v\n", cfg.webPort, err)
+		os.Exit(1)
+	}
+
+	// 3. Start goroutines for both servers
+	connectPeers(srv, cfg.peers)
+	go srv.Serve()
+	go srv.StartPing(cfg.pingInterval)
+
+	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
+	go func() {
+		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "web server error: %v\n", err)
+		}
+	}()
+
+	// 4. Wait for SIGINT/SIGTERM
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	<-sigCh
+	fmt.Println("shutdown signal received, exiting...")
+
+	// 5. Close web first, then UDP
+	shutdownWeb(webServer)
+	srv.Close()
 }
 
 func mustServer(port int, st *store.Store) *server.Server {
@@ -55,14 +83,12 @@ func mustServer(port int, st *store.Store) *server.Server {
 	return srv
 }
 
-func run(cfg config, srv *server.Server, st *store.Store) {
-	connectPeers(srv, cfg.peers)
-	go srv.Serve()
-	go srv.StartPing(cfg.pingInterval)
-
-	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
-	waitForShutdown(startWebServer(webServer))
-	shutdownWeb(webServer)
+func shutdownWeb(webServer *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := webServer.Shutdown(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "web server shutdown error: %v\n", err)
+	}
 }
 
 func parseFlags() config {
@@ -87,36 +113,5 @@ func connectPeers(srv *server.Server, peers string) {
 		if err := srv.Connect(p); err != nil {
 			fmt.Fprintf(os.Stderr, "failed to connect to peer %s: %v\n", p, err)
 		}
-	}
-}
-
-func startWebServer(webServer *http.Server) <-chan error {
-	errCh := make(chan error, 1)
-	go func() {
-		err := webServer.ListenAndServe()
-		if err != nil && err != http.ErrServerClosed {
-			errCh <- err
-		}
-	}()
-	return errCh
-}
-
-func waitForShutdown(webErr <-chan error) {
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	select {
-	case err := <-webErr:
-		fmt.Fprintf(os.Stderr, "web server error: %v\n", err)
-		os.Exit(1)
-	case <-sigCh:
-		fmt.Println("shutdown signal received, exiting...")
-	}
-}
-
-func shutdownWeb(webServer *http.Server) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := webServer.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "web server shutdown error: %v\n", err)
 	}
 }
