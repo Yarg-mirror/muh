@@ -12,10 +12,10 @@ run: build
 	./$(BINARY)
 
 vet:
-	go vet ./src
+	go vet ./src/...
 
 test:
-	go test ./src
+	go test ./src/...
 
 clean:
 	rm -rf ./bin
