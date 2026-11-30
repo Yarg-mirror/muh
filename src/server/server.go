@@ -12,11 +12,6 @@ type Recorder interface {
 	Record(sender, message string) error
 }
 
-// PeerLister lists the known peer addresses.
-type PeerLister interface {
-	Peers() []string
-}
-
 // MaxMessageSize is the UDP read buffer size and maximum chat payload.
 const MaxMessageSize = 1200
 
@@ -52,12 +47,12 @@ func (s *Server) Serve() {
 		if err != nil {
 			return
 		}
-		s.handle(remote, string(buf[:n]), n)
+		s.handle(remote, string(buf[:n]))
 	}
 }
 
-func (s *Server) handle(remote *net.UDPAddr, msg string, n int) {
-	fmt.Printf("received %d bytes from %s: %s\n", n, remote, msg)
+func (s *Server) handle(remote *net.UDPAddr, msg string) {
+	fmt.Printf("received %d bytes from %s: %s\n", len(msg), remote, msg)
 	switch msg {
 	case "ping":
 		if err := s.Respond(remote, []byte("pong")); err != nil {

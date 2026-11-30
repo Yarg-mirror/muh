@@ -41,17 +41,18 @@ func main() {
 	}
 	defer st.Close()
 
-	// 1. Check UDP port early
-	srv := mustServer(cfg.port, st)
+	srv, err := server.New(cfg.port, st)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to start server: %v\n", err)
+		os.Exit(1)
+	}
 
-	// 2. Check web port early
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to listen on web port %d: %v\n", cfg.webPort, err)
 		os.Exit(1)
 	}
 
-	// 3. Start goroutines for both servers
 	connectPeers(srv, cfg.peers)
 	go srv.Serve()
 	go srv.StartPing(cfg.pingInterval)
@@ -63,24 +64,13 @@ func main() {
 		}
 	}()
 
-	// 4. Wait for SIGINT/SIGTERM
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 	fmt.Println("shutdown signal received, exiting...")
 
-	// 5. Close web first, then UDP
 	shutdownWeb(webServer)
 	srv.Close()
-}
-
-func mustServer(port int, st *store.Store) *server.Server {
-	srv, err := server.New(port, st)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to start server: %v\n", err)
-		os.Exit(1)
-	}
-	return srv
 }
 
 func shutdownWeb(webServer *http.Server) {

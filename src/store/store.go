@@ -85,5 +85,5 @@ func createSchema(db *sql.DB) error {
 }
 
 func timestamp() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05") + "Z"
+	return time.Now().UTC().Format(time.RFC3339Nano)
 }
