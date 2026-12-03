@@ -44,7 +44,7 @@ func main() {
 
 	if err := run(cfg); err != nil {
 		slog.Error("application failed", "error", err)
-		os.Exit(1)
+		return
 	}
 	slog.Info("shutdown complete")
 }
