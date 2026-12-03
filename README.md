@@ -9,21 +9,21 @@ Compiler :
 make build
 ```
 
-Lancer un node sur le port 34567 sans peer, web sur 8080 :
+Lancer un node sur le port 34568 sans peer, web sur 8080 :
 ```bash
-./bin/uchat -port 34567
+./bin/uchat -port 34568
 ```
 
 Lancer plusieurs nodes connectés entre eux (exemple 3 nodes) :
 ```bash
-./bin/uchat -port 34567 -peers "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 5s &
-./bin/uchat -port 34568 -peers "127.0.0.1:34567,127.0.0.1:34569" -ping-interval 7s &
-./bin/uchat -port 34569 -peers "127.0.0.1:34567,127.0.0.1:34568" -ping-interval 9s &
+./bin/uchat -port 34568 -peers "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 5s &
+./bin/uchat -port 34568 -peers "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 7s &
+./bin/uchat -port 34569 -peers "127.0.0.1:34568,127.0.0.1:34568" -ping-interval 9s &
 ```
 
 Changer le port web :
 ```bash
-./bin/uchat -port 34567 -web-port 9090
+./bin/uchat -port 34568 -web-port 9090
 curl http://127.0.0.1:9090/
 curl -X POST http://127.0.0.1:9090/message \
   -d '{"adresse":"127.0.0.1:34568","message":"hello peer"}'
@@ -31,13 +31,13 @@ curl -X POST http://127.0.0.1:9090/message \
 
 Changer le chemin de la base SQLite (optionnel, par défaut `uchat_<port>.db`) :
 ```bash
-./bin/uchat -port 34567 -db /path/to/custom.db
+./bin/uchat -port 34568 -db /path/to/custom.db
 ```
 
 Intervalle de ping (défaut 120s, min 25s, négatif → 120s) :
 ```bash
-./bin/uchat -port 34567 -ping-interval 5s        # clampé à 25s
-./bin/uchat -port 34567 -ping-interval -5s       # défaut, 120s
+./bin/uchat -port 34568 -ping-interval 5s        # clampé à 25s
+./bin/uchat -port 34568 -ping-interval -5s       # défaut, 120s
 ```
 
 Cibles Makefile disponibles :

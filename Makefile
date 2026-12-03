@@ -17,7 +17,6 @@ test:
 
 clean:
 	rm -rf ./bin
-	rm -f uchat.db
 
 fmt:
 	go fmt ./...

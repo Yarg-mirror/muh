@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -17,10 +18,11 @@ import (
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 	"github.com/kane/uchat/src/web"
+	"github.com/kane/uchat/src/log"
 )
 
 const (
-	defaultPort          = 34568
+	defaultPort          = 34567
 	defaultWebPort       = 8080
 	pingMinimalInterval  = 25 * time.Second
 	pingDefaultInterval  = 120 * time.Second
@@ -38,7 +40,7 @@ type config struct {
 
 func main() {
 	cfg := parseFlags()
-	slog.SetDefault(newLogger(os.Stderr, cfg.logLevel))
+	slog.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
 	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort)
 
 	st, err := store.Open(cfg.dbPath)
@@ -110,13 +112,19 @@ func parseFlags() config {
 		"log level: debug, info, warn, error")
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	flag.Parse()
-	// Clamp ping interval: negative → minimal
+	// Clamp ping interval: not given uses default (120s); if given below
+	// minimal delay, clamp to minimal (25s).
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
 	}
 	// Resolve dbPath if not specified (port-specific, so each instance = 1 database)
 	if *db == "" {
-		*db = fmt.Sprintf("uchat_%d.db", *port)
+		exePath, err := os.Executable()
+		if err != nil {
+			*db = fmt.Sprintf("uchat_%d.db", *port)
+		} else {
+			*db = filepath.Join(filepath.Dir(exePath), fmt.Sprintf("uchat_%d.db", *port))
+		}
 	}
 	return config{
 		port:         *port,
@@ -138,40 +146,13 @@ func connectPeers(srv *server.Server, peers string) {
 }
 
 func newLogger(w io.Writer, level string) *slog.Logger {
-	var lvl slog.Level
-	switch strings.ToLower(level) {
-	case "debug":
-		lvl = slog.LevelDebug
-	case "warn":
-		lvl = slog.LevelWarn
-	case "error":
-		lvl = slog.LevelError
-	default:
-		lvl = slog.LevelInfo
-	}
-	opts := &slog.HandlerOptions{
-		Level: lvl,
-		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.LevelKey {
-				if l, ok := a.Value.Any().(slog.Level); ok {
-					a.Value = slog.StringValue(levelName(l))
-				}
-			}
-			return a
-		},
-	}
-	return slog.New(slog.NewTextHandler(w, opts))
+	return log.NewLogger(w, level)
 }
 
 func levelName(l slog.Level) string {
-	switch {
-	case l >= slog.LevelError:
-		return "ERROR"
-	case l >= slog.LevelWarn:
-		return "WARN"
-	case l >= slog.LevelInfo:
-		return "INFO"
-	default:
-		return "DEBUG"
-	}
+	return log.LevelName(l)
+}
+
+func newRecorder(w io.Writer, level string) *slog.Logger {
+	return log.NewLogger(w, level)
 }
