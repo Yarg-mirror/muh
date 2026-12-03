@@ -9,7 +9,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Store persists chat messages in a SQLite database.
 type Store struct {
 	db *sql.DB
 }
@@ -29,12 +28,26 @@ func Open(path string) (*Store, error) {
 		slog.Error("failed to open database", "path", path, "error", err)
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	db.SetMaxOpenConns(1)
+	
+	// Set connection limits and enable WAL mode
+	db.SetMaxOpenConns(16)
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		slog.Error("failed to enable WAL mode", "error", err)
+		db.Close()
+		return nil, fmt.Errorf("enable WAL mode: %w", err)
+	}
+	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
+		slog.Error("failed to set busy_timeout", "error", err)
+		db.Close()
+		return nil, fmt.Errorf("set busy_timeout: %w", err)
+	}
+	
 	if err := createSchema(db); err != nil {
 		db.Close()
 		slog.Error("failed to create schema", "path", path, "error", err)
 		return nil, err
 	}
+	
 	s := &Store{db: db}
 	slog.Info("database opened", "path", path)
 	return s, nil
@@ -52,10 +65,11 @@ func (s *Store) Record(sender, message string) error {
 	return err
 }
 
-// Messages returns all stored messages in chronological order.
+// Messages returns all stored messages in timestamp order.
 func (s *Store) Messages() ([]Message, error) {
 	const q = `SELECT id, timestamp, sender, message
-		FROM message ORDER BY id ASC`
+		FROM message 
+		ORDER BY timestamp ASC, id ASC`
 	rows, err := s.db.Query(q)
 	if err != nil {
 		slog.Error("failed to query messages", "error", err)
@@ -93,7 +107,7 @@ func (s *Store) Close() error {
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		timestamp TEXT NOT NULL,
+		timestamp TEXT NOT NULL UNIQUE,
 		sender TEXT NOT NULL,
 		message TEXT NOT NULL
 	)`
