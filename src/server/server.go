@@ -22,6 +22,8 @@ type Server struct {
 	peers    map[string]*net.UDPAddr
 	recorder Recorder
 	mu       sync.RWMutex
+	stopCh   chan struct{}
+	once     sync.Once
 }
 
 func New(port int, recorder Recorder) (*Server, error) {
@@ -35,10 +37,12 @@ func New(port int, recorder Recorder) (*Server, error) {
 		Conn:     conn,
 		peers:    make(map[string]*net.UDPAddr),
 		recorder: recorder,
+		stopCh:   make(chan struct{}),
 	}
 	slog.Info("UDP server created", "port", port)
 	return s, nil
 }
+
 
 func (s *Server) Serve() {
 	slog.Info("UDP server listen loop started", "port", s.Port)
@@ -117,14 +121,19 @@ func (s *Server) StartPing(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	slog.Info("ping loop started", "interval", interval.String())
-	for range ticker.C {
-		peers := s.snapshotPeers()
-		for _, peer := range peers {
-			if err := s.SendMsg(peer, "ping"); err != nil {
-				slog.Error("failed to send ping", "peer", peer, "error", err)
-			} else {
-				slog.Debug("ping sent", "peer", peer)
-			}
+	for {
+		select {
+			case <-s.stopCh:
+				return
+			case <-ticker.C:
+				peers := s.snapshotPeers()
+				for _, peer := range peers {
+					if err := s.SendMsg(peer, "ping"); err != nil {
+						slog.Error("failed to send ping", "peer", peer, "error", err)
+					} else {
+						slog.Debug("ping sent", "peer", peer)
+					}
+				}
 		}
 	}
 }
@@ -144,6 +153,7 @@ func (s *Server) Close() error {
 		slog.Error("failed to close UDP connection", "port", s.Port, "error", err)
 		return err
 	}
+	s.once.Do(func() { close(s.stopCh) })
 	slog.Info("UDP server closed", "port", s.Port)
 	return nil
 }
