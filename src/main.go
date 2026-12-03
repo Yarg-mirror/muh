@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	defaultPort         = 34567
+	defaultPort         = 34568
 	defaultWebPort      = 8080
 	pingMinimalInterval = 25 * time.Second
 	pingDefaultInterval = 120 * time.Second
