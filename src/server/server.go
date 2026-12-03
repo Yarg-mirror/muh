@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -45,8 +46,11 @@ func (s *Server) Serve() {
 	for {
 		n, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return // intended shutdown
+			}
 			slog.Error("UDP read error", "port", s.Port, "error", err)
-			return
+			continue
 		}
 		s.handle(remote, string(buf[:n]))
 	}
