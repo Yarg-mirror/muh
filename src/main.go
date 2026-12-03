@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -81,13 +82,25 @@ func run(cfg config) error {
 	defer shutdownWeb(webServer)
 
 	connectPeers(srv, cfg.peers)
-	go srv.Serve()
-	go srv.StartPing(cfg.pingInterval)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		srv.Serve()
+	}()
+	go func() {
+		defer wg.Done()
+		srv.StartPing(cfg.pingInterval)
+	}()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 	slog.Info("shutdown signal received, exiting...")
+	// Close UDP connection and wait for both ping/serve goroutines to finish.
+	srv.Close()
+	wg.Wait()
 	return nil
 }
 

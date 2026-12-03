@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
@@ -90,11 +91,29 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		limit := 50
+		offset := 0
+		if q := r.URL.Query(); q.Get("limit") != "" {
+			if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
+				limit = v
+			}
+		}
+		if q := r.URL.Query(); q.Get("offset") != "" {
+			if v, err := strconv.Atoi(q.Get("offset")); err == nil && v >= 0 {
+				offset = v
+			}
+		}
 		msgs, err := messages.Messages()
 		if err != nil {
 			slog.Error("web api messages error", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if offset > 0 && offset < len(msgs) {
+			msgs = msgs[offset:]
+		}
+		if limit > 0 && len(msgs) > limit {
+			msgs = msgs[:limit]
 		}
 		writeJSON(w, msgs)
 	})
@@ -159,8 +178,11 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 	})
 
 	return &http.Server{
-		Addr:    addr,
-		Handler: mux,
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      45 * time.Second,
 	}
 }
 
