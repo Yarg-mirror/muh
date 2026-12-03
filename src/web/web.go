@@ -4,7 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -23,7 +22,7 @@ var styleCSS []byte
 var uchatJSRaw []byte
 
 // inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
-// so the client form's byte limit and the server-side limit never drift apart.
+// so the client form's byte limit and the server-side limit never drift together.
 func inject(raw []byte) []byte {
 	return bytes.ReplaceAll(
 		raw,
@@ -50,6 +49,7 @@ type MessageLister interface {
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	Peers() []string
+	Add(address string) error
 }
 
 type messageRequest struct {
@@ -64,6 +64,7 @@ type messageRequest struct {
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
 //   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
+//   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *http.Server {
 	mux := http.NewServeMux()
 
@@ -104,15 +105,43 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 		}
 		writeJSON(w, peers.Peers())
 	})
-	mux.HandleFunc("/api/v1/message", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
+	mux.HandleFunc("/api/v1/peer", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost && r.Method != http.MethodPut {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			slog.Error("web api peer decode error", "error", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Adresse == "" {
+			http.Error(w, "adresse is required", http.StatusBadRequest)
+			return
+		}
+		if err := peers.Add(req.Adresse); err != nil {
+			slog.Error("web api peer add error", "adresse", req.Adresse, "error", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]string{"status": "added"})
+	})
+	mux.HandleFunc("/api/v1/message", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// Limit request body size to prevent DoS
+		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
+		var req messageRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			slog.Error("web api message decode error", "error", err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Adresse == "" || req.Message == "" {
+			http.Error(w, "adresse and message are required", http.StatusBadRequest)
 			return
 		}
 		if len(req.Message) > server.MaxMessageSize {
@@ -125,8 +154,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprintln(w, "message sent")
+		writeJSON(w, map[string]string{"status": "sent"})
 	})
 
 	return &http.Server{
