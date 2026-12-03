@@ -26,12 +26,13 @@ const (
 )
 
 type config struct {
-	port         int
-	peers        string
-	pingInterval time.Duration
-	webPort      int
-	dbPath       string
-	logLevel     string
+	port          int
+	peers         string
+	pingInterval  time.Duration
+	webPort       int
+	dbPath        string
+	logLevel      string
+	noWebServer   bool
 }
 
 func main() {
@@ -52,24 +53,26 @@ func main() {
 		os.Exit(1)
 	}
 
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
-	if err != nil {
-		slog.Error("failed to listen on web port",
-			"port", cfg.webPort, "error", err)
-		os.Exit(1)
+	var webServer *http.Server
+	if !cfg.noWebServer {
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
+		if err != nil {
+			slog.Error("failed to listen on web port",
+				"port", cfg.webPort, "error", err)
+			os.Exit(1)
+		}
+		webServer = web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
+		go func() {
+			if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+				slog.Error("web server error", "error", err)
+			}
+		}()
+		slog.Info("web server listening", "port", cfg.webPort)
 	}
 
 	connectPeers(srv, cfg.peers)
 	go srv.Serve()
 	go srv.StartPing(cfg.pingInterval)
-
-	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
-	go func() {
-		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
-			slog.Error("web server error", "error", err)
-		}
-	}()
-	slog.Info("web server listening", "port", cfg.webPort)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -82,6 +85,10 @@ func main() {
 }
 
 func shutdownWeb(webServer *http.Server) {
+	if webServer == nil {
+		slog.Info("web server was not started")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
@@ -100,6 +107,7 @@ func parseFlags() config {
 	db := flag.String("db", "uchat.db", "SQLite database path")
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
+	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	flag.Parse()
 	return config{
 		port:         *port,
@@ -108,6 +116,7 @@ func parseFlags() config {
 		webPort:      *webPort,
 		dbPath:       *db,
 		logLevel:     *logLevel,
+		noWebServer:  *noWebServer,
 	}
 }
 

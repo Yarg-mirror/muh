@@ -34,6 +34,11 @@ Changer le chemin de la base SQLite (optionnel) :
 ./bin/uchat -port 34567 -db /path/to/custom.db
 ```
 
+Désactiver le serveur web (le node UDP/ping continue de fonctionner) :
+```bash
+./bin/uchat -port 34567 -no-web-server
+```
+
 Cibles Makefile disponibles :
 - `- `make build` — compile le binaire dans `bin/uchat`
 - `- `make run` — lance le serveur (bloquant)
