@@ -98,8 +98,19 @@ function init() {
   const status = document.getElementById('status');
   const messageEl = document.getElementById('message');
   const counterEl = document.getElementById('counter');
+  const sendBtn = form.querySelector('button[type="submit"]');
 
-  messageEl.addEventListener('input', () => updateCounter(messageEl, counterEl));
+  function updateSendButton() {
+    const address = peerSelect.value.trim();
+    const message = messageEl.value.trim();
+    sendBtn.disabled = !address || !message;
+  }
+
+  messageEl.addEventListener('input', () => {
+    updateCounter(messageEl, counterEl);
+    updateSendButton();
+  });
+  peerSelect.addEventListener('change', updateSendButton);
 
   form.addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -121,6 +132,7 @@ function init() {
       if (!res.ok) throw new Error(await res.text());
       messageEl.value = '';
       updateCounter(messageEl, counterEl);
+      updateSendButton();
       status.textContent = 'Message sent to ' + address + '.';
       status.className = 'status ok';
       await load(messageEl, counterEl);
@@ -131,6 +143,7 @@ function init() {
   });
 
   updateCounter(messageEl, counterEl);
+  updateSendButton();
   load(messageEl, counterEl);
 }
 
