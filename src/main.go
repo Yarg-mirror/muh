@@ -51,7 +51,7 @@ func main() {
 }
 
 // run starts every component and blocks until a shutdown signal arrives.
-// Every resource is released by defers, in the right order (web, UDP, DB).
+// Every resource is released: web server, then UDP explicitly, then DB via defer.
 func run(cfg config) error {
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
@@ -69,14 +69,10 @@ func run(cfg config) error {
 		slog.Error("failed to start server", "error", err)
 		return err
 	}
-	defer func() {
-		if err := srv.Close(); err != nil {
-			slog.Error("failed to close server", "error", err)
-		}
-	}()
 
 	webServer, err := startWeb(cfg, srv, st)
 	if err != nil {
+		srv.Close()
 		return err
 	}
 	defer shutdownWeb(webServer)
