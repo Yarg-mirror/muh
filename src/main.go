@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,27 +14,27 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 	"github.com/kane/uchat/src/web"
-	"github.com/kane/uchat/src/log"
 )
 
 const (
-	defaultPort          = 34567
-	defaultWebPort       = 8080
-	pingMinimalInterval  = 25 * time.Second
-	pingDefaultInterval  = 120 * time.Second
+	defaultPort         = 34567
+	defaultWebPort      = 8080
+	pingMinimalInterval = 25 * time.Second
+	pingDefaultInterval = 120 * time.Second
 )
 
 type config struct {
-	port          int
-	peers         string
-	pingInterval  time.Duration
-	webPort       int
-	dbPath        string
-	logLevel      string
-	noWebServer   bool
+	port         int
+	peers        string
+	pingInterval time.Duration
+	webPort      int
+	dbPath       string
+	logLevel     string
+	noWebServer  bool
 }
 
 func main() {
@@ -43,35 +42,43 @@ func main() {
 	slog.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
 	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort)
 
+	if err := run(cfg); err != nil {
+		slog.Error("application failed", "error", err)
+		os.Exit(1)
+	}
+	slog.Info("shutdown complete")
+}
+
+// run starts every component and blocks until a shutdown signal arrives.
+// Every resource is released by defers, in the right order (web, UDP, DB).
+func run(cfg config) error {
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
 		slog.Error("failed to open database", "error", err)
-		os.Exit(1)
+		return err
 	}
-	defer st.Close()
+	defer func() {
+		if err := st.Close(); err != nil {
+			slog.Error("failed to close database", "error", err)
+		}
+	}()
 
 	srv, err := server.New(cfg.port, st)
 	if err != nil {
 		slog.Error("failed to start server", "error", err)
-		os.Exit(1)
+		return err
 	}
-
-	var webServer *http.Server
-	if !cfg.noWebServer {
-		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
-		if err != nil {
-			slog.Error("failed to listen on web port",
-				"port", cfg.webPort, "error", err)
-			os.Exit(1)
+	defer func() {
+		if err := srv.Close(); err != nil {
+			slog.Error("failed to close server", "error", err)
 		}
-		webServer = web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
-		go func() {
-			if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
-				slog.Error("web server error", "error", err)
-			}
-		}()
-		slog.Info("web server listening", "port", cfg.webPort)
+	}()
+
+	webServer, err := startWeb(cfg, srv, st)
+	if err != nil {
+		return err
 	}
+	defer shutdownWeb(webServer)
 
 	connectPeers(srv, cfg.peers)
 	go srv.Serve()
@@ -81,10 +88,27 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 	slog.Info("shutdown signal received, exiting...")
+	return nil
+}
 
-	shutdownWeb(webServer)
-	srv.Close()
-	slog.Info("shutdown complete")
+// startWeb starts the optional HTTP server and returns it, or nil when disabled.
+func startWeb(cfg config, srv *server.Server, st *store.Store) (*http.Server, error) {
+	if cfg.noWebServer {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
+	if err != nil {
+		slog.Error("failed to listen on web port", "port", cfg.webPort, "error", err)
+		return nil, err
+	}
+	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
+	go func() {
+		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+			slog.Error("web server error", "error", err)
+		}
+	}()
+	slog.Info("web server listening", "port", cfg.webPort)
+	return webServer, nil
 }
 
 func shutdownWeb(webServer *http.Server) {
@@ -143,16 +167,4 @@ func connectPeers(srv *server.Server, peers string) {
 			slog.Error("failed to connect to peer", "peer", p, "error", err)
 		}
 	}
-}
-
-func newLogger(w io.Writer, level string) *slog.Logger {
-	return log.NewLogger(w, level)
-}
-
-func levelName(l slog.Level) string {
-	return log.LevelName(l)
-}
-
-func newRecorder(w io.Writer, level string) *slog.Logger {
-	return log.NewLogger(w, level)
 }
