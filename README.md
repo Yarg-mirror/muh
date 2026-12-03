@@ -34,10 +34,10 @@ Changer le chemin de la base SQLite (optionnel, par défaut `uchat_<port>.db`) :
 ./bin/uchat -port 34568 -db /path/to/custom.db
 ```
 
-Intervalle de ping (défaut 120s, min 25s, négatif → 120s) :
+Intervalle de ping (défaut 120s, min 25s, valeurs < 25s → 25s) :
 ```bash
 ./bin/uchat -port 34568 -ping-interval 5s        # clampé à 25s
-./bin/uchat -port 34568 -ping-interval -5s       # défaut, 120s
+./bin/uchat -port 34568 -ping-interval -5s       # clampé à 25s
 ```
 
 Cibles Makefile disponibles :

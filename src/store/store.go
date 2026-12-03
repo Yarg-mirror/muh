@@ -107,7 +107,7 @@ func (s *Store) Close() error {
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		timestamp TEXT NOT NULL UNIQUE,
+		timestamp TEXT NOT NULL,
 		sender TEXT NOT NULL,
 		message TEXT NOT NULL
 	)`

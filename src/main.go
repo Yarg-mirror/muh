@@ -136,11 +136,8 @@ func parseFlags() config {
 		"log level: debug, info, warn, error")
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	flag.Parse()
-	// Ping interval: not given -> default (120s). Given and negative -> default
-	// (120s). Given and below the minimal delay -> clamp to minimal (25s).
-	if *ping < 0 {
-		*ping = pingDefaultInterval
-	} else if *ping < pingMinimalInterval {
+	// Ping interval: not given -> default (120s). Given and below the minimal delay -> clamp to minimal (25s).
+	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
 	}
 	// Resolve dbPath if not specified (port-specific, so each instance = 1 database)
