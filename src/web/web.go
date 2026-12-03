@@ -109,8 +109,12 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if offset > 0 && offset < len(msgs) {
-			msgs = msgs[offset:]
+		if offset > 0 {
+			if offset >= len(msgs) {
+				msgs = nil
+			} else {
+				msgs = msgs[offset:]
+			}
 		}
 		if limit > 0 && len(msgs) > limit {
 			msgs = msgs[:limit]
