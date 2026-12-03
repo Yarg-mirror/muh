@@ -110,6 +110,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024) // 1 MiB limit
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			slog.Error("web api peer decode error", "error", err)
