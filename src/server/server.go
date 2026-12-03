@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,7 @@ type Server struct {
 	Conn     *net.UDPConn
 	peers    map[string]*net.UDPAddr
 	recorder Recorder
+	mu       sync.RWMutex
 }
 
 func New(port int, recorder Recorder) (*Server, error) {
@@ -67,6 +69,8 @@ func (s *Server) handle(remote *net.UDPAddr, msg string) {
 }
 
 func (s *Server) Connect(server string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, ok := s.peers[server]; ok {
 		slog.Debug("peer already known", "peer", server)
 		return nil
@@ -81,8 +85,17 @@ func (s *Server) Connect(server string) error {
 	return nil
 }
 
+func (s *Server) Add(server string) error {
+	return s.Connect(server)
+}
+
 func (s *Server) SendMsg(server string, msg string) error {
+	if msg == "" {
+		return fmt.Errorf("message must not be empty")
+	}
+	s.mu.RLock()
 	addr, ok := s.peers[server]
+	s.mu.RUnlock()
 	if !ok {
 		slog.Warn("send skipped: peer not connected", "peer", server)
 		return fmt.Errorf("server not connected to %s", server)
@@ -101,7 +114,8 @@ func (s *Server) StartPing(interval time.Duration) {
 	defer ticker.Stop()
 	slog.Info("ping loop started", "interval", interval.String())
 	for range ticker.C {
-		for peer := range s.peers {
+		peers := s.snapshotPeers()
+		for _, peer := range peers {
 			if err := s.SendMsg(peer, "ping"); err != nil {
 				slog.Error("failed to send ping", "peer", peer, "error", err)
 			} else {
@@ -113,7 +127,7 @@ func (s *Server) StartPing(interval time.Duration) {
 
 func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
-		slog.Error("failed to respond", "remote", remote.String(), "data", string(data), "error", err)
+		slog.Error("failed to respond to remote", "remote", remote.String(), "data", string(data), "error", err)
 		return err
 	}
 	slog.Debug("response sent", "remote", remote.String(), "bytes", len(data), "data", string(data))
@@ -130,11 +144,23 @@ func (s *Server) Close() error {
 	return nil
 }
 
+func (s *Server) snapshotPeers() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, 0, len(s.peers))
+	for addr := range s.peers {
+		out = append(out, addr)
+	}
+	return out
+}
+
 func (s *Server) Peers() []string {
 	type peerEntry struct {
 		addr string
 		port int
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	entries := make([]peerEntry, 0, len(s.peers))
 	for addr, udpAddr := range s.peers {
 		entries = append(entries, peerEntry{addr: addr, port: udpAddr.Port})
