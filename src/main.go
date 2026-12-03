@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	defaultPort         = 34567
-	defaultPingInterval = 10 * time.Second
-	defaultWebPort      = 8080
+	defaultPort          = 34568
+	defaultWebPort       = 8080
+	pingMinimalInterval  = 25 * time.Second
+	pingDefaultInterval  = 120 * time.Second
 )
 
 type config struct {
@@ -101,14 +102,22 @@ func shutdownWeb(webServer *http.Server) {
 func parseFlags() config {
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	peers := flag.String("peers", "", "comma-separated peers (ip:port)")
-	ping := flag.Duration("ping-interval", defaultPingInterval,
+	ping := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
-	db := flag.String("db", "uchat.db", "SQLite database path")
+	db := flag.String("db", "", "SQLite database path (default: uchat_<port>.db)")
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	flag.Parse()
+	// Clamp ping interval: negative → minimal
+	if *ping < pingMinimalInterval {
+		*ping = pingMinimalInterval
+	}
+	// Resolve dbPath if not specified (port-specific, so each instance = 1 database)
+	if *db == "" {
+		*db = fmt.Sprintf("uchat_%d.db", *port)
+	}
 	return config{
 		port:         *port,
 		peers:        *peers,

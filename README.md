@@ -1,6 +1,6 @@
 ## État actuel
 
-Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, page d'accueil HTML/CSS embarquée (`go:embed`), serveur HTTP avec les routes `GET /api/v1/messages`, `GET /api/v1/peers` et `POST /api/v1/message`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat.db`). Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
+Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, page d'accueil HTML/CSS embarquée (`go:embed`), serveur HTTP avec les routes `GET /api/v1/messages`, `GET /api/v1/peers` et `POST /api/v1/message`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat_<port>.db` par défaut, un fichier par instance). Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
 
 ## Utilisation
 
@@ -29,14 +29,15 @@ curl -X POST http://127.0.0.1:9090/message \
   -d '{"adresse":"127.0.0.1:34568","message":"hello peer"}'
 ```
 
-Changer le chemin de la base SQLite (optionnel) :
+Changer le chemin de la base SQLite (optionnel, par défaut `uchat_<port>.db`) :
 ```bash
 ./bin/uchat -port 34567 -db /path/to/custom.db
 ```
 
-Désactiver le serveur web (le node UDP/ping continue de fonctionner) :
+Intervalle de ping (défaut 120s, min 25s, négatif → 120s) :
 ```bash
-./bin/uchat -port 34567 -no-web-server
+./bin/uchat -port 34567 -ping-interval 5s        # clampé à 25s
+./bin/uchat -port 34567 -ping-interval -5s       # défaut, 120s
 ```
 
 Cibles Makefile disponibles :
