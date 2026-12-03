@@ -12,6 +12,13 @@ import (
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 )
+const (
+	defaultMessagesLimit  = 50
+	maxBodySize           = 1024 * 1024
+	httpReadHeaderTimeout = 10 * time.Second
+	httpReadTimeout       = 30 * time.Second
+	httpWriteTimeout      = 45 * time.Second
+)
 
 //go:embed static/index.html
 var indexHTMLRaw []byte
@@ -91,7 +98,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		limit := 50
+		limit := defaultMessagesLimit
 		offset := 0
 		if q := r.URL.Query(); q.Get("limit") != "" {
 			if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
@@ -133,7 +140,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024) // 1 MiB limit
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize) // 1 MiB limit
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			slog.Error("web api peer decode error", "error", err)
@@ -157,7 +164,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			return
 		}
 		// Limit request body size to prevent DoS
-		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			slog.Error("web api message decode error", "error", err)
@@ -184,9 +191,9 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 	return &http.Server{
 		Addr:              addr,
 		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      45 * time.Second,
+		ReadHeaderTimeout: httpReadHeaderTimeout,
+		ReadTimeout:       httpReadTimeout,
+		WriteTimeout:      httpWriteTimeout,
 	}
 }
 

@@ -21,6 +21,11 @@ type Message struct {
 	Message   string `json:"message"`
 }
 
+
+const (
+	maxOpenConns  = 16
+	busyTimeoutMs = 30000
+)
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -30,13 +35,13 @@ func Open(path string) (*Store, error) {
 	}
 	
 	// Set connection limits and enable WAL mode
-	db.SetMaxOpenConns(16)
+	db.SetMaxOpenConns(maxOpenConns)
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		slog.Error("failed to enable WAL mode", "error", err)
 		db.Close()
 		return nil, fmt.Errorf("enable WAL mode: %w", err)
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout=30000"); err != nil {
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA busy_timeout=%d", busyTimeoutMs)); err != nil {
 		slog.Error("failed to set busy_timeout", "error", err)
 		db.Close()
 		return nil, fmt.Errorf("set busy_timeout: %w", err)

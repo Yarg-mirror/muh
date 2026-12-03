@@ -22,10 +22,11 @@ import (
 )
 
 const (
-	defaultPort         = 34568
-	defaultWebPort      = 8080
-	pingMinimalInterval = 25 * time.Second
-	pingDefaultInterval = 120 * time.Second
+	defaultPort            = 34568
+	defaultWebPort         = 8080
+	pingMinimalInterval    = 25 * time.Second
+	pingDefaultInterval    = 120 * time.Second
+	webShutdownTimeout     = 5 * time.Second
 )
 
 type config struct {
@@ -125,7 +126,7 @@ func shutdownWeb(webServer *http.Server) {
 		slog.Info("web server was not started")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
 		slog.Error("web server shutdown error", "error", err)
