@@ -16,6 +16,9 @@ type Recorder interface {
 
 const MaxMessageSize = 1200
 
+// maxUDPPayload is the largest possible UDP datagram payload.
+const maxUDPPayload = 65535
+
 type Server struct {
 	Port     int
 	Conn     *net.UDPConn
@@ -46,7 +49,9 @@ func New(port int, recorder Recorder) (*Server, error) {
 
 func (s *Server) Serve() {
 	slog.Info("UDP server listen loop started", "port", s.Port)
-	buf := make([]byte, MaxMessageSize)
+	// Read into a buffer large enough for any UDP datagram so oversized
+	// packets are detected instead of silently truncated by ReadFromUDP.
+	buf := make([]byte, maxUDPPayload)
 	for {
 		n, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
@@ -54,6 +59,11 @@ func (s *Server) Serve() {
 				return // intended shutdown
 			}
 			slog.Error("UDP read error", "port", s.Port, "error", err)
+			continue
+		}
+		if n > MaxMessageSize {
+			slog.Warn("udp datagram exceeds max message size, dropping",
+				"remote", remote.String(), "bytes", n, "max", MaxMessageSize)
 			continue
 		}
 		s.handle(remote, string(buf[:n]))

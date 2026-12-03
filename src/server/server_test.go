@@ -1,7 +1,11 @@
 package server_test
 
 import (
+	"net"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/kane/uchat/src/server"
 )
@@ -71,5 +75,69 @@ func TestServerPeersSorted(t *testing.T) {
 	}
 	if peers[2] != "127.0.0.1:9999" {
 		t.Fatalf("third peer should be 9999, got %s", peers[2])
+	}
+}
+
+// recordingRecorder captures recorded messages for assertions.
+type recordingRecorder struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (r *recordingRecorder) Record(_, message string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.msgs = append(r.msgs, message)
+	return nil
+}
+
+func (r *recordingRecorder) snapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.msgs...)
+}
+
+// TestServerDropsOversizedDatagram verifies a datagram larger than
+// MaxMessageSize is dropped instead of being silently truncated.
+func TestServerDropsOversizedDatagram(t *testing.T) {
+	rec := &recordingRecorder{}
+	srv, err := server.New(0, rec)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	conn, err := net.Dial("udp", srv.Conn.LocalAddr().String())
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	// Oversized first: it must never be recorded.
+	oversized := strings.Repeat("b", server.MaxMessageSize+1)
+	if _, err := conn.Write([]byte(oversized)); err != nil {
+		t.Fatalf("write oversized failed: %v", err)
+	}
+	// Small message must be recorded.
+	small := strings.Repeat("a", 100)
+	if _, err := conn.Write([]byte(small)); err != nil {
+		t.Fatalf("write small failed: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		msgs := rec.snapshot()
+		if len(msgs) > 0 {
+			if len(msgs) != 1 || msgs[0] != small {
+				t.Fatalf("expected only the small message, got %d messages",
+					len(msgs))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("small message was not recorded")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

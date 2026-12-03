@@ -139,12 +139,19 @@ func shutdownWeb(webServer *http.Server) {
 }
 
 func parseFlags() config {
+	// Resolve the binary directory once so the --db help shows the real default.
+	exePath, exeErr := os.Executable()
+	exeDir := "."
+	if exeErr == nil {
+		exeDir = filepath.Dir(exePath)
+	}
+	defaultDb := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	peers := flag.String("peers", "", "comma-separated peers (ip:port)")
 	ping := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
-	db := flag.String("db", "", "SQLite database path (default: uchat_<port>.db)")
+	db := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDb))
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
@@ -155,11 +162,10 @@ func parseFlags() config {
 	}
 	// Resolve dbPath if not specified (port-specific, so each instance = 1 database)
 	if *db == "" {
-		exePath, err := os.Executable()
-		if err != nil {
+		if exeErr != nil {
 			*db = fmt.Sprintf("uchat_%d.db", *port)
 		} else {
-			*db = filepath.Join(filepath.Dir(exePath), fmt.Sprintf("uchat_%d.db", *port))
+			*db = filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", *port))
 		}
 	}
 	return config{
