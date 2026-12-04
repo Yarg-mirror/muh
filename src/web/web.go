@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -39,20 +40,6 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		next.ServeHTTP(w, r)
-	})
-}
-
-// withCORS adds CORS headers to all responses.
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -208,6 +195,9 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !requireJSON(w, r) {
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize) // 1 MiB limit
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -229,6 +219,9 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/api/v1/message", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireJSON(w, r) {
 			return
 		}
 		// Limit request body size to prevent DoS
@@ -258,11 +251,22 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 
 	return &http.Server{
 		Addr:              addr,
-		Handler:           withSecurityHeaders(withCORS(mux)),
+		Handler:           withSecurityHeaders(mux),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
 	}
+}
+
+// requireJSON rejects requests that are not explicitly JSON, so cross-origin
+// browser "simple" requests cannot mutate state.
+func requireJSON(w http.ResponseWriter, r *http.Request) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

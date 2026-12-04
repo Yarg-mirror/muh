@@ -110,6 +110,65 @@ func TestWebSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestWebNoWildcardCORS(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	requests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/"},
+		{http.MethodGet, "/api/v1/messages"},
+		{http.MethodOptions, "/api/v1/message"},
+	}
+	for _, tc := range requests {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Fatalf("%s %s: unexpected CORS header %q", tc.method, tc.path, got)
+		}
+	}
+}
+
+func TestWebAPIRequiresJSON(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	for _, path := range []string{"/api/v1/peer", "/api/v1/message"} {
+		for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			if contentType != "" {
+				req.Header.Set("Content-Type", contentType)
+			}
+			rec := httptest.NewRecorder()
+			webServer.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnsupportedMediaType {
+				t.Fatalf("%s with %q: got %d, want 415", path, contentType, rec.Code)
+			}
+		}
+	}
+}
+
+func TestWebAPIPeerJSON(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"adresse":"127.0.0.1:59999"}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("peer add status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"added"`) {
+		t.Fatalf("peer add response: %q", rec.Body.String())
+	}
+}
+
 func TestWebLogsScript(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
