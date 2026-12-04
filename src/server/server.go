@@ -16,6 +16,9 @@ const MaxMessageSize = 1200
 
 const maxUDPPayload = 65535
 
+// maxPeers is the maximum number of peers a single node may connect to.
+const maxPeers = 10
+
 type Server struct {
 	Port     int
 	Conn     *net.UDPConn
@@ -207,6 +210,9 @@ func (s *Server) Connect(server string) error {
 	if _, ok := s.peers[server]; ok {
 		slog.Debug("peer already known", "peer", server)
 		return nil
+	}
+	if len(s.peers) >= maxPeers {
+		return fmt.Errorf("maximum number of peers (%d) reached", maxPeers)
 	}
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
