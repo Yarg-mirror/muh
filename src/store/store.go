@@ -125,12 +125,7 @@ func (s *Store) Close() error {
 func (s *Store) Deliver(checksum string) error {
 	const q = "UPDATE message SET delivered = 1 WHERE checksum = ?"
 	_, err := s.db.Exec(q, checksum)
-	if err != nil {
-		slog.Error("failed to mark message delivered", "checksum", checksum, "error", err)
-		return err
-	}
-	slog.Debug("message marked delivered", "checksum", checksum)
-	return nil
+	return err
 }
 
 // createSchema creates the message table if it doesn't exist and adds the
