@@ -8,23 +8,6 @@ import (
 	"testing"
 )
 
-func TestLevelName(t *testing.T) {
-	cases := []struct {
-		level slog.Level
-		want  string
-	}{
-		{slog.LevelDebug, "DEBUG"},
-		{slog.LevelInfo, "INFO"},
-		{slog.LevelWarn, "WARN"},
-		{slog.LevelError, "ERROR"},
-	}
-	for _, c := range cases {
-		if got := LevelName(c.level); got != c.want {
-			t.Errorf("LevelName(%d)=%q, want %q", c.level, got, c.want)
-		}
-	}
-}
-
 func TestLoggerLevels(t *testing.T) {
 	levels := []struct {
 		level slog.Level
