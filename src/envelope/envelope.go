@@ -1,7 +1,7 @@
 package envelope
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -83,10 +83,10 @@ func New(t EnvelopeType) *Envelope {
 	}
 }
 
-// ComputeChecksum generates the MD5 checksum of the payload,
+// ComputeChecksum generates the SHA-256 checksum of the payload,
 // sender, and timestamp. It returns the hex-encoded digest.
 func ComputeChecksum(payload []byte, sender string, timestamp time.Time) string {
-	h := md5.New()
+	h := sha256.New()
 	h.Write(payload)
 	h.Write([]byte(sender))
 	h.Write([]byte(timestamp.UTC().Format(time.RFC3339Nano)))
@@ -99,16 +99,16 @@ func (e *Envelope) SetChecksum() {
 	e.Checksum = ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
 }
 
-// Validate checks that the envelope's Checksum field matches the computed MD5 digest
-// of payload, sender, and timestamp. Returns an error if the checksum is missing,
-// wrong length, or does not match.
+// Validate checks that the envelope's Checksum field matches the computed SHA-256
+// digest of payload, sender, and timestamp. Returns an error if the checksum is
+// missing, wrong length, or does not match.
 func (e *Envelope) Validate() error {
 	if e.Checksum == "" {
 		return errors.New("envelope Checksum is empty")
 	}
 	computed := ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
-	if len(e.Checksum) != 32 {
-		return errors.New("checksum length must be 32 hex characters (MD5)")
+	if len(e.Checksum) != 64 { // SHA-256 hex length
+		return errors.New("checksum length must be 64 hex characters (SHA-256)")
 	}
 	if string(e.Checksum) != computed {
 		return fmt.Errorf("checksum mismatch for envelope type %s: got %s, want %s", e.Type.String(), e.Checksum, computed)

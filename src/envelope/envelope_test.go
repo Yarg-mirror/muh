@@ -96,8 +96,8 @@ func TestComputeChecksumDeterministic(t *testing.T) {
 	if a != b {
 		t.Errorf("ComputeChecksum is not deterministic: %q != %q", a, b)
 	}
-	if len(a) != 32 {
-		t.Errorf("checksum length = %d, want 32 hex chars", len(a))
+	if len(a) != 64 {
+		t.Errorf("checksum length = %d, want 64 hex chars", len(a))
 	}
 }
 
