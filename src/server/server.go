@@ -177,22 +177,25 @@ func (s *Server) StartPing(interval time.Duration) {
 			case <-s.stopCh:
 				return
 			case <-ticker.C:
-				peers := s.snapshotPeers()
-				for _, peer := range peers {
-					s.mu.RLock()
-					addr, ok := s.peers[peer]
-					s.mu.RUnlock()
-					if !ok {
-						continue
-					}
+				type target struct {
+					name string
+					addr *net.UDPAddr
+				}
+				s.mu.RLock()
+				targets := make([]target, 0, len(s.peers))
+				for name, addr := range s.peers {
+					targets = append(targets, target{name: name, addr: addr})
+				}
+				s.mu.RUnlock()
+				for _, t := range targets {
 					env := envelope.New(envelope.PING)
 					env.Sender = s.name
 					env.SetChecksum()
 					data, _ := env.MarshalJSON()
-					if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
-						slog.Error("failed to send ping", "peer", peer, "error", err)
+					if _, err := s.Conn.WriteToUDP(data, t.addr); err != nil {
+						slog.Error("failed to send ping", "peer", t.name, "error", err)
 					} else {
-						slog.Debug("ping sent", "peer", peer)
+						slog.Debug("ping sent", "peer", t.name)
 					}
 				}
 			}
@@ -240,16 +243,6 @@ func (s *Server) Connect(server string) error {
 
 func (s *Server) Add(server string) error {
 	return s.Connect(server)
-}
-
-func (s *Server) snapshotPeers() []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]string, 0, len(s.peers))
-	for addr := range s.peers {
-		out = append(out, addr)
-	}
-	return out
 }
 
 func (s *Server) Peers() []string {
