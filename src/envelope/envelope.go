@@ -20,6 +20,7 @@ const (
 	ACK                       // delivery acknowledgement
 	PEERS                     // peer list exchange
 )
+const InvalidType EnvelopeType = -1
 
 // String returns a human-readable name for the envelope type.
 func (t EnvelopeType) String() string {
@@ -43,22 +44,22 @@ func (t EnvelopeType) String() string {
 
 // parseEnvelopeType converts a string envelope type name back to an
 // EnvelopeType, matching the names produced by EnvelopeType.String.
-func parseEnvelopeType(name string) EnvelopeType {
+func parseEnvelopeType(name string) (EnvelopeType, bool) {
 	switch name {
 	case "HELLO":
-		return HELLO
+		return HELLO, true
 	case "PING":
-		return PING
+		return PING, true
 	case "PONG":
-		return PONG
+		return PONG, true
 	case "MSG":
-		return MSG
+		return MSG, true
 	case "ACK":
-		return ACK
+		return ACK, true
 	case "PEERS":
-		return PEERS
+		return PEERS, true
 	}
-	return -1
+	return InvalidType, false
 }
 
 // Envelope wraps a message payload with its type and metadata.
@@ -152,7 +153,11 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	// Parse string type back to EnvelopeType enum
-	e.Type = parseEnvelopeType(raw.Type)
+	t, ok := parseEnvelopeType(raw.Type)
+	if !ok {
+		return fmt.Errorf("Envelope type Unknown: %q", raw.Type)
+	}
+	e.Type = t
 	if raw.Payload != "" {
 		e.Payload = []byte(raw.Payload)
 	} else {
