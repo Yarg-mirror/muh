@@ -158,6 +158,22 @@ button:active { filter: brightness(0.95); }
 }
 
 .msg .sender { color: var(--accent); font-weight: 600; }
+
+.msg .meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.msg .delivery {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.msg .delivery.ok { color: var(--ok); }
+.msg .delivery.pending { color: var(--muted); }
 .msg .body { margin: 0; white-space: pre-wrap; word-break: break-word; }
 
 .footer {

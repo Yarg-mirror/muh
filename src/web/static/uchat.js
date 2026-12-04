@@ -64,7 +64,18 @@ function render(items) {
     time.className = 'time';
     time.textContent = m.timestamp;
 
-    meta.append(sender, time);
+    const delivery = document.createElement('span');
+    delivery.className = 'delivery ' + (m.delivered ? 'ok' : 'pending');
+    delivery.textContent = m.delivered ? 'delivered' : 'pending ACK';
+    if (m.checksum) {
+      delivery.title = 'checksum: ' + m.checksum;
+    }
+
+    const right = document.createElement('span');
+    right.className = 'meta-right';
+    right.append(delivery, time);
+
+    meta.append(sender, right);
 
     const body = document.createElement('p');
     body.className = 'body';
@@ -74,6 +85,16 @@ function render(items) {
     list.appendChild(li);
   }
   list.scrollTop = list.scrollHeight;
+}
+
+// refreshMessages re-renders the feed only, leaving the peer select and
+// status line untouched, so delivery flags update as ACKs arrive.
+async function refreshMessages() {
+  try {
+    render(await loadJSON('/api/v1/messages'));
+  } catch (err) {
+    // keep showing the last known feed
+  }
 }
 
 async function load(messageEl, counterEl) {
@@ -145,6 +166,7 @@ function init() {
   updateCounter(messageEl, counterEl);
   updateSendButton();
   load(messageEl, counterEl);
+  setInterval(refreshMessages, 3000);
 }
 
 init();
