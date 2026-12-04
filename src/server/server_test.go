@@ -12,7 +12,7 @@ import (
 
 func TestServerNew(t *testing.T) {
 	// Port 0 selects an available port automatically
-	srv, err := server.New(0, nil)
+	srv, err := server.New(0, nil, "test")
 	if err != nil {
 		t.Fatalf("New(0) failed: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestServerNew(t *testing.T) {
 }
 
 func TestServerConnectAndPeers(t *testing.T) {
-	srv, err := server.New(0, nil)
+	srv, err := server.New(0, nil, "test")
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestServerConnectAndPeers(t *testing.T) {
 }
 
 func TestServerPeersSorted(t *testing.T) {
-	srv, err := server.New(0, nil)
+	srv, err := server.New(0, nil, "test")
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -101,7 +101,7 @@ func (r *recordingRecorder) snapshot() []string {
 // MaxMessageSize is dropped instead of being silently truncated.
 func TestServerDropsOversizedDatagram(t *testing.T) {
 	rec := &recordingRecorder{}
-	srv, err := server.New(0, rec)
+	srv, err := server.New(0, rec, "test")
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}

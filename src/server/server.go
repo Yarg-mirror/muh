@@ -27,9 +27,10 @@ type Server struct {
 	mu       sync.RWMutex
 	stopCh   chan struct{}
 	once     sync.Once
+	name     string
 }
 
-func New(port int, recorder Recorder) (*Server, error) {
+func New(port int, recorder Recorder, name string) (*Server, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		slog.Error("failed to listen on UDP port", "port", port, "error", err)
@@ -41,11 +42,11 @@ func New(port int, recorder Recorder) (*Server, error) {
 		peers:    make(map[string]*net.UDPAddr),
 		recorder: recorder,
 		stopCh:   make(chan struct{}),
+		name:     name,
 	}
-	slog.Info("UDP server created", "port", port)
+	slog.Info("UDP server created", "port", port, "name", name)
 	return s, nil
 }
-
 
 func (s *Server) Serve() {
 	slog.Info("UDP server listen loop started", "port", s.Port)
@@ -133,17 +134,17 @@ func (s *Server) StartPing(interval time.Duration) {
 	slog.Info("ping loop started", "interval", interval.String())
 	for {
 		select {
-			case <-s.stopCh:
-				return
-			case <-ticker.C:
-				peers := s.snapshotPeers()
-				for _, peer := range peers {
-					if err := s.SendMsg(peer, "ping"); err != nil {
-						slog.Error("failed to send ping", "peer", peer, "error", err)
-					} else {
-						slog.Debug("ping sent", "peer", peer)
-					}
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+			peers := s.snapshotPeers()
+			for _, peer := range peers {
+				if err := s.SendMsg(peer, "ping"); err != nil {
+					slog.Error("failed to send ping", "peer", peer, "error", err)
+				} else {
+					slog.Debug("ping sent", "peer", peer)
 				}
+			}
 		}
 	}
 }
@@ -154,17 +155,6 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 		return err
 	}
 	slog.Debug("response sent", "remote", remote.String(), "bytes", len(data), "data", string(data))
-	s.recordIfChat(remote.String(), string(data))
-	return nil
-}
-
-func (s *Server) Close() error {
-	if err := s.Conn.Close(); err != nil {
-		slog.Error("failed to close UDP connection", "port", s.Port, "error", err)
-		return err
-	}
-	s.once.Do(func() { close(s.stopCh) })
-	slog.Info("UDP server closed", "port", s.Port)
 	return nil
 }
 
@@ -210,4 +200,14 @@ func (s *Server) recordIfChat(sender, msg string) {
 	if err := s.recorder.Record(sender, msg); err != nil {
 		slog.Error("failed to record message", "sender", sender, "msg", msg, "error", err)
 	}
+}
+
+func (s *Server) Close() error {
+	if err := s.Conn.Close(); err != nil {
+		slog.Error("failed to close UDP connection", "port", s.Port, "error", err)
+		return err
+	}
+	s.once.Do(func() { close(s.stopCh) })
+	slog.Info("UDP server closed", "port", s.Port)
+	return nil
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -27,6 +28,7 @@ const (
 	pingMinimalInterval    = 25 * time.Second
 	pingDefaultInterval    = 120 * time.Second
 	webShutdownTimeout     = 5 * time.Second
+	nameLength             = 16
 )
 
 type config struct {
@@ -37,12 +39,13 @@ type config struct {
 	dbPath       string
 	logLevel     string
 	noWebServer  bool
+	name         string
 }
 
 func main() {
 	cfg := parseFlags()
 	slog.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
-	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort)
+	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort, "name", cfg.name)
 
 	if err := run(cfg); err != nil {
 		slog.Error("application failed", "error", err)
@@ -51,8 +54,6 @@ func main() {
 	slog.Info("shutdown complete")
 }
 
-// run starts every component and blocks until a shutdown signal arrives.
-// Every resource is released: web server, then UDP explicitly, then DB via defer.
 func run(cfg config) error {
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
@@ -65,7 +66,7 @@ func run(cfg config) error {
 		}
 	}()
 
-	srv, err := server.New(cfg.port, st)
+	srv, err := server.New(cfg.port, st, cfg.name)
 	if err != nil {
 		slog.Error("failed to start server", "error", err)
 		return err
@@ -101,7 +102,6 @@ func run(cfg config) error {
 	return nil
 }
 
-// startWeb starts the optional HTTP server and returns it, or nil when disabled.
 func startWeb(cfg config, srv *server.Server, st *store.Store) (*http.Server, error) {
 	if cfg.noWebServer {
 		return nil, nil
@@ -111,7 +111,7 @@ func startWeb(cfg config, srv *server.Server, st *store.Store) (*http.Server, er
 		slog.Error("failed to listen on web port", "port", cfg.webPort, "error", err)
 		return nil, err
 	}
-	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
+	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, cfg.name)
 	go func() {
 		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 			slog.Error("web server error", "error", err)
@@ -152,6 +152,7 @@ func parseFlags() config {
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
+	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	flag.Parse()
 	// Ping interval: not given -> default (120s). Given and below the minimal delay -> clamp to minimal (25s).
 	if *ping < pingMinimalInterval {
@@ -165,6 +166,10 @@ func parseFlags() config {
 			*db = filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", *port))
 		}
 	}
+	// Generate random name if not provided
+	if *name == "" {
+		*name = generateRandomName(nameLength)
+	}
 	return config{
 		port:         *port,
 		peers:        *peers,
@@ -173,7 +178,29 @@ func parseFlags() config {
 		dbPath:       *db,
 		logLevel:     *logLevel,
 		noWebServer:  *noWebServer,
+		name:         *name,
 	}
+}
+
+// generateRandomName creates a random alphanumeric string of the given length
+// using crypto/rand for cryptographically secure randomness.
+func generateRandomName(length int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	b := make([]byte, length)
+	// Read more bytes than needed and map to charset
+	numBytes := (length*len(charset) + 255) / 256
+	raw := make([]byte, numBytes)
+	if _, err := rand.Read(raw); err != nil {
+		// Fallback: use deterministic charset cycling
+		for i := range b {
+			b[i] = charset[i%len(charset)]
+		}
+		return string(b)
+	}
+	for i := range b {
+		b[i] = charset[raw[i]%byte(len(charset))]
+	}
+	return string(b)
 }
 
 func connectPeers(srv *server.Server, peers string) {
