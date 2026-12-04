@@ -65,7 +65,10 @@ func run(cfg config) error {
 	}
 	defer srv.Close()
 
-	webServer := startWeb(cfg, srv, st)
+	var webServer *http.Server
+	if !cfg.noWebServer {
+		webServer = startWeb(cfg, srv, st)
+	}
 
 	srv.StartPing(cfg.pingInterval)
 	connectPeers(srv, cfg.peers)
@@ -78,7 +81,9 @@ func run(cfg config) error {
 	<-ctx.Done()
 
 	slog.Info("shutting down")
-	shutdownWeb(webServer)
+	if webServer != nil {
+		shutdownWeb(webServer)
+	}
 	return nil
 }
 
