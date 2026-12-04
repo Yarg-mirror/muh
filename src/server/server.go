@@ -20,6 +20,13 @@ const maxUDPPayload = 65535
 // maxPeers is the maximum number of peers a single node may connect to.
 const maxPeers = 10
 
+const (
+	// PingCheckInterval is how often peer liveness is evaluated.
+	PingCheckInterval = time.Second
+	// maxMissedPing is the number of missed ping intervals before removal.
+	maxMissedPing = 3
+)
+
 // Node modes advertised in the HELLO payload.
 const (
 	ModeNode     = "node"
@@ -34,14 +41,20 @@ type PeerInfo struct {
 }
 
 type peer struct {
-	addr *net.UDPAddr
-	name string
-	mode string
+	addr         *net.UDPAddr
+	name         string
+	mode         string
+	lastActivity time.Time
+	missed       int
 }
 
 type helloPayload struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
+}
+
+type rejectPayload struct {
+	Reason string `json:"reason"`
 }
 
 type Server struct {
@@ -99,6 +112,12 @@ func (s *Server) Serve() {
 		env := &envelope.Envelope{}
 		err = env.UnmarshalJSON(buf[:n])
 		if err != nil {
+			if !s.touchPeer(remote) {
+				log.Warn("rejected non-envelope message from unknown peer",
+					"remote", remote.String(), "bytes", n)
+				s.sendReject(remote, "unknown_peer")
+				continue
+			}
 			log.Debug("received non-envelope message, treating as chat", "remote", remote.String(), "bytes", n)
 			s.handleRaw(remote, string(buf[:n]))
 			continue
@@ -106,6 +125,18 @@ func (s *Server) Serve() {
 
 		if err := env.Validate(); err != nil {
 			log.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
+			continue
+		}
+
+		known := s.touchPeer(remote)
+		if !known && env.Type != envelope.HELLO {
+			if env.Type != envelope.REJECT {
+				log.Warn("rejected envelope from unknown peer",
+					"remote", remote.String(), "type", env.Type.String())
+				s.sendReject(remote, "unknown_peer")
+			} else {
+				log.Warn("dropped REJECT from unknown peer", "remote", remote.String())
+			}
 			continue
 		}
 
@@ -146,6 +177,11 @@ func (s *Server) Serve() {
 			}
 		case envelope.PEERS:
 			log.Debug("PEERS received", "remote", remote.String())
+		case envelope.REJECT:
+			var rejection rejectPayload
+			_ = json.Unmarshal(env.Payload, &rejection)
+			log.Debug("REJECT received", "remote", remote.String(),
+				"reason", rejection.Reason)
 		default:
 			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 		}
@@ -204,6 +240,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	}
 
 	s.mu.Lock()
+	now := time.Now()
 	var key string
 	found := false
 	for k, p := range s.peers {
@@ -214,6 +251,8 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			if mode != "" {
 				p.mode = mode
 			}
+			p.lastActivity = now
+			p.missed = 0
 			key, found = k, true
 			break
 		}
@@ -225,7 +264,12 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			Port: addr.Port,
 			Zone: addr.Zone,
 		}
-		s.peers[addr.String()] = &peer{addr: copied, name: name, mode: mode}
+		s.peers[addr.String()] = &peer{
+			addr:         copied,
+			name:         name,
+			mode:         mode,
+			lastActivity: now,
+		}
 		key, found, added = addr.String(), true, true
 	}
 	s.mu.Unlock()
@@ -296,41 +340,86 @@ func (s *Server) SendMsg(server string, msg string) error {
 }
 
 func (s *Server) StartPing(interval time.Duration) {
-	log.Info("ping loop started", "interval", interval.String())
+	log.Info("ping loop started", "interval", interval.String(),
+		"check_interval", PingCheckInterval.String(), "max_missed", maxMissedPing)
 	go func() {
-		ticker := time.NewTicker(interval)
+		ticker := time.NewTicker(PingCheckInterval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-s.stopCh:
 				return
-			case <-ticker.C:
-				type target struct {
-					name string
-					addr *net.UDPAddr
-				}
-				s.mu.RLock()
-				targets := make([]target, 0, len(s.peers))
-				for name, p := range s.peers {
-					targets = append(targets, target{name: name, addr: p.addr})
-				}
-				s.mu.RUnlock()
-				for _, t := range targets {
-					env := envelope.New(envelope.PING)
-					env.Sender = s.name
-					env.Recipient = s.peerLabel(t.name)
-					env.SetChecksum()
-					data, _ := env.MarshalJSON()
-					if _, err := s.Conn.WriteToUDP(data, t.addr); err != nil {
-						log.Error("failed to send ping", "peer", t.name, "error", err)
-					} else {
-						log.Debug("ping sent", "peer", t.name)
-					}
-				}
+			case now := <-ticker.C:
+				s.checkPeers(now, interval)
 			}
 		}
 	}()
+}
 
+type pingTarget struct {
+	key       string
+	addr      *net.UDPAddr
+	recipient string
+	missed    int
+}
+
+type timedOutPeer struct {
+	key    string
+	missed int
+}
+
+// checkPeers pings peers that missed a full interval and removes peers that
+// exceeded maxMissedPing intervals without any activity.
+func (s *Server) checkPeers(now time.Time, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+
+	var targets []pingTarget
+	var removed []timedOutPeer
+	s.mu.Lock()
+	for key, p := range s.peers {
+		missed := int(now.Sub(p.lastActivity) / interval)
+		if missed <= 0 {
+			p.missed = 0
+			continue
+		}
+		if missed > maxMissedPing {
+			removed = append(removed, timedOutPeer{key: key, missed: missed})
+			delete(s.peers, key)
+			continue
+		}
+		if missed > p.missed {
+			p.missed = missed
+			recipient := p.name
+			if recipient == "" {
+				recipient = key
+			}
+			targets = append(targets, pingTarget{
+				key:       key,
+				addr:      p.addr,
+				recipient: recipient,
+				missed:    missed,
+			})
+		}
+	}
+	s.mu.Unlock()
+
+	for _, peer := range removed {
+		log.Info("peer timed out", "peer", peer.key, "missed", peer.missed)
+	}
+	for _, target := range targets {
+		env := envelope.New(envelope.PING)
+		env.Sender = s.name
+		env.Recipient = target.recipient
+		env.SetChecksum()
+		data, _ := env.MarshalJSON()
+		if _, err := s.Conn.WriteToUDP(data, target.addr); err != nil {
+			log.Error("failed to send ping", "peer", target.key, "error", err)
+		} else {
+			log.Debug("ping sent", "peer", target.key, "missed", target.missed)
+		}
+	}
 }
 
 // send fills the envelope sender, recipient and checksum, then writes it.
@@ -370,7 +459,7 @@ func (s *Server) Connect(server string) error {
 		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
-	s.peers[server] = &peer{addr: addr}
+	s.peers[server] = &peer{addr: addr, lastActivity: time.Now()}
 	s.mu.Unlock()
 
 	log.Info("peer added", "peer", server)
@@ -378,6 +467,35 @@ func (s *Server) Connect(server string) error {
 		log.Error("failed to send HELLO", "peer", server, "error", err)
 	}
 	return nil
+}
+
+// touchPeer resets liveness for a known peer and reports whether it exists.
+func (s *Server) touchPeer(addr *net.UDPAddr) bool {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
+		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+			p.lastActivity = now
+			p.missed = 0
+			return true
+		}
+	}
+	return false
+}
+
+// sendReject tells an unknown peer why its envelope was not accepted.
+func (s *Server) sendReject(remote *net.UDPAddr, reason string) {
+	payload, err := json.Marshal(rejectPayload{Reason: reason})
+	if err != nil {
+		log.Error("failed to marshal REJECT payload", "error", err)
+		return
+	}
+	env := envelope.New(envelope.REJECT)
+	env.Payload = payload
+	if err := s.send(remote, env); err != nil {
+		log.Error("failed to send REJECT", "remote", remote.String(), "error", err)
+	}
 }
 
 // peerLabel returns the known name for address, or address when unknown.

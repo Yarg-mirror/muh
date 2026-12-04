@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/server"
 )
 
@@ -101,6 +102,60 @@ func TestServerHelloHandshake(t *testing.T) {
 
 	waitPeerInfo(t, alice, "bob", server.ModeHeadless)
 	waitPeerInfo(t, bob, "alice", server.ModeNode)
+}
+
+func TestServerRejectsUnknownEnvelope(t *testing.T) {
+	srv, err := server.New(0, nil, "alice", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	client, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen client: %v", err)
+	}
+	defer client.Close()
+
+	ping := envelope.New(envelope.PING)
+	ping.Sender = "mallory"
+	ping.Recipient = "alice"
+	ping.SetChecksum()
+	data, err := ping.MarshalJSON()
+	if err != nil {
+		t.Fatalf("marshal ping: %v", err)
+	}
+
+	addr, err := net.ResolveUDPAddr("udp", serverAddress(srv))
+	if err != nil {
+		t.Fatalf("resolve server: %v", err)
+	}
+	if _, err := client.WriteToUDP(data, addr); err != nil {
+		t.Fatalf("send ping: %v", err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	buf := make([]byte, 65535)
+	n, _, err := client.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("read reject: %v", err)
+	}
+	var rejection envelope.Envelope
+	if err := rejection.UnmarshalJSON(buf[:n]); err != nil {
+		t.Fatalf("unmarshal reject: %v", err)
+	}
+	if rejection.Type != envelope.REJECT {
+		t.Fatalf("response type = %s, want REJECT", rejection.Type.String())
+	}
+	if err := rejection.Validate(); err != nil {
+		t.Fatalf("invalid REJECT checksum: %v", err)
+	}
+	if peers := srv.PeerInfos(); len(peers) != 0 {
+		t.Fatalf("unknown peer must not be added: %+v", peers)
+	}
 }
 
 func TestSendMsgRecordsLocalSender(t *testing.T) {
@@ -240,6 +295,10 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 		t.Fatalf("dial failed: %v", err)
 	}
 	defer conn.Close()
+
+	if err := srv.Connect(conn.LocalAddr().String()); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
 
 	// Oversized first: it must never be recorded.
 	oversized := strings.Repeat("b", server.MaxMessageSize+1)
