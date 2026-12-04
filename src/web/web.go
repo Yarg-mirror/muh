@@ -42,27 +42,13 @@ var uchatJSRaw []byte
 
 // inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
 // so the client form's byte limit and the server-side limit never drift together.
-// It also replaces {{NODE_NAME}} with the node name so the client can display itself.
-func inject(raw []byte, name string) []byte {
-	out := bytes.ReplaceAll(
+func inject(raw []byte) []byte {
+	return bytes.ReplaceAll(
 		raw,
 		[]byte("{{MAX_MESSAGE_SIZE}}"),
 		[]byte(strconv.Itoa(server.MaxMessageSize)),
 	)
-	if name != "" {
-		out = bytes.ReplaceAll(
-			out,
-			[]byte("{{NODE_NAME}}"),
-			[]byte(name),
-		)
-	}
-	return out
 }
-
-var (
-	indexHTML = inject(indexHTMLRaw, "")
-	uchatJS   = inject(uchatJSRaw, "")
-)
 
 // Sender is anything able to send a message to a peer address.
 type Sender interface {
@@ -93,10 +79,9 @@ type messageRequest struct {
 //   - GET /api/v1/peers      known peer addresses as JSON
 //   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
 //   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
-func New(addr string, sender Sender, messages MessageLister, peers PeerLister, name string) *http.Server {
-	// Rebuild embedded assets with the node name injected
-	indexHTML = inject(indexHTMLRaw, name)
-	uchatJS = inject(uchatJSRaw, name)
+func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *http.Server {
+	indexHTML := inject(indexHTMLRaw)
+	uchatJS := inject(uchatJSRaw)
 
 	mux := http.NewServeMux()
 

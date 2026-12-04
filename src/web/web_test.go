@@ -27,7 +27,7 @@ func newTestServer(t *testing.T) (*http.Server, *store.Store) {
 		t.Fatalf("failed to create server: %v", err)
 	}
 
-	webServer := web.New("localhost:8080", srv, st, srv, "test")
+	webServer := web.New("localhost:8080", srv, st, srv)
 	return webServer, st
 }
 
