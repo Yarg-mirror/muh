@@ -44,6 +44,9 @@ var styleCSS []byte
 //go:embed static/uchat.js
 var uchatJSRaw []byte
 
+//go:embed static/logs.html
+var logsHTML []byte
+
 // inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
 // so the client form's byte limit and the server-side limit never drift together,
 // and the {{NODE_NAME}} placeholder with the node name.
@@ -89,6 +92,7 @@ type messageRequest struct {
 //   - GET /                  homepage (embedded HTML/CSS/JS)
 //   - GET /style.css         embedded stylesheet
 //   - GET /uchat.js          embedded client script
+//   - GET /logs.html         embedded log viewer
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
 //   - GET /api/v1/logs       the last log events as JSON
@@ -117,6 +121,10 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/uchat.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Write(uchatJS)
+	})
+	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(logsHTML)
 	})
 	mux.HandleFunc("/api/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

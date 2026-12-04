@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>uchat — logs</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <h1>uchat</h1>
+    </div>
+    <p class="tagline">Recent log events</p>
+    <a class="nav-link" href="/">← Back to chat</a>
+  </header>
+
+  <main class="logs-layout">
+    <section class="card">
+      <div class="logs-toolbar">
+        <h2>Logs</h2>
+        <label for="refresh">Refresh</label>
+        <select id="refresh">
+          <option value="1">1 second</option>
+          <option value="5" selected>5 seconds</option>
+          <option value="10">10 seconds</option>
+          <option value="25">25 seconds</option>
+          <option value="60">60 seconds</option>
+          <option value="0">Paused</option>
+        </select>
+        <span id="count" class="counter">0 / 80 events</span>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <ol id="logs" class="logs">
+        <li class="empty">Loading…</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="footer">uchat · vanilla · go:embed</footer>
+
+  <script>
+const MAX_EVENTS = 80;
+
+function formatTime(value) {
+  const date = new Date(value);
+  return isNaN(date) ? value : date.toLocaleString();
+}
+
+function formatAttr(value) {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function render(entries) {
+  const list = document.getElementById('logs');
+  const count = document.getElementById('count');
+  const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+  const scrollTop = list.scrollTop;
+  count.textContent = entries.length + ' / ' + MAX_EVENTS + ' events';
+  list.textContent = '';
+
+  if (!entries.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No log events yet.';
+    list.appendChild(li);
+    return;
+  }
+
+  for (const entry of entries.slice(-MAX_EVENTS)) {
+    const li = document.createElement('li');
+    li.className = 'log-entry';
+
+    const time = document.createElement('time');
+    time.className = 'log-time';
+    time.textContent = formatTime(entry.time || '');
+    if (entry.time) time.dateTime = entry.time;
+
+    const level = document.createElement('span');
+    level.className = 'log-level ' + String(entry.level || '').toLowerCase();
+    level.textContent = entry.level || '';
+
+    const main = document.createElement('div');
+    main.className = 'log-main';
+
+    const msg = document.createElement('span');
+    msg.className = 'log-msg';
+    msg.textContent = entry.msg || '';
+    main.appendChild(msg);
+
+    const attrs = Object.entries(entry)
+      .filter(([key]) => key !== 'time' && key !== 'level' && key !== 'msg')
+      .map(([key, value]) => key + '=' + formatAttr(value));
+    if (attrs.length) {
+      const code = document.createElement('code');
+      code.className = 'log-attrs';
+      code.textContent = attrs.join(' ');
+      main.appendChild(code);
+    }
+
+    li.append(time, level, main);
+    list.appendChild(li);
+  }
+
+  list.scrollTop = atBottom ? list.scrollHeight : scrollTop;
+}
+
+let loading = false;
+
+async function load() {
+  if (loading) return;
+  loading = true;
+  const status = document.getElementById('status');
+  try {
+    const res = await fetch('/api/v1/logs');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    render(await res.json());
+    status.textContent = '';
+    status.className = 'status';
+  } catch (err) {
+    status.textContent = 'Failed to load logs: ' + err.message;
+    status.className = 'status error';
+  } finally {
+    loading = false;
+  }
+}
+
+let timer = 0;
+
+function schedule() {
+  clearInterval(timer);
+  const seconds = Number(document.getElementById('refresh').value);
+  if (seconds > 0) {
+    timer = setInterval(load, seconds * 1000);
+  }
+}
+
+document.getElementById('refresh').addEventListener('change', function () {
+  schedule();
+  load();
+});
+
+load();
+schedule();
+  </script>
+</body>
+</html>

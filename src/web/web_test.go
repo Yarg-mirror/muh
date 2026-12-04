@@ -75,6 +75,34 @@ func TestWebUnknownPath(t *testing.T) {
 	}
 }
 
+func TestWebLogsPage(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/logs.html", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs page status: got %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("logs page content-type: got %q", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `id="refresh"`) {
+		t.Fatalf("logs page missing refresh selector")
+	}
+	for _, option := range []string{
+		`value="1"`, `value="5" selected`, `value="10"`,
+		`value="25"`, `value="60"`, `value="0">Paused`,
+	} {
+		if !strings.Contains(body, option) {
+			t.Fatalf("logs page missing refresh option %q", option)
+		}
+	}
+}
+
 func TestWebAPIMessages(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
