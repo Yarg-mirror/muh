@@ -70,6 +70,11 @@ func (s *Server) Serve() {
 			continue
 		}
 
+		if err := env.Validate(); err != nil {
+			slog.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
+			continue
+		}
+
 		slog.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
 		switch env.Type {
 		case envelope.HELLO:
@@ -165,11 +170,17 @@ func (s *Server) StartPing(interval time.Duration) {
 			case <-ticker.C:
 				peers := s.snapshotPeers()
 				for _, peer := range peers {
+					s.mu.RLock()
+					addr, ok := s.peers[peer]
+					s.mu.RUnlock()
+					if !ok {
+						continue
+					}
 					env := envelope.New(envelope.PING)
 					env.Sender = s.name
 					env.SetChecksum()
 					data, _ := env.MarshalJSON()
-					if _, err := s.Conn.WriteToUDP(data, s.peers[peer]); err != nil {
+					if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
 						slog.Error("failed to send ping", "peer", peer, "error", err)
 					} else {
 						slog.Debug("ping sent", "peer", peer)
