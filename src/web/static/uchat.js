@@ -32,8 +32,11 @@ function renderPeers(peers) {
   peerSelect.appendChild(placeholder);
   for (const p of peers) {
     const opt = document.createElement('option');
-    opt.value = p;
-    opt.textContent = p;
+    opt.value = p.address;
+    opt.textContent = p.name || p.address;
+    if (p.mode) {
+      opt.title = p.address + ' · ' + p.mode;
+    }
     peerSelect.appendChild(opt);
   }
   if (!peers.length) {
@@ -168,8 +171,10 @@ function init() {
       messageEl.value = '';
       updateCounter(messageEl, counterEl);
       updateSendButton();
+      const peerLabel =
+        peerSelect.selectedOptions[0]?.textContent || address;
       status.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
-        peer: address,
+        peer: peerLabel,
       });
       status.className = 'status ok';
       await load(messageEl, counterEl);

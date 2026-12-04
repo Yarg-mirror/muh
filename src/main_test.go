@@ -35,7 +35,7 @@ func TestConnectPeers(t *testing.T) {
 
 	connectPeers(srv, "127.0.0.1:9998 127.0.0.1:9999")
 
-	peers := srv.Peers()
+	peers := srv.PeerInfos()
 	if len(peers) != 2 {
 		t.Fatalf("expected 2 peers, got %d", len(peers))
 	}
@@ -76,7 +76,7 @@ func TestConnectPeersEmpty(t *testing.T) {
 	connectPeers(srv, "")
 	connectPeers(srv, "   ")
 
-	peers := srv.Peers()
+	peers := srv.PeerInfos()
 	if len(peers) != 0 {
 		t.Fatalf("expected 0 peers for empty input, got %d", len(peers))
 	}

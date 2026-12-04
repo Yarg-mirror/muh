@@ -367,16 +367,6 @@ func (s *Server) Connect(server string) error {
 	return nil
 }
 
-// Peers returns the configured peer addresses.
-func (s *Server) Peers() []string {
-	infos := s.PeerInfos()
-	out := make([]string, 0, len(infos))
-	for _, info := range infos {
-		out = append(out, info.Address)
-	}
-	return out
-}
-
 // PeerInfos returns peer addresses with the identity reported by HELLO.
 func (s *Server) PeerInfos() []PeerInfo {
 	type peerEntry struct {

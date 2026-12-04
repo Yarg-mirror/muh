@@ -32,7 +32,7 @@ func TestServerConnectAndPeers(t *testing.T) {
 	defer srv.Close()
 
 	// Initially no peers
-	peers := srv.Peers()
+	peers := srv.PeerInfos()
 	if len(peers) != 0 {
 		t.Fatalf("expected 0 peers initially, got %d", len(peers))
 	}
@@ -42,12 +42,12 @@ func TestServerConnectAndPeers(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 
-	peers = srv.Peers()
+	peers = srv.PeerInfos()
 	if len(peers) != 1 {
 		t.Fatalf("expected 1 peer after connect, got %d", len(peers))
 	}
-	if peers[0] != "127.0.0.1:9999" {
-		t.Fatalf("unexpected peer address: %s", peers[0])
+	if peers[0].Address != "127.0.0.1:9999" {
+		t.Fatalf("unexpected peer address: %s", peers[0].Address)
 	}
 }
 
@@ -63,19 +63,19 @@ func TestServerPeersSorted(t *testing.T) {
 	srv.Connect("127.0.0.1:9999")
 	srv.Connect("127.0.0.1:9997")
 
-	peers := srv.Peers()
+	peers := srv.PeerInfos()
 	if len(peers) != 3 {
 		t.Fatalf("expected 3 peers, got %d", len(peers))
 	}
 	// Peers should be sorted by port number
-	if peers[0] != "127.0.0.1:9997" {
-		t.Fatalf("first peer should be 9997, got %s", peers[0])
+	if peers[0].Address != "127.0.0.1:9997" {
+		t.Fatalf("first peer should be 9997, got %s", peers[0].Address)
 	}
-	if peers[1] != "127.0.0.1:9998" {
-		t.Fatalf("second peer should be 9998, got %s", peers[1])
+	if peers[1].Address != "127.0.0.1:9998" {
+		t.Fatalf("second peer should be 9998, got %s", peers[1].Address)
 	}
-	if peers[2] != "127.0.0.1:9999" {
-		t.Fatalf("third peer should be 9999, got %s", peers[2])
+	if peers[2].Address != "127.0.0.1:9999" {
+		t.Fatalf("third peer should be 9999, got %s", peers[2].Address)
 	}
 }
 

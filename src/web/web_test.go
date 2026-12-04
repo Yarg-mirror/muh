@@ -200,6 +200,13 @@ func TestWebAPIPeerJSON(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"added"`) {
 		t.Fatalf("peer add response: %q", rec.Body.String())
 	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/peers", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `"address":"127.0.0.1:59999"`) {
+		t.Fatalf("peers response missing address: %q", rec.Body.String())
+	}
 }
 
 func TestWebLogsScript(t *testing.T) {

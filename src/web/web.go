@@ -90,7 +90,7 @@ type MessageLister interface {
 
 // PeerLister lists known peer addresses.
 type PeerLister interface {
-	Peers() []string
+	PeerInfos() []server.PeerInfo
 	Connect(address string) error
 }
 
@@ -184,7 +184,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, peers.Peers())
+		writeJSON(w, peers.PeerInfos())
 	})
 	mux.HandleFunc("/api/v1/logs", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
