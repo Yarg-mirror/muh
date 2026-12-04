@@ -6,13 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -23,12 +21,12 @@ import (
 )
 
 const (
-	defaultPort            = 34568
-	defaultWebPort         = 8080
-	pingMinimalInterval    = 25 * time.Second
-	pingDefaultInterval    = 120 * time.Second
-	webShutdownTimeout     = 5 * time.Second
-	nameLength             = 16
+	defaultPort         = 34568
+	defaultWebPort      = 8080
+	pingMinimalInterval = 25 * time.Second
+	pingDefaultInterval = 120 * time.Second
+	webShutdownTimeout  = 5 * time.Second
+	nameLength          = 16
 )
 
 type config struct {
@@ -57,86 +55,55 @@ func main() {
 func run(cfg config) error {
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
-		slog.Error("failed to open database", "error", err)
-		return err
+		return fmt.Errorf("open store: %w", err)
 	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			slog.Error("failed to close database", "error", err)
-		}
-	}()
+	defer st.Close()
 
 	srv, err := server.New(cfg.port, st, cfg.name)
 	if err != nil {
-		slog.Error("failed to start server", "error", err)
-		return err
+		return fmt.Errorf("create server: %w", err)
 	}
+	defer srv.Close()
 
-	webServer, err := startWeb(cfg, srv, st)
+	webServer, err := startWeb(cfg, srv, st, cfg.name)
 	if err != nil {
-		srv.Close()
-		return err
+		return fmt.Errorf("start web server: %w", err)
 	}
-	defer shutdownWeb(webServer)
 
+	srv.StartPing(cfg.pingInterval)
 	connectPeers(srv, cfg.peers)
 
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		srv.Serve()
-	}()
-	go func() {
-		defer wg.Done()
-		srv.StartPing(cfg.pingInterval)
-	}()
+	go srv.Serve()
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	<-sigCh
-	slog.Info("shutdown signal received, exiting...")
-	// Close UDP connection and wait for both ping/serve goroutines to finish.
-	srv.Close()
-	wg.Wait()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	<-ctx.Done()
+
+	slog.Info("shutting down")
+	shutdownWeb(webServer)
 	return nil
 }
 
-func startWeb(cfg config, srv *server.Server, st *store.Store) (*http.Server, error) {
-	if cfg.noWebServer {
-		return nil, nil
-	}
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.webPort))
-	if err != nil {
-		slog.Error("failed to listen on web port", "port", cfg.webPort, "error", err)
-		return nil, err
-	}
-	webServer := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, cfg.name)
+func startWeb(cfg config, srv *server.Server, st *store.Store, name string) (*http.Server, error) {
+	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, name)
 	go func() {
-		if err := webServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("web server error", "error", err)
 		}
 	}()
-	slog.Info("web server listening", "port", cfg.webPort)
-	return webServer, nil
+	return ws, nil
 }
 
 func shutdownWeb(webServer *http.Server) {
-	if webServer == nil {
-		slog.Info("web server was not started")
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
 		slog.Error("web server shutdown error", "error", err)
-		return
 	}
-	slog.Info("web server shut down")
 }
 
 func parseFlags() config {
-	// Resolve the binary directory once so the --db help shows the real default.
 	exePath, exeErr := os.Executable()
 	exeDir := "."
 	if exeErr == nil {
@@ -154,11 +121,10 @@ func parseFlags() config {
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	flag.Parse()
-	// Ping interval: not given -> default (120s). Given and below the minimal delay -> clamp to minimal (25s).
+	slog.Debug("parsed config", "peers", *peers, "name", *name, "port", *port)
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
 	}
-	// Resolve dbPath if not specified (port-specific, so each instance = 1 database)
 	if *db == "" {
 		if exeErr != nil {
 			*db = fmt.Sprintf("uchat_%d.db", *port)
@@ -166,7 +132,6 @@ func parseFlags() config {
 			*db = filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", *port))
 		}
 	}
-	// Generate random name if not provided
 	if *name == "" {
 		*name = generateRandomName(nameLength)
 	}
@@ -182,16 +147,12 @@ func parseFlags() config {
 	}
 }
 
-// generateRandomName creates a random alphanumeric string of the given length
-// using crypto/rand for cryptographically secure randomness.
 func generateRandomName(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, length)
-	// Read more bytes than needed and map to charset
-	numBytes := (length*len(charset) + 255) / 256
+	numBytes := length
 	raw := make([]byte, numBytes)
 	if _, err := rand.Read(raw); err != nil {
-		// Fallback: use deterministic charset cycling
 		for i := range b {
 			b[i] = charset[i%len(charset)]
 		}

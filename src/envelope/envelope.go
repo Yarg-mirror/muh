@@ -3,6 +3,7 @@ package envelope
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -38,6 +39,26 @@ func (t EnvelopeType) String() string {
 	default:
 		return "UNKNOWN"
 	}
+}
+
+// parseEnvelopeType converts a string envelope type name back to an
+// EnvelopeType, matching the names produced by EnvelopeType.String.
+func parseEnvelopeType(name string) EnvelopeType {
+	switch name {
+	case "HELLO":
+		return HELLO
+	case "PING":
+		return PING
+	case "PONG":
+		return PONG
+	case "MSG":
+		return MSG
+	case "ACK":
+		return ACK
+	case "PEERS":
+		return PEERS
+	}
+	return -1
 }
 
 // Envelope wraps a message payload with its type and metadata.
@@ -92,5 +113,62 @@ func (e *Envelope) Validate() error {
 	if string(e.Checksum) != computed {
 		return fmt.Errorf("checksum mismatch for envelope type %s: got %s, want %s", e.Type.String(), e.Checksum, computed)
 	}
+	return nil
+}
+
+// MarshalJSON returns a JSON representation of the envelope suitable for UDP transport.
+func (e *Envelope) MarshalJSON() ([]byte, error) {
+	type envelopeJSON struct {
+		Type      string `json:"type"`
+		Payload   string `json:"payload"`
+		Sender    string `json:"sender"`
+		Timestamp string `json:"timestamp"`
+		Seq       uint64 `json:"seq"`
+		Checksum  string `json:"checksum"`
+	}
+	m := envelopeJSON{
+		Type:      e.Type.String(),
+		Payload:   string(e.Payload),
+		Sender:    e.Sender,
+		Timestamp: e.Timestamp.Format(time.RFC3339Nano),
+		Seq:       e.Seq,
+		Checksum:  e.Checksum,
+	}
+	return json.Marshal(m)
+}
+
+// UnmarshalJSON parses an envelope JSON object into *Envelope.
+func (e *Envelope) UnmarshalJSON(b []byte) error {
+	type envelopeJSON struct {
+		Type      string `json:"type"`
+		Payload   string `json:"payload"`
+		Sender    string `json:"sender"`
+		Timestamp string `json:"timestamp"`
+		Seq       uint64 `json:"seq"`
+		Checksum  string `json:"checksum"`
+	}
+	var raw envelopeJSON
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	// Parse string type back to EnvelopeType enum
+	e.Type = parseEnvelopeType(raw.Type)
+	if raw.Payload != "" {
+		e.Payload = []byte(raw.Payload)
+	} else {
+		e.Payload = []byte{}
+	}
+	e.Sender = raw.Sender
+	if raw.Timestamp != "" {
+		ts, err := time.Parse(time.RFC3339Nano, raw.Timestamp)
+		if err != nil {
+			return err
+		}
+		e.Timestamp = ts
+	} else {
+		e.Timestamp = time.Time{}
+	}
+	e.Seq = raw.Seq
+	e.Checksum = raw.Checksum
 	return nil
 }
