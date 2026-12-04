@@ -88,7 +88,7 @@ func run(cfg config) error {
 }
 
 func startWeb(cfg config, srv *server.Server, st *store.Store) *http.Server {
-	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
+	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, cfg.name)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("web server error", "error", err)
