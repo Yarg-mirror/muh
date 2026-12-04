@@ -158,11 +158,13 @@ func (s *Server) SendMsg(server string, msg string) error {
 		return fmt.Errorf("server not connected to %s", server)
 	}
 
+	// Record before writing: an ACK can arrive immediately and must find the row.
+	s.recordIfChat(server, msg, env.Checksum)
+
 	if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
 		slog.Error("failed to send message", "peer", server, "error", err)
 		return err
 	}
-	s.recordIfChat(server, msg, env.Checksum)
 	slog.Info("message sent", "peer", server, "bytes", len(data), "type", env.Type.String())
 	return nil
 }
