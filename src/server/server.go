@@ -82,20 +82,12 @@ func (s *Server) Serve() {
 		slog.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
 		switch env.Type {
 		case envelope.HELLO:
-			helloEnv := envelope.New(envelope.HELLO)
-			helloEnv.Sender = s.name
-			helloEnv.SetChecksum()
-			data, _ := helloEnv.MarshalJSON()
-			if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
+			if err := s.send(remote, envelope.New(envelope.HELLO)); err != nil {
 				slog.Error("failed to respond HELLO", "remote", remote.String(), "error", err)
 			}
 		case envelope.PING:
 			slog.Debug("PING received", "remote", remote.String())
-			pongEnv := envelope.New(envelope.PONG)
-			pongEnv.Sender = s.name
-			pongEnv.SetChecksum()
-			data, _ := pongEnv.MarshalJSON()
-			if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
+			if err := s.send(remote, envelope.New(envelope.PONG)); err != nil {
 				slog.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 			}
 		case envelope.PONG:
@@ -104,12 +96,8 @@ func (s *Server) Serve() {
 			if env.Payload != nil && env.Sender != "" {
 				s.recordIfChat(env.Sender, string(env.Payload), env.Checksum)
 				ackEnv := envelope.New(envelope.ACK)
-				ackEnv.Sender = s.name
-				ackEnv.Timestamp = time.Now().UTC()
 				ackEnv.Payload = []byte(env.Checksum)
-				ackEnv.SetChecksum()
-				data, _ := ackEnv.MarshalJSON()
-				if err := s.Respond(remote, data); err != nil {
+				if err := s.send(remote, ackEnv); err != nil {
 					slog.Error("failed to send ACK", "remote", remote.String(), "error", err)
 				} else {
 					slog.Info("ACK sent", "remote", remote.String(), "checksum", env.Checksum)
@@ -211,6 +199,14 @@ func (s *Server) StartPing(interval time.Duration) {
 		}
 	}()
 
+}
+
+// send fills the envelope sender and checksum, then writes it to remote.
+func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
+	env.Sender = s.name
+	env.SetChecksum()
+	data, _ := env.MarshalJSON()
+	return s.Respond(remote, data)
 }
 
 func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
