@@ -46,8 +46,3 @@ func LevelName(l slog.Level) string {
 		return "DEBUG"
 	}
 }
-
-// NewRecorder exports a logger with the specified level.
-func NewRecorder(w io.Writer, level string) *slog.Logger {
-	return NewLogger(w, level)
-}
