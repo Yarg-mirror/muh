@@ -1,0 +1,54 @@
+package log
+
+import (
+	"bytes"
+	"encoding/json"
+	"sync"
+)
+
+// Store keeps the last max JSON log records in memory.
+type Store struct {
+	mu      sync.Mutex
+	max     int
+	records []json.RawMessage
+}
+
+// NewStore returns a Store retaining at most max records.
+func NewStore(max int) *Store {
+	if max < 1 {
+		max = 1
+	}
+	return &Store{max: max}
+}
+
+// Write implements io.Writer for slog.NewJSONHandler. It only keeps
+// complete JSON objects.
+func (s *Store) Write(p []byte) (int, error) {
+	line := bytes.TrimSpace(p)
+	if len(line) == 0 || !json.Valid(line) {
+		return len(p), nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record := append(json.RawMessage(nil), line...)
+	if len(s.records) == s.max {
+		copy(s.records, s.records[1:])
+		s.records[len(s.records)-1] = record
+		return len(p), nil
+	}
+	s.records = append(s.records, record)
+	return len(p), nil
+}
+
+// Recent returns up to n records, oldest first. n <= 0 returns all.
+func (s *Store) Recent(n int) []json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n <= 0 || n > len(s.records) {
+		n = len(s.records)
+	}
+	out := make([]json.RawMessage, n)
+	copy(out, s.records[len(s.records)-n:])
+	return out
+}

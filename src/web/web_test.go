@@ -7,12 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 	"github.com/kane/uchat/src/web"
 )
 
-func newTestServer(t *testing.T) (*http.Server, *store.Store) {
+func newTestServer(t *testing.T) (*http.Server, *store.Store, *log.Store) {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
@@ -28,12 +29,13 @@ func newTestServer(t *testing.T) (*http.Server, *store.Store) {
 	}
 	t.Cleanup(func() { srv.Close() })
 
-	webServer := web.New("localhost:8080", srv, st, srv, "test")
-	return webServer, st
+	logs := log.NewStore(log.HistorySize)
+	webServer := web.New("localhost:8080", srv, st, srv, logs, "test")
+	return webServer, st, logs
 }
 
 func TestWebNew(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	if webServer == nil {
@@ -45,7 +47,7 @@ func TestWebNew(t *testing.T) {
 }
 
 func TestWebHomepage(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -61,7 +63,7 @@ func TestWebHomepage(t *testing.T) {
 }
 
 func TestWebUnknownPath(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
@@ -74,7 +76,7 @@ func TestWebUnknownPath(t *testing.T) {
 }
 
 func TestWebAPIMessages(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/messages", nil)
@@ -91,7 +93,7 @@ func TestWebAPIMessages(t *testing.T) {
 }
 
 func TestWebAPIPeers(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/peers", nil)
@@ -106,8 +108,41 @@ func TestWebAPIPeers(t *testing.T) {
 	}
 }
 
+func TestWebAPILogs(t *testing.T) {
+	webServer, st, logs := newTestServer(t)
+	defer st.Close()
+
+	if _, err := logs.Write([]byte(`{"level":"INFO","msg":"hello"}`)); err != nil {
+		t.Fatalf("write log record: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api logs status: got %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"msg":"hello"`) {
+		t.Fatalf("api logs body missing record: %q", rec.Body.String())
+	}
+}
+
+func TestWebAPILogsMethodRejected(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/logs", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("logs method status: got %d, want 405", rec.Code)
+	}
+}
+
 func TestWebAPIMessageMethodRejected(t *testing.T) {
-	webServer, st := newTestServer(t)
+	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
 	// GET on POST-only endpoint must be rejected

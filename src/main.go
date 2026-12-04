@@ -41,18 +41,19 @@ type config struct {
 
 func main() {
 	cfg := parseFlags()
-	log.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
+	logStore := log.NewStore(log.HistorySize)
+	log.SetDefault(log.NewLoggerWithStore(os.Stderr, logStore, cfg.logLevel))
 	log.Debug("parsed config", "peers", cfg.peers, "name", cfg.name, "port", cfg.port)
 	log.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort, "name", cfg.name)
 
-	if err := run(cfg); err != nil {
+	if err := run(cfg, logStore); err != nil {
 		log.Error("application failed", "error", err)
 		os.Exit(1)
 	}
 	log.Info("shutdown complete")
 }
 
-func run(cfg config) error {
+func run(cfg config, logStore *log.Store) error {
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -67,7 +68,7 @@ func run(cfg config) error {
 
 	var webServer *http.Server
 	if !cfg.noWebServer {
-		webServer = startWeb(cfg, srv, st)
+		webServer = startWeb(cfg, srv, st, logStore)
 	}
 
 	srv.StartPing(cfg.pingInterval)
@@ -87,8 +88,8 @@ func run(cfg config) error {
 	return nil
 }
 
-func startWeb(cfg config, srv *server.Server, st *store.Store) *http.Server {
-	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, cfg.name)
+func startWeb(cfg config, srv *server.Server, st *store.Store, logs *log.Store) *http.Server {
+	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, cfg.name)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)

@@ -75,6 +75,11 @@ type PeerLister interface {
 	Connect(address string) error
 }
 
+// LogSource returns the most recent JSON log records, oldest first.
+type LogSource interface {
+	Recent(n int) []json.RawMessage
+}
+
 type messageRequest struct {
 	Adresse string `json:"adresse"`
 	Message string `json:"message"`
@@ -86,9 +91,11 @@ type messageRequest struct {
 //   - GET /uchat.js          embedded client script
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
+//   - GET /api/v1/logs       the last log events as JSON
 //   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
 //   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
-func New(addr string, sender Sender, messages MessageLister, peers PeerLister, name string) *http.Server {
+func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
+	logs LogSource, name string) *http.Server {
 	indexHTML := inject(indexHTMLRaw, name)
 	uchatJS := inject(uchatJSRaw, name)
 
@@ -142,6 +149,13 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 			return
 		}
 		writeJSON(w, peers.Peers())
+	})
+	mux.HandleFunc("/api/v1/logs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, logs.Recent(log.HistorySize))
 	})
 	mux.HandleFunc("/api/v1/peer", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost && r.Method != http.MethodPut {

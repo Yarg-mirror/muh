@@ -32,6 +32,31 @@ func TestLoggerLevels(t *testing.T) {
 	}
 }
 
+func TestLoggerWithStore(t *testing.T) {
+	var text bytes.Buffer
+	st := NewStore(HistorySize)
+	logger := NewLoggerWithStore(&text, st, "info")
+
+	logger.Debug("hidden")
+	logger.Info("hello", "peer", "alice")
+
+	if strings.Contains(text.String(), "hidden") {
+		t.Fatalf("debug record leaked to text output: %q", text.String())
+	}
+	if !strings.Contains(text.String(), "peer=alice") {
+		t.Fatalf("text output missing record: %q", text.String())
+	}
+
+	records := st.Recent(0)
+	if len(records) != 1 {
+		t.Fatalf("got %d stored records, want 1", len(records))
+	}
+	if !strings.Contains(string(records[0]), `"msg":"hello"`) ||
+		!strings.Contains(string(records[0]), `"peer":"alice"`) {
+		t.Fatalf("unexpected JSON record: %s", records[0])
+	}
+}
+
 func TestDefaultLoggerHelpers(t *testing.T) {
 	prev := Default()
 	t.Cleanup(func() { SetDefault(prev) })

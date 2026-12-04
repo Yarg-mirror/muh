@@ -101,6 +101,38 @@ func (r *recordingRecorder) snapshot() []string {
 	return append([]string(nil), r.msgs...)
 }
 
+// TestServerRecordsControlLikeChat verifies chat bodies equal to control
+// words are stored like any other message.
+func TestServerRecordsControlLikeChat(t *testing.T) {
+	rec := &recordingRecorder{}
+	srv, err := server.New(0, rec, "test")
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer failed: %v", err)
+	}
+	defer peer.Close()
+
+	addr := peer.LocalAddr().String()
+	if err := srv.Connect(addr); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	for _, msg := range []string{"ping", "pong"} {
+		if err := srv.SendMsg(addr, msg); err != nil {
+			t.Fatalf("SendMsg(%q) failed: %v", msg, err)
+		}
+	}
+
+	msgs := rec.snapshot()
+	if len(msgs) != 2 || msgs[0] != "ping" || msgs[1] != "pong" {
+		t.Fatalf("control-like chat messages not recorded: %q", msgs)
+	}
+}
+
 // TestServerDropsOversizedDatagram verifies a datagram larger than
 // MaxMessageSize is dropped instead of being silently truncated.
 func TestServerDropsOversizedDatagram(t *testing.T) {

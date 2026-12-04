@@ -63,7 +63,7 @@ func (s *Store) Record(sender, message, checksum string) error {
 	const q = "INSERT INTO message (timestamp, sender, message, checksum, delivered) VALUES (?, ?, ?, ?, ?)"
 	_, err := s.db.Exec(q, timestamp(), sender, message, checksum, 0)
 	if err != nil {
-		log.Error("failed to record message", "sender", sender, "error", err)
+		log.Error("failed to record message", "sender", sender, "msg", message, "checksum", checksum, "error", err)
 		return err
 	}
 	log.Debug("message recorded", "sender", sender, "checksum", checksum)

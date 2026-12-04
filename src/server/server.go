@@ -281,12 +281,10 @@ func (s *Server) markDelivered(checksum string) {
 }
 
 func (s *Server) recordIfChat(sender, msg, checksum string) {
-	if msg == "ping" || msg == "pong" || s.recorder == nil {
+	if s.recorder == nil {
 		return
 	}
-	if err := s.recorder.Record(sender, msg, checksum); err != nil {
-		log.Error("failed to record message", "sender", sender, "msg", msg, "checksum", checksum, "error", err)
-	}
+	_ = s.recorder.Record(sender, msg, checksum)
 }
 
 func (s *Server) Close() error {
