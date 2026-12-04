@@ -4,7 +4,7 @@ Application minimale fonctionnelle : peers configurés statiquement, protocole U
 
 À la connexion d'un peer, le nœud envoie un `HELLO` dont le payload est `{"type":"node|headless","name":"..."}` ; le destinataire répond `HELLO_ACK` avec le même format. Le mode vaut `headless` pour un nœud lancé avec `-headless`, `node` sinon. Chaque nœud apprend ainsi le nom et le mode de l'autre. Toutes les enveloppes portent aussi un champ `recipient` ; le checksum couvre `sender`, `recipient`, le payload et le timestamp.
 
-Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`.
+Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`. Quand un nœud reçoit un `REJECT` d'un pair connu, il renvoie automatiquement un `HELLO` pour rétablir le handshake, avec au plus une tentative par seconde et par pair.
 
 La liveness est vérifiée toutes les secondes. Un pair est `online` tant qu'une enveloppe valide a été reçue dans le dernier intervalle de ping, `absent` après 1 à 3 intervalles sans activité, et `offline` au-delà. Un pair absent reçoit un `PING` à chaque intervalle manqué ; un pair hors ligne reste listé mais n'est plus pingé. Toute enveloppe valide d'un pair connu le repasse `online`, et un ajout via `Connect`/le formulaire renvoie un `HELLO`. Les pairs configurés par `-peers` et les pairs découverts sont gérés de façon identique.
 

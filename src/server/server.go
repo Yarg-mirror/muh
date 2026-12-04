@@ -20,10 +20,13 @@ const maxUDPPayload = 65535
 // maxPeers is the maximum number of peers a single node may connect to.
 const maxPeers = 10
 
+// helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
+const helloCooldown = time.Second
+
 const (
 	// PingCheckInterval is how often peer liveness is evaluated.
 	PingCheckInterval = time.Second
-	// maxMissedPing is the number of missed ping intervals before removal.
+	// maxMissedPing is the number of missed ping intervals before offline.
 	maxMissedPing = 3
 )
 
@@ -53,6 +56,7 @@ type peer struct {
 	name         string
 	mode         string
 	lastActivity time.Time
+	lastHello    time.Time
 	missed       int
 }
 
@@ -190,6 +194,7 @@ func (s *Server) Serve() {
 			_ = json.Unmarshal(env.Payload, &rejection)
 			log.Debug("REJECT received", "remote", remote.String(),
 				"reason", rejection.Reason)
+			s.handleReject(remote, rejection.Reason)
 		default:
 			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 		}
@@ -208,6 +213,40 @@ func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 	name, mode := s.learnFromHello(remote, env)
 	log.Debug("HELLO_ACK received", "remote", remote.String(),
 		"name", name, "mode", mode)
+}
+
+// handleReject re-announces this node after a known peer rejected it. The
+// cooldown avoids a HELLO burst when several messages are rejected together.
+func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
+	now := time.Now()
+	s.mu.Lock()
+	var p *peer
+	for _, candidate := range s.peers {
+		if candidate.addr.IP.Equal(remote.IP) && candidate.addr.Port == remote.Port {
+			p = candidate
+			break
+		}
+	}
+	if p == nil {
+		s.mu.Unlock()
+		log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
+		return
+	}
+	if !p.lastHello.IsZero() && now.Sub(p.lastHello) < helloCooldown {
+		s.mu.Unlock()
+		log.Debug("reconnect HELLO throttled", "remote", remote.String(),
+			"reason", reason)
+		return
+	}
+	p.lastHello = now
+	s.mu.Unlock()
+
+	log.Info("REJECT received, reconnecting with HELLO",
+		"remote", remote.String(), "reason", reason)
+	if err := s.sendHello(remote, envelope.HELLO); err != nil {
+		log.Error("failed to send reconnect HELLO",
+			"remote", remote.String(), "error", err)
+	}
 }
 
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string) {
@@ -463,7 +502,9 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 func (s *Server) Connect(server string) error {
 	s.mu.Lock()
 	if p, ok := s.peers[server]; ok {
-		p.lastActivity = time.Now()
+		now := time.Now()
+		p.lastActivity = now
+		p.lastHello = now
 		p.missed = 0
 		addr := p.addr
 		s.mu.Unlock()
@@ -483,7 +524,8 @@ func (s *Server) Connect(server string) error {
 		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
-	s.peers[server] = &peer{addr: addr, lastActivity: time.Now()}
+	now := time.Now()
+	s.peers[server] = &peer{addr: addr, lastActivity: now, lastHello: now}
 	s.mu.Unlock()
 
 	log.Info("peer added", "peer", server)
