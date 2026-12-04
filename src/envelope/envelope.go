@@ -106,11 +106,11 @@ func (e *Envelope) Validate() error {
 	if e.Checksum == "" {
 		return errors.New("envelope Checksum is empty")
 	}
-	computed := ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
 	if len(e.Checksum) != 64 { // SHA-256 hex length
 		return errors.New("checksum length must be 64 hex characters (SHA-256)")
 	}
-	if string(e.Checksum) != computed {
+	computed := ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
+	if e.Checksum != computed {
 		return fmt.Errorf("checksum mismatch for envelope type %s: got %s, want %s", e.Type.String(), e.Checksum, computed)
 	}
 	return nil
