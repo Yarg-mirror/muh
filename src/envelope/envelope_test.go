@@ -15,7 +15,7 @@ func TestEnvelopeTypeString(t *testing.T) {
 		{PING, "PING"},
 		{PONG, "PONG"},
 		{MSG, "MSG"},
-		{ACK, "ACK"},
+		{MSG_ACK, "MSG_ACK"},
 		{PEERS, "PEERS"},
 		{HELLO_ACK, "HELLO_ACK"},
 		{REJECT, "REJECT"},

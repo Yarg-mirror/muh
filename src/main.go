@@ -30,7 +30,7 @@ const (
 
 type config struct {
 	port         int
-	peers        string
+	bootstrap    string
 	pingInterval time.Duration
 	webPort      int
 	dbPath       string
@@ -44,7 +44,7 @@ func main() {
 	cfg := parseFlags()
 	logStore := log.NewStore(log.HistorySize)
 	log.SetDefault(log.NewLoggerWithStore(os.Stderr, logStore, cfg.logLevel))
-	log.Debug("parsed config", "peers", cfg.peers, "name", cfg.name, "port", cfg.port)
+	log.Debug("parsed config", "bootstrap", cfg.bootstrap, "name", cfg.name, "port", cfg.port)
 	log.Info("application starting", "udp_port", cfg.port,
 		"web_port", cfg.webPort, "api_only", cfg.apiOnly,
 		"headless", cfg.headless, "name", cfg.name)
@@ -83,7 +83,7 @@ func run(cfg config, logStore *log.Store) error {
 	}
 
 	srv.StartPing(cfg.pingInterval)
-	connectPeers(srv, cfg.peers)
+	connectBootstrap(srv, cfg.bootstrap)
 
 	go srv.Serve()
 
@@ -125,7 +125,8 @@ func parseFlags() config {
 	}
 	defaultDb := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
-	peers := flag.String("peers", "", "comma-separated peers (ip:port)")
+	bootstrap := flag.String("bootstrap", "",
+		"comma-separated bootstrap peers (ip:port)")
 	ping := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
@@ -151,7 +152,7 @@ func parseFlags() config {
 	}
 	return config{
 		port:         *port,
-		peers:        *peers,
+		bootstrap:    *bootstrap,
 		pingInterval: *ping,
 		webPort:      *webPort,
 		dbPath:       *db,
@@ -178,8 +179,8 @@ func generateRandomName(length int) string {
 	return string(b)
 }
 
-func connectPeers(srv *server.Server, peers string) {
-	for _, p := range strings.Fields(strings.ReplaceAll(peers, ",", " ")) {
+func connectBootstrap(srv *server.Server, bootstrap string) {
+	for _, p := range strings.Fields(strings.ReplaceAll(bootstrap, ",", " ")) {
 		if err := srv.Connect(p); err != nil {
 			log.Error("failed to connect to peer", "peer", p, "error", err)
 		}

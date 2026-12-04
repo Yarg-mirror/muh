@@ -16,13 +16,15 @@ type Store struct {
 
 // Message is a stored chat message.
 type Message struct {
-	ID        int64  `json:"id"`
-	Timestamp string `json:"timestamp"`
-	Sender    string `json:"sender"`
-	Recipient string `json:"recipient"`
-	Message   string `json:"message"`
-	Checksum  string `json:"checksum"`
-	Delivered bool   `json:"delivered"`
+	ID          int64  `json:"id"`
+	ReceivedAt  string `json:"received_at"`
+	SentAt      string `json:"sent_at"`
+	Sender      string `json:"sender"`
+	Recipient   string `json:"recipient"`
+	Message     string `json:"message"`
+	RawEnvelope []byte `json:"-"`
+	Checksum    string `json:"checksum"`
+	Delivered   bool   `json:"delivered"`
 }
 
 const maxOpenConns = 16
@@ -59,16 +61,29 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Record inserts a non-ping/pong message with its UTC timestamp.
-func (s *Store) Record(sender, recipient, message, checksum string) error {
+// Record inserts a chat message with its reception time, envelope timestamp
+// and raw envelope. A non-empty checksum is unique: a duplicate is ignored.
+func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) error {
 	const q = `INSERT INTO message
-		(timestamp, sender, recipient, message, checksum, delivered)
-		VALUES (?, ?, ?, ?, ?, ?)`
-	_, err := s.db.Exec(q, timestamp(), sender, recipient, message, checksum, 0)
+		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
+		SELECT ?, ?, ?, ?, ?, ?, ?, 0
+		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)`
+	result, err := s.db.Exec(q, timestamp(), sentAt, sender, recipient, message, raw,
+		checksum, checksum, checksum)
 	if err != nil {
 		log.Error("failed to record message", "sender", sender,
 			"recipient", recipient, "msg", message, "checksum", checksum, "error", err)
 		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		log.Error("failed to inspect recorded message", "checksum", checksum, "error", err)
+		return err
+	}
+	if inserted == 0 {
+		log.Debug("duplicate message ignored", "sender", sender,
+			"recipient", recipient, "checksum", checksum)
+		return nil
 	}
 	log.Debug("message recorded", "sender", sender,
 		"recipient", recipient, "checksum", checksum)
@@ -79,9 +94,10 @@ func (s *Store) Record(sender, recipient, message, checksum string) error {
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	q := `SELECT id, timestamp, sender, recipient, message, checksum, delivered
-		FROM message 
-		ORDER BY timestamp ASC, id ASC`
+	q := `SELECT id, received_at, sent_at, sender, recipient, message,
+		raw_envelope, checksum, delivered
+		FROM message
+		ORDER BY received_at ASC, id ASC`
 	var args []any
 	if limit > 0 {
 		q += " LIMIT ?"
@@ -99,11 +115,47 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	}
 	defer rows.Close()
 
+	out, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	log.Debug("messages retrieved", "count", len(out))
+	return out, nil
+}
+
+// Pending returns undelivered outgoing messages for a peer. The recipient
+// may have been stored as the peer name or as its address.
+func (s *Store) Pending(sender, recipient, address string) ([]Message, error) {
+	const q = `SELECT id, received_at, sent_at, sender, recipient, message,
+		raw_envelope, checksum, delivered
+		FROM message
+		WHERE delivered = 0 AND checksum <> '' AND sender = ?
+			AND (recipient = ? OR recipient = ?)
+		ORDER BY received_at ASC, id ASC`
+	rows, err := s.db.Query(q, sender, recipient, address)
+	if err != nil {
+		log.Error("failed to query pending messages", "sender", sender,
+			"recipient", recipient, "error", err)
+		return nil, fmt.Errorf("query pending messages: %w", err)
+	}
+	defer rows.Close()
+
+	out, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	log.Debug("pending messages retrieved", "sender", sender,
+		"recipient", recipient, "count", len(out))
+	return out, nil
+}
+
+func scanMessages(rows *sql.Rows) ([]Message, error) {
 	out := make([]Message, 0)
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Recipient,
-			&m.Message, &m.Checksum, &m.Delivered); err != nil {
+		if err := rows.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
+			&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
+			&m.Delivered); err != nil {
 			log.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
@@ -111,10 +163,8 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	}
 	if err := rows.Err(); err != nil {
 		log.Error("rows error after iteration", "error", err)
-		return nil, err
+		return nil, fmt.Errorf("scan messages: %w", err)
 	}
-
-	log.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
 
@@ -135,22 +185,49 @@ func (s *Store) Deliver(checksum string) error {
 	return err
 }
 
-// createSchema creates the message table if it doesn't exist and adds the
-// checksum/delivered columns to databases created before those existed.
+// createSchema creates the message table if it doesn't exist and migrates
+// databases created before envelope timestamps and raw envelopes existed.
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		timestamp TEXT NOT NULL,
+		received_at TEXT NOT NULL,
+		sent_at TEXT NOT NULL DEFAULT '',
 		sender TEXT NOT NULL,
 		recipient TEXT NOT NULL DEFAULT '',
 		message TEXT NOT NULL,
+		raw_envelope BLOB,
 		checksum TEXT NOT NULL DEFAULT '',
 		delivered INTEGER NOT NULL DEFAULT 0
 	)`
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
+
+	hasReceivedAt, err := hasColumn(db, "received_at")
+	if err != nil {
+		return err
+	}
+	if !hasReceivedAt {
+		hasTimestamp, err := hasColumn(db, "timestamp")
+		if err != nil {
+			return err
+		}
+		if hasTimestamp {
+			if _, err := db.Exec(
+				"ALTER TABLE message RENAME COLUMN timestamp TO received_at",
+			); err != nil {
+				return fmt.Errorf("rename timestamp column: %w", err)
+			}
+		} else if _, err := db.Exec(
+			"ALTER TABLE message ADD COLUMN received_at TEXT NOT NULL DEFAULT ''",
+		); err != nil {
+			return fmt.Errorf("add column received_at: %w", err)
+		}
+	}
+
 	migrations := []struct{ column, ddl string }{
+		{"sent_at", "ALTER TABLE message ADD COLUMN sent_at TEXT NOT NULL DEFAULT ''"},
+		{"raw_envelope", "ALTER TABLE message ADD COLUMN raw_envelope BLOB"},
 		{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
 		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
 		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
@@ -165,6 +242,16 @@ func createSchema(db *sql.DB) error {
 		}
 		if _, err := db.Exec(m.ddl); err != nil {
 			return fmt.Errorf("add column %s: %w", m.column, err)
+		}
+	}
+
+	indexes := []string{
+		"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
+		"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(sender, delivered, recipient)",
+	}
+	for _, index := range indexes {
+		if _, err := db.Exec(index); err != nil {
+			return fmt.Errorf("create message index: %w", err)
 		}
 	}
 	log.Debug("schema created/verified")

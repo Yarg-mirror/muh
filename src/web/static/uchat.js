@@ -96,15 +96,11 @@ function render(items) {
     sender.className = 'sender';
     sender.textContent = m.sender;
 
-    const time = document.createElement('span');
-    time.className = 'time';
-    time.textContent = m.timestamp;
-
     const delivery = document.createElement('span');
     delivery.className = 'delivery ' + (m.delivered ? 'ok' : 'pending');
     delivery.textContent = m.delivered
       ? t('chat.delivered', 'delivered')
-      : t('chat.pending_ack', 'pending ACK');
+      : t('chat.pending_ack', 'pending MSG_ACK');
     if (m.checksum) {
       delivery.title = t('chat.checksum', 'checksum: {checksum}', {
         checksum: m.checksum,
@@ -113,15 +109,25 @@ function render(items) {
 
     const right = document.createElement('span');
     right.className = 'meta-right';
-    right.append(delivery, time);
+    right.append(delivery);
 
     meta.append(sender, right);
+
+    const times = document.createElement('div');
+    times.className = 'times';
+    const sent = m.sent_at
+      ? t('chat.sent_at', 'sent: {time}', { time: m.sent_at })
+      : t('chat.sent_unknown', 'sent: unknown');
+    const received = t('chat.received_at', 'received: {time}', {
+      time: m.received_at,
+    });
+    times.textContent = sent + ' · ' + received;
 
     const body = document.createElement('p');
     body.className = 'body';
     body.textContent = m.message;
 
-    li.append(meta, body);
+    li.append(meta, times, body);
     list.appendChild(li);
   }
   list.scrollTop = atBottom ? list.scrollHeight : scrollTop;

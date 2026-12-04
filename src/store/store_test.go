@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -41,8 +42,9 @@ func TestStoreRecordAndMessages(t *testing.T) {
 	}
 	defer st.Close()
 
-	// Record message
-	if err := st.Record("alice", "bob", "hello", "abc123"); err != nil {
+	const sentAt = "2026-01-02T03:04:05Z"
+	raw := []byte(`{"type":"MSG","payload":"hello"}`)
+	if err := st.Record("alice", "bob", "hello", "abc123", sentAt, raw); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 
@@ -59,10 +61,15 @@ func TestStoreRecordAndMessages(t *testing.T) {
 		msgs[0].Message != "hello" {
 		t.Fatalf("unexpected message: %+v", msgs[0])
 	}
+	if msgs[0].ReceivedAt == "" || msgs[0].SentAt != sentAt {
+		t.Fatalf("unexpected timestamps: %+v", msgs[0])
+	}
+	if string(msgs[0].RawEnvelope) != string(raw) {
+		t.Fatalf("raw envelope = %q, want %q", msgs[0].RawEnvelope, raw)
+	}
 }
 
-func TestStoreRecordsAllMessages(t *testing.T) {
-	// Store records everything; filtering is done in server.recordIfChat
+func TestStoreRecordsUniqueChecksums(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.db")
 
@@ -72,9 +79,9 @@ func TestStoreRecordsAllMessages(t *testing.T) {
 	}
 	defer st.Close()
 
-	// Record multiple messages
-	for i := 0; i < 5; i++ {
-		if err := st.Record("alice", "bob", "message", "abc123"); err != nil {
+	for i := range 5 {
+		checksum := fmt.Sprintf("sum-%d", i)
+		if err := st.Record("alice", "bob", "message", checksum, "", nil); err != nil {
 			t.Fatalf("record failed: %v", err)
 		}
 	}
@@ -89,6 +96,74 @@ func TestStoreRecordsAllMessages(t *testing.T) {
 	}
 }
 
+func TestStoreDeduplicatesChecksums(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.Record("alice", "bob", "duplicate", "same", "", nil); err != nil {
+		t.Fatalf("first record failed: %v", err)
+	}
+	if err := st.Record("alice", "bob", "duplicate", "same", "", nil); err != nil {
+		t.Fatalf("duplicate record failed: %v", err)
+	}
+	if err := st.Record("alice", "bob", "raw one", "", "", nil); err != nil {
+		t.Fatalf("empty checksum record failed: %v", err)
+	}
+	if err := st.Record("alice", "bob", "raw two", "", "", nil); err != nil {
+		t.Fatalf("second empty checksum record failed: %v", err)
+	}
+
+	msgs, err := st.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages failed: %v", err)
+	}
+	if len(msgs) != 3 {
+		t.Fatalf("expected 1 duplicate + 2 empty checksums, got %d", len(msgs))
+	}
+}
+
+func TestStorePending(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer st.Close()
+
+	raw := []byte(`{"type":"MSG"}`)
+	if err := st.Record("alice", "bob", "first", "sum1", "2026-01-01T00:00:00Z", raw); err != nil {
+		t.Fatalf("record first failed: %v", err)
+	}
+	if err := st.Record("alice", "127.0.0.1:9999", "second", "sum2", "", raw); err != nil {
+		t.Fatalf("record second failed: %v", err)
+	}
+	if err := st.Record("alice", "bob", "delivered", "sum3", "", raw); err != nil {
+		t.Fatalf("record delivered failed: %v", err)
+	}
+	if err := st.Deliver("sum3"); err != nil {
+		t.Fatalf("deliver failed: %v", err)
+	}
+	if err := st.Record("alice", "carol", "other", "sum4", "", raw); err != nil {
+		t.Fatalf("record other failed: %v", err)
+	}
+
+	pending, err := st.Pending("alice", "bob", "127.0.0.1:9999")
+	if err != nil {
+		t.Fatalf("pending failed: %v", err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("expected 2 pending messages, got %d", len(pending))
+	}
+	if pending[0].Message != "first" || pending[1].Message != "second" {
+		t.Fatalf("unexpected pending messages: %+v", pending)
+	}
+	if string(pending[0].RawEnvelope) != string(raw) {
+		t.Fatalf("raw envelope lost in pending query")
+	}
+}
+
 func TestStoreDeliverMarksMessage(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	st, err := store.Open(dbPath)
@@ -97,7 +172,7 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("alice", "bob", "hello", "abc123"); err != nil {
+	if err := st.Record("alice", "bob", "hello", "abc123", "", nil); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)
@@ -152,7 +227,7 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("bob", "alice", "hi", "def456"); err != nil {
+	if err := st.Record("bob", "alice", "hi", "def456", "2026-01-02T03:04:05Z", nil); err != nil {
 		t.Fatalf("record on migrated store: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)
@@ -161,6 +236,12 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	}
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages, got %d", len(msgs))
+	}
+	if msgs[0].ReceivedAt != "2026-01-01T00:00:00Z" {
+		t.Fatalf("legacy received_at = %q", msgs[0].ReceivedAt)
+	}
+	if msgs[0].SentAt != "" || msgs[0].RawEnvelope != nil {
+		t.Fatalf("legacy row should have no sent_at/raw envelope: %+v", msgs[0])
 	}
 	if msgs[0].Delivered || msgs[0].Checksum != "" || msgs[0].Recipient != "" {
 		t.Fatalf("legacy row should default to checksum=\"\", recipient=\"\", delivered=false: %+v", msgs[0])

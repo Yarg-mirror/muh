@@ -11,6 +11,7 @@ import (
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/store"
 )
 
 const MaxMessageSize = 1200
@@ -82,8 +83,13 @@ type Server struct {
 }
 
 type Recorder interface {
-	Record(sender, recipient, message, checksum string) error
+	Record(sender, recipient, message, checksum, sentAt string, raw []byte) error
 	Deliver(checksum string) error
+}
+
+// PendingRecorder lists undelivered outgoing messages for a peer.
+type PendingRecorder interface {
+	Pending(sender, recipient, address string) ([]store.Message, error)
 }
 
 func New(port int, recorder Recorder, name, mode string) (*Server, error) {
@@ -171,18 +177,20 @@ func (s *Server) Serve() {
 				if recipient == "" {
 					recipient = s.name
 				}
-				s.recordIfChat(env.Sender, recipient, string(env.Payload), env.Checksum)
-				ackEnv := envelope.New(envelope.ACK)
+				raw := append([]byte(nil), buf[:n]...)
+				s.recordIfChat(env.Sender, recipient, string(env.Payload),
+					env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
+				ackEnv := envelope.New(envelope.MSG_ACK)
 				ackEnv.Recipient = env.Sender
 				ackEnv.Payload = []byte(env.Checksum)
 				if err := s.send(remote, ackEnv); err != nil {
-					log.Error("failed to send ACK", "remote", remote.String(), "error", err)
+					log.Error("failed to send MSG_ACK", "remote", remote.String(), "error", err)
 				} else {
-					log.Info("ACK sent", "remote", remote.String(), "checksum", env.Checksum)
+					log.Info("MSG_ACK sent", "remote", remote.String(), "checksum", env.Checksum)
 					s.markDelivered(env.Checksum)
 				}
 			}
-		case envelope.ACK:
+		case envelope.MSG_ACK:
 			checksum := string(env.Payload)
 			if checksum != "" {
 				s.markDelivered(checksum)
@@ -207,12 +215,62 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
+	s.resendPending(remote, name)
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 	name, mode := s.learnFromHello(remote, env)
 	log.Debug("HELLO_ACK received", "remote", remote.String(),
 		"name", name, "mode", mode)
+	s.resendPending(remote, name)
+}
+
+// resendPending replays undelivered outgoing messages after a handshake.
+func (s *Server) resendPending(remote *net.UDPAddr, name string) {
+	lister, ok := s.recorder.(PendingRecorder)
+	if !ok {
+		return
+	}
+	recipient := name
+	if recipient == "" {
+		recipient = remote.String()
+	}
+	pending, err := lister.Pending(s.name, recipient, remote.String())
+	if err != nil {
+		log.Error("failed to list pending messages", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	for _, msg := range pending {
+		if len(msg.RawEnvelope) == 0 {
+			log.Warn("cannot resend message without raw envelope",
+				"remote", remote.String(), "checksum", msg.Checksum)
+			continue
+		}
+		var env envelope.Envelope
+		if err := env.UnmarshalJSON(msg.RawEnvelope); err != nil {
+			log.Warn("cannot parse pending envelope", "remote", remote.String(),
+				"checksum", msg.Checksum, "error", err)
+			continue
+		}
+		if env.Type != envelope.MSG || env.Checksum != msg.Checksum {
+			log.Warn("pending envelope does not match stored message",
+				"remote", remote.String(), "checksum", msg.Checksum)
+			continue
+		}
+		if err := env.Validate(); err != nil {
+			log.Warn("pending envelope checksum is invalid",
+				"remote", remote.String(), "checksum", msg.Checksum, "error", err)
+			continue
+		}
+		if _, err := s.Conn.WriteToUDP(msg.RawEnvelope, remote); err != nil {
+			log.Error("failed to resend pending message", "remote", remote.String(),
+				"checksum", msg.Checksum, "error", err)
+			continue
+		}
+		log.Info("pending message resent", "remote", remote.String(),
+			"checksum", msg.Checksum)
+	}
 }
 
 // handleReject re-announces this node after a known peer rejected it. The
@@ -344,7 +402,7 @@ func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
 		if len(msg) > MaxMessageSize {
 			return
 		}
-		s.recordIfChat(s.peerLabel(remote.String()), s.name, msg, "")
+		s.recordIfChat(s.peerLabel(remote.String()), s.name, msg, "", "", nil)
 	}
 }
 
@@ -373,10 +431,14 @@ func (s *Server) SendMsg(server string, msg string) error {
 		Seq:       0,
 	}
 	env.SetChecksum()
-	data, _ := env.MarshalJSON()
+	data, err := env.MarshalJSON()
+	if err != nil {
+		return fmt.Errorf("marshal message: %w", err)
+	}
 
-	// Record before writing: an ACK can arrive immediately and must find the row.
-	s.recordIfChat(env.Sender, recipient, msg, env.Checksum)
+	// Record before writing: a MSG_ACK can arrive immediately and must find the row.
+	s.recordIfChat(env.Sender, recipient, msg, env.Checksum,
+		env.Timestamp.Format(time.RFC3339Nano), data)
 
 	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
 		log.Error("failed to send message", "peer", server, "error", err)
@@ -627,11 +689,11 @@ func (s *Server) markDelivered(checksum string) {
 	log.Debug("message marked delivered", "checksum", checksum)
 }
 
-func (s *Server) recordIfChat(sender, recipient, msg, checksum string) {
+func (s *Server) recordIfChat(sender, recipient, msg, checksum, sentAt string, raw []byte) {
 	if s.recorder == nil {
 		return
 	}
-	_ = s.recorder.Record(sender, recipient, msg, checksum)
+	_ = s.recorder.Record(sender, recipient, msg, checksum, sentAt, raw)
 }
 
 func (s *Server) Close() error {

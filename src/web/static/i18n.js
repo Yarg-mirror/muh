@@ -31,8 +31,11 @@ const I18N = {
     "chat.send_failed": "Échec de l'envoi : {error}",
     "chat.load_failed": "Échec du chargement : {error}",
     "chat.delivered": "livré",
-    "chat.pending_ack": "en attente d'ACK",
+    "chat.pending_ack": "en attente de MSG_ACK",
     "chat.checksum": "somme de contrôle : {checksum}",
+    "chat.sent_at": "envoyé : {time}",
+    "chat.sent_unknown": "envoyé : inconnu",
+    "chat.received_at": "reçu : {time}",
 
     "logs.page_title": "uchat — journaux",
     "logs.tagline": "Derniers événements journalisés",

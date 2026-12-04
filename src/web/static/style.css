@@ -191,6 +191,12 @@ button:active { filter: brightness(0.95); }
 
 .msg .delivery.ok { color: var(--ok); }
 .msg .delivery.pending { color: var(--muted); }
+.msg .times {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+  word-break: break-word;
+}
 .msg .body { margin: 0; white-space: pre-wrap; word-break: break-word; }
 
 .logs-layout {

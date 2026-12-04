@@ -1,12 +1,12 @@
 ## État actuel
 
-Application minimale fonctionnelle : peers configurés statiquement, protocole UDP à enveloppes JSON typées (`HELLO`, `HELLO_ACK`, `PING`, `PONG`, `MSG`, `ACK`, `PEERS`, `REJECT`) avec checksum SHA-256 vérifié à la réception, page web embarquée (`go:embed`), serveur HTTP avec les routes `GET /`, `GET /style.css`, `GET /uchat.js`, `GET /i18n.js`, `GET /logs.js`, `GET /logs.html`, `GET /api/v1/messages`, `GET /api/v1/peers`, `GET /api/v1/logs`, `POST /api/v1/message` et `POST/PUT /api/v1/peer`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat_<port>.db` par défaut, à côté du binaire, un fichier par instance). Les peers sont configurés statiquement (`-peers` ou `/api/v1/peer`), mais un nœud qui se présente avec un `HELLO` valide est ajouté automatiquement. Aucun routage de messages entre nodes non connectés directement.
+Application minimale fonctionnelle : peers configurés statiquement, protocole UDP à enveloppes JSON typées (`HELLO`, `HELLO_ACK`, `PING`, `PONG`, `MSG`, `MSG_ACK`, `PEERS`, `REJECT`) avec checksum SHA-256 vérifié à la réception, page web embarquée (`go:embed`), serveur HTTP avec les routes `GET /`, `GET /style.css`, `GET /uchat.js`, `GET /i18n.js`, `GET /logs.js`, `GET /logs.html`, `GET /api/v1/messages`, `GET /api/v1/peers`, `GET /api/v1/logs`, `POST /api/v1/message` et `POST/PUT /api/v1/peer`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat_<port>.db` par défaut, à côté du binaire, un fichier par instance). Les peers sont configurés statiquement (`-bootstrap` ou `/api/v1/peer`), mais un nœud qui se présente avec un `HELLO` valide est ajouté automatiquement. Aucun routage de messages entre nodes non connectés directement.
 
 À la connexion d'un peer, le nœud envoie un `HELLO` dont le payload est `{"type":"node|headless","name":"..."}` ; le destinataire répond `HELLO_ACK` avec le même format. Le mode vaut `headless` pour un nœud lancé avec `-headless`, `node` sinon. Chaque nœud apprend ainsi le nom et le mode de l'autre. Toutes les enveloppes portent aussi un champ `recipient` ; le checksum couvre `sender`, `recipient`, le payload et le timestamp.
 
 Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`. Quand un nœud reçoit un `REJECT` d'un pair connu, il renvoie automatiquement un `HELLO` pour rétablir le handshake, avec au plus une tentative par seconde et par pair.
 
-La liveness est vérifiée toutes les secondes. Un pair est `online` tant qu'une enveloppe valide a été reçue dans le dernier intervalle de ping, `absent` après 1 à 3 intervalles sans activité, et `offline` au-delà. Un pair absent reçoit un `PING` à chaque intervalle manqué ; un pair hors ligne reste listé mais n'est plus pingé. Toute enveloppe valide d'un pair connu le repasse `online`, et un ajout via `Connect`/le formulaire renvoie un `HELLO`. Les pairs configurés par `-peers` et les pairs découverts sont gérés de façon identique.
+La liveness est vérifiée toutes les secondes. Un pair est `online` tant qu'une enveloppe valide a été reçue dans le dernier intervalle de ping, `absent` après 1 à 3 intervalles sans activité, et `offline` au-delà. Un pair absent reçoit un `PING` à chaque intervalle manqué ; un pair hors ligne reste listé mais n'est plus pingé. Toute enveloppe valide d'un pair connu le repasse `online`, et un ajout via `Connect`/le formulaire renvoie un `HELLO`. Les pairs configurés par `-bootstrap` et les pairs découverts sont gérés de façon identique.
 
 `GET /api/v1/peers` renvoie des objets avec leur état :
 ```json
@@ -18,7 +18,7 @@ Les logs conservent l'adresse `IP:PORT` pour les attributs `peer`/`remote`, et a
 
 `GET /api/v1/logs` renvoie les 80 derniers événements de log sous forme de tableau JSON, du plus ancien au plus récent. Les événements sont conservés en mémoire et la sortie texte sur stderr reste inchangée. La page `GET /logs.html` les affiche avec un rafraîchissement réglable (1, 5, 10, 25, 60 secondes ou pause). L'interface est en anglais par défaut et traduite en français selon la langue du navigateur ; les traductions sont dans `src/web/static/i18n.js`, et ajouter une langue revient à y ajouter un objet. Toutes les réponses web portent une CSP stricte (`script-src 'self'`, sans `unsafe-inline`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` et `Referrer-Policy: no-referrer` ; tous les scripts sont donc servis depuis des fichiers externes. L'API n'envoie pas d'en-tête CORS et les écritures (`POST`/`PUT`) exigent `Content-Type: application/json`.
 
-Chaque message stocké porte son auteur (`sender`), son destinataire (`recipient`), son checksum SHA-256 et un indicateur `delivered` initialisé à `false`. Le checksum couvre `sender + recipient + payload + timestamp`. Les bases existantes reçoivent une colonne `recipient` vide lors de la migration. À la réception d'un message, le node répond un `ACK` dont le payload contient le checksum du message acquitté ; l'expéditeur passe alors `delivered` à `true`, et le récepteur fait de même pour sa copie locale après avoir envoyé l'ACK. `GET /api/v1/messages` expose `sender`, `recipient`, `checksum` et `delivered`. La page web affiche le statut `delivered` / `pending ACK` de chaque message et se rafraîchit toutes les 3 secondes. Le nom du node est affiché dans l'en-tête. Les bases créées avant l'ajout de ces colonnes sont migrées automatiquement à l'ouverture.
+Chaque message stocké porte son auteur (`sender`), son destinataire (`recipient`), son checksum SHA-256, l'enveloppe brute (`raw_envelope`), deux horodatages (`received_at` pour l'insertion locale et `sent_at` pour l'enveloppe) et un indicateur `delivered` initialisé à `false`. Le checksum couvre `sender + recipient + payload + timestamp`. Les checksums non vides sont uniques : une enveloppe déjà stockée est ignorée, mais son `MSG_ACK` est quand même renvoyé. Les bases existantes migrent `timestamp` vers `received_at` et ajoutent `sent_at`/`raw_envelope`. À la réception d'un message, le node répond un `MSG_ACK` dont le payload contient le checksum du message acquitté ; l'expéditeur passe alors `delivered` à `true`, et le récepteur fait de même pour sa copie locale après avoir envoyé le `MSG_ACK`. Après un `HELLO`/`HELLO_ACK`, les messages sortants non livrés sont renvoyés à partir de leur enveloppe brute. `GET /api/v1/messages` expose `received_at`, `sent_at`, `sender`, `recipient`, `checksum` et `delivered`. La page web affiche les dates d'envoi et de réception et le statut `delivered` / `pending MSG_ACK` de chaque message, avec un rafraîchissement toutes les 3 secondes. Les bases créées avant l'ajout de ces colonnes sont migrées automatiquement à l'ouverture.
 
 ## Utilisation
 
@@ -34,9 +34,9 @@ Lancer un node sur le port 34568 sans peer, web sur 8080 (nom aléatoire de 16 c
 
 Lancer plusieurs nodes connectés entre eux (exemple 3 nodes, ports distincts) :
 ```bash
-./bin/uchat -port 34568 -peers "127.0.0.1:34569,127.0.0.1:34570" -ping-interval 25s -name alice &
-./bin/uchat -port 34569 -peers "127.0.0.1:34568,127.0.0.1:34570" -ping-interval 30s -name bob &
-./bin/uchat -port 34570 -peers "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 35s -name carol &
+./bin/uchat -port 34568 -bootstrap "127.0.0.1:34569,127.0.0.1:34570" -ping-interval 25s -name alice &
+./bin/uchat -port 34569 -bootstrap "127.0.0.1:34568,127.0.0.1:34570" -ping-interval 30s -name bob &
+./bin/uchat -port 34570 -bootstrap "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 35s -name carol &
 ```
 
 Changer le port web et envoyer un message :
@@ -80,7 +80,7 @@ Intervalle de ping (défaut 120s, min 25s, valeurs < 25s → 25s) :
 ./bin/uchat -port 34568 -ping-interval -5s       # clampé à 25s
 ```
 
-La liste des peers (`-peers`) accepte les virgules et/ou les espaces comme séparateurs.
+La liste des peers (`-bootstrap`) accepte les virgules et/ou les espaces comme séparateurs.
 
 Niveau de log (`-log-level`, défaut `info`) : `debug`, `info`, `warn` ou `error`.
 
@@ -89,7 +89,7 @@ Options disponibles :
 | Option | Défaut | Rôle |
 |---|---|---|
 | `-port` | `34568` | port UDP d'écoute |
-| `-peers` | vide | peers statiques (`ip:port`) |
+| `-bootstrap` | vide | pairs bootstrap (`ip:port`) |
 | `-ping-interval` | `120s` | intervalle des pings (minimum 25s) |
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-db` | à côté du binaire | chemin de la base SQLite |

@@ -17,7 +17,7 @@ const (
 	PING                          // liveness check
 	PONG                          // liveness response
 	MSG                           // chat payload
-	ACK                           // delivery acknowledgement
+	MSG_ACK                       // delivery acknowledgement
 	PEERS                         // peer list exchange
 	HELLO_ACK                     // handshake response
 	REJECT                        // rejected unknown peer or envelope
@@ -35,8 +35,8 @@ func (t EnvelopeType) String() string {
 		return "PONG"
 	case MSG:
 		return "MSG"
-	case ACK:
-		return "ACK"
+	case MSG_ACK:
+		return "MSG_ACK"
 	case PEERS:
 		return "PEERS"
 	case HELLO_ACK:
@@ -60,8 +60,8 @@ func parseEnvelopeType(name string) (EnvelopeType, bool) {
 		return PONG, true
 	case "MSG":
 		return MSG, true
-	case "ACK":
-		return ACK, true
+	case "MSG_ACK":
+		return MSG_ACK, true
 	case "PEERS":
 		return PEERS, true
 	case "HELLO_ACK":

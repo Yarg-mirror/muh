@@ -26,14 +26,14 @@ func newListener() (net.Listener, error) {
 	return ln, nil
 }
 
-func TestConnectPeers(t *testing.T) {
+func TestConnectBootstrap(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
 	defer srv.Close()
 
-	connectPeers(srv, "127.0.0.1:9998 127.0.0.1:9999")
+	connectBootstrap(srv, "127.0.0.1:9998 127.0.0.1:9999")
 
 	peers := srv.PeerInfos()
 	if len(peers) != 2 {
@@ -66,15 +66,15 @@ func TestShutdownWeb(t *testing.T) {
 	}
 }
 
-func TestConnectPeersEmpty(t *testing.T) {
+func TestConnectBootstrapEmpty(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
 	defer srv.Close()
 
-	connectPeers(srv, "")
-	connectPeers(srv, "   ")
+	connectBootstrap(srv, "")
+	connectBootstrap(srv, "   ")
 
 	peers := srv.PeerInfos()
 	if len(peers) != 0 {
