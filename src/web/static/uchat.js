@@ -39,10 +39,29 @@ function renderPeers(peers) {
     }
     peerSelect.appendChild(opt);
   }
+  const noPeers = t('chat.no_peers', 'No known peers yet.');
   if (!peers.length) {
-    status.textContent = t('chat.no_peers', 'No known peers yet.');
+    status.textContent = noPeers;
     status.className = 'status error';
+  } else if (status.textContent === noPeers) {
+    status.textContent = '';
+    status.className = 'status';
   }
+}
+
+async function refreshPeers() {
+  const peerSelect = document.getElementById('peer');
+  const selected = peerSelect.value;
+  try {
+    renderPeers(await loadJSON('/api/v1/peers'));
+  } catch (err) {
+    return;
+  }
+  if (selected) {
+    const option = Array.from(peerSelect.options).find(o => o.value === selected);
+    if (option) peerSelect.value = selected;
+  }
+  peerSelect.dispatchEvent(new Event('change'));
 }
 
 function render(items) {
@@ -129,7 +148,10 @@ async function load(messageEl, counterEl) {
 
 function init() {
   const form = document.getElementById('send-form');
+  const peerForm = document.getElementById('peer-form');
   const peerSelect = document.getElementById('peer');
+  const peerAddress = document.getElementById('peer-address');
+  const peerStatus = document.getElementById('peer-status');
   const status = document.getElementById('status');
   const messageEl = document.getElementById('message');
   const counterEl = document.getElementById('counter');
@@ -146,6 +168,33 @@ function init() {
     updateSendButton();
   });
   peerSelect.addEventListener('change', updateSendButton);
+
+  peerForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const address = peerAddress.value.trim();
+    if (!address) return;
+    try {
+      const res = await fetch('/api/v1/peer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adresse: address }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      peerAddress.value = '';
+      peerStatus.textContent = t('chat.peer_added', 'Peer {peer} added.', {
+        peer: address,
+      });
+      peerStatus.className = 'status ok';
+      await refreshPeers();
+    } catch (err) {
+      peerStatus.textContent = t(
+        'chat.peer_add_failed',
+        'Add failed: {error}',
+        { error: err.message }
+      );
+      peerStatus.className = 'status error';
+    }
+  });
 
   form.addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -190,6 +239,7 @@ function init() {
   updateSendButton();
   load(messageEl, counterEl);
   setInterval(refreshMessages, 3000);
+  setInterval(refreshPeers, 3000);
 }
 
 init();

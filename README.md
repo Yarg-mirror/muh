@@ -44,7 +44,7 @@ curl -X POST http://127.0.0.1:9090/api/v1/message \
   -d '{"adresse":"127.0.0.1:34569","message":"hello peer"}'
 ```
 
-Ajouter un peer à chaud (le message doit ensuite cibler un peer connu) :
+Ajouter un peer à chaud, via le formulaire « Add a peer » de la page principale ou via l'API (le message doit ensuite cibler un peer connu) :
 ```bash
 curl -X POST http://127.0.0.1:9090/api/v1/peer \
   -H 'Content-Type: application/json' \

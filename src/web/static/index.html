@@ -33,6 +33,15 @@
         <button type="submit" data-i18n="chat.send">Send</button>
         <p id="status" class="status" role="status" aria-live="polite"></p>
       </form>
+
+      <form id="peer-form" class="peer-form">
+        <h2 data-i18n="chat.add_peer_title">Add a peer</h2>
+        <label for="peer-address" data-i18n="chat.peer_address">Peer address</label>
+        <input id="peer-address" name="address" type="text"
+               placeholder="127.0.0.1:34568" autocomplete="off" required>
+        <button type="submit" data-i18n="chat.add_peer">Add</button>
+        <p id="peer-status" class="status" role="status" aria-live="polite"></p>
+      </form>
     </section>
 
     <section class="card feed">

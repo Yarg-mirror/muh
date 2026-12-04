@@ -77,6 +77,12 @@ body {
 
 .send form { display: flex; flex-direction: column; gap: 0.5rem; }
 
+.peer-form {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
 label {
   font-size: 0.8rem;
   color: var(--muted);
