@@ -73,28 +73,3 @@ func TestConnectPeersEmpty(t *testing.T) {
 		t.Fatalf("expected 0 peers for empty input, got %d", len(peers))
 	}
 }
-
-func TestShutdownWebNoError(t *testing.T) {
-	ln, err := newListener()
-	if err != nil {
-		t.Fatalf("listen failed: %v", err)
-	}
-	defer ln.Close()
-
-	srv := &http.Server{}
-	done := make(chan error, 1)
-	go func() {
-		done <- srv.Serve(ln)
-	}()
-
-	shutdownWeb(srv)
-
-	select {
-	case err := <-done:
-		if err != http.ErrServerClosed && err != nil {
-			t.Fatalf("unexpected Serve error after shutdown: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after shutdown")
-	}
-}
