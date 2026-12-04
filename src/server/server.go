@@ -8,15 +8,35 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/store"
 )
 
-const MaxMessageSize = 1200
+// MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
+// IPv6 packet inside a 1300-byte MTU: 1252 + 40 + 8 = 1300.
+const MaxMessageSize = 1252
+
+// MaxNameSize is the maximum node-name size in bytes.
+const MaxNameSize = 16
 
 const maxUDPPayload = 65535
+
+// ValidateName checks the local or advertised node name.
+func ValidateName(name string) error {
+	if name == "" {
+		return fmt.Errorf("name must not be empty")
+	}
+	if len(name) > MaxNameSize {
+		return fmt.Errorf("name exceeds %d bytes", MaxNameSize)
+	}
+	if !utf8.ValidString(name) {
+		return fmt.Errorf("name must be valid UTF-8")
+	}
+	return nil
+}
 
 // maxPeers is the maximum number of peers a single node may connect to.
 const maxPeers = 10
@@ -96,6 +116,9 @@ func New(port int, recorder Recorder, name, mode string) (*Server, error) {
 	if mode != ModeHeadless {
 		mode = ModeNode
 	}
+	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		log.Error("failed to listen on UDP port", "port", port, "error", err)
@@ -124,6 +147,11 @@ func (s *Server) Serve() {
 				return
 			}
 			log.Error("UDP read error", "port", s.Port, "error", err)
+			continue
+		}
+		if n > MaxMessageSize {
+			log.Warn("datagram exceeds max size", "remote", remote.String(),
+				"bytes", n, "max", MaxMessageSize)
 			continue
 		}
 
@@ -263,6 +291,12 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 				"remote", remote.String(), "checksum", msg.Checksum, "error", err)
 			continue
 		}
+		if len(msg.RawEnvelope) > MaxMessageSize {
+			log.Warn("pending envelope exceeds max size",
+				"remote", remote.String(), "checksum", msg.Checksum,
+				"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
+			continue
+		}
 		if _, err := s.Conn.WriteToUDP(msg.RawEnvelope, remote); err != nil {
 			log.Error("failed to resend pending message", "remote", remote.String(),
 				"checksum", msg.Checksum, "error", err)
@@ -342,6 +376,12 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	if name == "" && mode == "" {
 		return
+	}
+	if name != "" {
+		if err := ValidateName(name); err != nil {
+			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
+			return
+		}
 	}
 
 	s.mu.Lock()
@@ -434,6 +474,9 @@ func (s *Server) SendMsg(server string, msg string) error {
 	data, err := env.MarshalJSON()
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
+	}
+	if len(data) > MaxMessageSize {
+		return fmt.Errorf("message envelope exceeds max size %d", MaxMessageSize)
 	}
 
 	// Record before writing: a MSG_ACK can arrive immediately and must find the row.
@@ -548,7 +591,13 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 		env.Recipient = s.peerLabel(remote.String())
 	}
 	env.SetChecksum()
-	data, _ := env.MarshalJSON()
+	data, err := env.MarshalJSON()
+	if err != nil {
+		return fmt.Errorf("marshal envelope: %w", err)
+	}
+	if len(data) > MaxMessageSize {
+		return fmt.Errorf("envelope exceeds max size %d", MaxMessageSize)
+	}
 	return s.Respond(remote, data)
 }
 

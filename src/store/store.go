@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/kane/uchat/src/log"
@@ -11,7 +12,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	writeMu sync.Mutex
 }
 
 // Message is a stored chat message.
@@ -64,6 +66,9 @@ func Open(path string) (*Store, error) {
 // Record inserts a chat message with its reception time, envelope timestamp
 // and raw envelope. A non-empty checksum is unique: a duplicate is ignored.
 func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	const q = `INSERT INTO message
 		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
 		SELECT ?, ?, ?, ?, ?, ?, ?, 0
@@ -180,6 +185,9 @@ func (s *Store) Close() error {
 
 // Deliver marks a message with the given checksum as delivered.
 func (s *Store) Deliver(checksum string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	const q = "UPDATE message SET delivered = 1 WHERE checksum = ?"
 	_, err := s.db.Exec(q, checksum)
 	return err

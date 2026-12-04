@@ -60,6 +60,9 @@ func run(cfg config, logStore *log.Store) error {
 	if cfg.headless && cfg.apiOnly {
 		return fmt.Errorf("-headless and -api-only are mutually exclusive")
 	}
+	if err := server.ValidateName(cfg.name); err != nil {
+		return fmt.Errorf("invalid node name: %w", err)
+	}
 
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {

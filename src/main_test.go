@@ -26,6 +26,18 @@ func newListener() (net.Listener, error) {
 	return ln, nil
 }
 
+func TestRunRejectsInvalidName(t *testing.T) {
+	for _, name := range []string{
+		strings.Repeat("a", server.MaxNameSize+1),
+		string([]byte{0xff}),
+	} {
+		err := run(config{name: name}, nil)
+		if err == nil || !strings.Contains(err.Error(), "name") {
+			t.Fatalf("run with invalid name %q: got %v, want name error", name, err)
+		}
+	}
+}
+
 func TestConnectBootstrap(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {

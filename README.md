@@ -6,6 +6,17 @@ Application minimale fonctionnelle : peers configurés statiquement, protocole U
 
 Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`. Quand un nœud reçoit un `REJECT` d'un pair connu, il renvoie automatiquement un `HELLO` pour rétablir le handshake, avec au plus une tentative par seconde et par pair.
 
+`MaxMessageSize` vaut `1252` et limite l'enveloppe JSON **sérialisée**, pas seulement le texte. C'est la limite compatible avec un MTU de 1300 en IPv4 et IPv6 : `1252 + 8 UDP + 40 IPv6 = 1300`. Les enveloppes plus grosses sont refusées à l'envoi et ignorées à la réception.
+
+Le nom du node est limité à **16 octets UTF-8** (`MaxNameSize`) : 16 caractères ASCII, mais moins de caractères si certains sont encodés sur 2 à 4 octets. Le nom local est validé au démarrage, et les noms appris par `HELLO` sont ignorés s'ils dépassent cette limite.
+
+Avec des noms de 16 octets et un timestamp de 30 caractères, l'enveloppe ajoute 217 octets au payload JSON :
+- meilleur cas, texte ASCII ordinaire : jusqu'à **1035 octets** ;
+- pire cas, tous les octets échappés (`<`, `>`, `&`, NUL...) : **172 octets** ;
+- maximum en mélangeant caractères échappés et normaux : **175 octets**.
+
+En UTF-8, la limite reste en octets : environ 517 caractères sur 2 octets ou 258 sur 4 octets dans le meilleur cas.
+
 La liveness est vérifiée toutes les secondes. Un pair est `online` tant qu'une enveloppe valide a été reçue dans le dernier intervalle de ping, `absent` après 1 à 3 intervalles sans activité, et `offline` au-delà. Un pair absent reçoit un `PING` à chaque intervalle manqué ; un pair hors ligne reste listé mais n'est plus pingé. Toute enveloppe valide d'un pair connu le repasse `online`, et un ajout via `Connect`/le formulaire renvoie un `HELLO`. Les pairs configurés par `-bootstrap` et les pairs découverts sont gérés de façon identique.
 
 `GET /api/v1/peers` renvoie des objets avec leur état :
@@ -96,7 +107,7 @@ Options disponibles :
 | `-log-level` | `info` | niveau de log |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul, sans serveur HTTP (incompatible avec `-api-only`) |
-| `-name` | aléatoire (16 car.) | nom du node, affiché dans l'en-tête web |
+| `-name` | aléatoire (16 car.) | nom du node, 16 octets UTF-8 max, affiché dans l'en-tête web |
 
 Cibles Makefile disponibles :
 - `make build` — compile le binaire dans `bin/uchat`
