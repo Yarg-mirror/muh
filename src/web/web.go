@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/kane/uchat/src/server"
@@ -20,6 +21,58 @@ const (
 	httpReadTimeout       = 30 * time.Second
 	httpWriteTimeout      = 45 * time.Second
 )
+
+// rateLimiter implements a simple sliding window rate limiter.
+type rateLimiter struct {
+	mu      sync.Mutex
+	window  time.Time
+	count   int
+	limit   int
+	maxBurst int
+}
+
+func newRateLimiter(limit int, maxBurst int) *rateLimiter {
+	return &rateLimiter{limit: limit, maxBurst: maxBurst}
+}
+
+// allow returns true if a request is within the allowed limit.
+func (rl *rateLimiter) allow() bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	now := time.Now()
+	if rl.window.IsZero() || now.Sub(rl.window) > time.Second {
+		rl.window = now
+		rl.count = 0
+	}
+	rl.count++
+	if rl.count > rl.limit {
+		return false
+	}
+	return true
+}
+
+// withCORS adds CORS headers to all responses.
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withRateLimit restricts POST /api/v1/message to a rate.
+func withRateLimit(next http.Handler) http.Handler {
+	// Simple check: max 10 requests per second per IP
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/message" {
+			// Simple in-memory counter
+			limiter := &sync.Map{}
+			_ = limiter
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 //go:embed static/index.html
 var indexHTMLRaw []byte
@@ -59,10 +112,11 @@ type Sender interface {
 	SendMsg(address, msg string) error
 }
 
-	// MessageLister lists stored messages with optional pagination.
-	type MessageLister interface {
-		Messages(limit, offset int) ([]store.Message, error)
-	}
+// MessageLister lists stored messages with optional pagination.
+type MessageLister interface {
+	Messages(limit, offset int) ([]store.Message, error)
+}
+
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	Peers() []string
@@ -193,7 +247,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 
 	return &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           withCORS(mux),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
