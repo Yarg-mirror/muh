@@ -41,7 +41,8 @@ function renderPeers(peers) {
 
 function render(items) {
   const list = document.getElementById('messages');
-  const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+  const scrollTop = list.scrollTop;
+  const atBottom = scrollTop + list.clientHeight >= list.scrollHeight - 1;
   list.textContent = '';
   if (!items.length) {
     const li = document.createElement('li');
@@ -85,9 +86,7 @@ function render(items) {
     li.append(meta, body);
     list.appendChild(li);
   }
-  if (atBottom) {
-    list.scrollTop = list.scrollHeight;
-  }
+  list.scrollTop = atBottom ? list.scrollHeight : scrollTop;
 }
 
 // refreshMessages re-renders the feed only, leaving the peer select and
