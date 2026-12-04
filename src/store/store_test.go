@@ -44,7 +44,7 @@ func TestStoreRecordAndMessages(t *testing.T) {
 	}
 
 	// Read messages
-	msgs, err := st.Messages()
+	msgs, err := st.Messages(0, 0)
 	if err != nil {
 		t.Fatalf("messages failed: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestStoreRecordsAllMessages(t *testing.T) {
 		}
 	}
 
-	msgs, err := st.Messages()
+	msgs, err := st.Messages(0, 0)
 	if err != nil {
 		t.Fatalf("messages failed: %v", err)
 	}

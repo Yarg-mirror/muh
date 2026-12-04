@@ -59,11 +59,10 @@ type Sender interface {
 	SendMsg(address, msg string) error
 }
 
-// MessageLister lists stored messages.
-type MessageLister interface {
-	Messages() ([]store.Message, error)
-}
-
+	// MessageLister lists stored messages with optional pagination.
+	type MessageLister interface {
+		Messages(limit, offset int) ([]store.Message, error)
+	}
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	Peers() []string
@@ -124,21 +123,11 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 				offset = v
 			}
 		}
-		msgs, err := messages.Messages()
+		msgs, err := messages.Messages(limit, offset)
 		if err != nil {
 			slog.Error("web api messages error", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
-		}
-		if offset > 0 {
-			if offset >= len(msgs) {
-				msgs = nil
-			} else {
-				msgs = msgs[offset:]
-			}
-		}
-		if limit > 0 && len(msgs) > limit {
-			msgs = msgs[:limit]
 		}
 		writeJSON(w, msgs)
 	})

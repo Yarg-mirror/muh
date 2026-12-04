@@ -21,11 +21,11 @@ type Message struct {
 	Message   string `json:"message"`
 }
 
-
 const (
 	maxOpenConns  = 16
 	busyTimeoutMs = 30000
 )
+
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -70,12 +70,24 @@ func (s *Store) Record(sender, message string) error {
 	return err
 }
 
-// Messages returns all stored messages in timestamp order.
-func (s *Store) Messages() ([]Message, error) {
-	const q = `SELECT id, timestamp, sender, message
+// Messages returns stored messages in timestamp order with
+// optional limit and offset pagination. If limit is <= 0,
+// all remaining messages are returned.
+func (s *Store) Messages(limit, offset int) ([]Message, error) {
+	var q string = `SELECT id, timestamp, sender, message
 		FROM message 
 		ORDER BY timestamp ASC, id ASC`
-	rows, err := s.db.Query(q)
+	var args []any
+	if limit > 0 {
+		q += " LIMIT ?"
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		q += " OFFSET ?"
+		args = append(args, offset)
+	}
+	
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		slog.Error("failed to query messages", "error", err)
 		return nil, fmt.Errorf("query messages: %w", err)
@@ -95,6 +107,7 @@ func (s *Store) Messages() ([]Message, error) {
 		slog.Error("rows error after iteration", "error", err)
 		return nil, err
 	}
+	
 	slog.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
@@ -109,6 +122,7 @@ func (s *Store) Close() error {
 	return nil
 }
 
+// createSchema creates the message table if it doesn't exist.
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
