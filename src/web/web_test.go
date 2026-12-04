@@ -15,6 +15,11 @@ import (
 
 func newTestServer(t *testing.T) (*http.Server, *store.Store, *log.Store) {
 	t.Helper()
+	return newTestServerMode(t, false)
+}
+
+func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, *log.Store) {
+	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	st, err := store.Open(dbPath)
@@ -30,7 +35,7 @@ func newTestServer(t *testing.T) (*http.Server, *store.Store, *log.Store) {
 	t.Cleanup(func() { srv.Close() })
 
 	logs := log.NewStore(log.HistorySize)
-	webServer := web.New("localhost:8080", srv, st, srv, logs, "test")
+	webServer := web.New("localhost:8080", srv, st, srv, logs, "test", apiOnly)
 	return webServer, st, logs
 }
 
@@ -106,6 +111,34 @@ func TestWebSecurityHeaders(t *testing.T) {
 		}
 		if got := h.Get("Referrer-Policy"); got != "no-referrer" {
 			t.Fatalf("%s: Referrer-Policy = %q", path, got)
+		}
+	}
+}
+
+func TestWebAPIOnly(t *testing.T) {
+	webServer, st, _ := newTestServerMode(t, true)
+	defer st.Close()
+
+	for _, path := range []string{
+		"/", "/style.css", "/uchat.js", "/i18n.js", "/logs.js",
+		"/logs.html", "/api", "/api/v1/unknown",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: got %d, want 404", path, rec.Code)
+		}
+	}
+
+	for _, path := range []string{
+		"/api/v1/messages", "/api/v1/peers", "/api/v1/logs",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d, want 200", path, rec.Code)
 		}
 	}
 }

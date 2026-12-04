@@ -35,7 +35,7 @@ type config struct {
 	webPort      int
 	dbPath       string
 	logLevel     string
-	noWebServer  bool
+	apiOnly      bool
 	name         string
 }
 
@@ -44,7 +44,8 @@ func main() {
 	logStore := log.NewStore(log.HistorySize)
 	log.SetDefault(log.NewLoggerWithStore(os.Stderr, logStore, cfg.logLevel))
 	log.Debug("parsed config", "peers", cfg.peers, "name", cfg.name, "port", cfg.port)
-	log.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort, "name", cfg.name)
+	log.Info("application starting", "udp_port", cfg.port,
+		"web_port", cfg.webPort, "api_only", cfg.apiOnly, "name", cfg.name)
 
 	if err := run(cfg, logStore); err != nil {
 		log.Error("application failed", "error", err)
@@ -66,10 +67,7 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer srv.Close()
 
-	var webServer *http.Server
-	if !cfg.noWebServer {
-		webServer = startWeb(cfg, srv, st, logStore)
-	}
+	webServer := startWeb(cfg, srv, st, logStore)
 
 	srv.StartPing(cfg.pingInterval)
 	connectPeers(srv, cfg.peers)
@@ -82,14 +80,12 @@ func run(cfg config, logStore *log.Store) error {
 	<-ctx.Done()
 
 	log.Info("shutting down")
-	if webServer != nil {
-		shutdownWeb(webServer)
-	}
+	shutdownWeb(webServer)
 	return nil
 }
 
 func startWeb(cfg config, srv *server.Server, st *store.Store, logs *log.Store) *http.Server {
-	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, cfg.name)
+	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, cfg.name, cfg.apiOnly)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)
@@ -121,7 +117,7 @@ func parseFlags() config {
 	db := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDb))
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
-	noWebServer := flag.Bool("no-web-server", false, "disable web server")
+	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	flag.Parse()
 	if *ping < pingMinimalInterval {
@@ -144,7 +140,7 @@ func parseFlags() config {
 		webPort:      *webPort,
 		dbPath:       *db,
 		logLevel:     *logLevel,
-		noWebServer:  *noWebServer,
+		apiOnly:      *apiOnly,
 		name:         *name,
 	}
 }

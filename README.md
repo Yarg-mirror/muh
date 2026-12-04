@@ -41,10 +41,11 @@ curl -X POST http://127.0.0.1:9090/api/v1/peer \
   -d '{"adresse":"127.0.0.1:34570"}'
 ```
 
-Désactiver le serveur web (le node UDP continue de fonctionner) :
+Ne servir que l'API, sans interface web :
 ```bash
-./bin/uchat -port 34568 -no-web-server
+./bin/uchat -port 34568 -api-only
 ```
+Les routes hors `/api/` renvoient alors `404`.
 
 Changer le chemin de la base SQLite (par défaut `uchat_<port>.db` à côté du binaire, par exemple `bin/uchat_34568.db` avec `make build`) :
 ```bash
@@ -71,7 +72,7 @@ Options disponibles :
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-db` | à côté du binaire | chemin de la base SQLite |
 | `-log-level` | `info` | niveau de log |
-| `-no-web-server` | `false` | désactive le serveur HTTP |
+| `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-name` | aléatoire (16 car.) | nom du node, affiché dans l'en-tête web |
 
 Cibles Makefile disponibles :

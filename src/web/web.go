@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kane/uchat/src/log"
@@ -115,8 +116,10 @@ type messageRequest struct {
 //   - GET /api/v1/logs       the last log events as JSON
 //   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
 //   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
+//
+// When apiOnly is true every path outside /api/ returns 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, name string) *http.Server {
+	logs LogSource, name string, apiOnly bool) *http.Server {
 	indexHTML := inject(indexHTMLRaw, name)
 	uchatJS := inject(uchatJSRaw, name)
 
@@ -249,13 +252,29 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 		writeJSON(w, map[string]string{"status": "sent"})
 	})
 
+	handler := http.Handler(mux)
+	if apiOnly {
+		handler = apiOnlyHandler(mux)
+	}
+
 	return &http.Server{
 		Addr:              addr,
-		Handler:           withSecurityHeaders(mux),
+		Handler:           withSecurityHeaders(handler),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
 	}
+}
+
+// apiOnlyHandler refuses every path outside /api/.
+func apiOnlyHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requireJSON rejects requests that are not explicitly JSON, so cross-origin
