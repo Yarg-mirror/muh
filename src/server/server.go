@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -19,15 +20,40 @@ const maxUDPPayload = 65535
 // maxPeers is the maximum number of peers a single node may connect to.
 const maxPeers = 10
 
+// Node modes advertised in the HELLO payload.
+const (
+	ModeNode     = "node"
+	ModeHeadless = "headless"
+)
+
+// PeerInfo is a peer address with the identity reported by HELLO.
+type PeerInfo struct {
+	Address string `json:"address"`
+	Name    string `json:"name,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+}
+
+type peer struct {
+	addr *net.UDPAddr
+	name string
+	mode string
+}
+
+type helloPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 type Server struct {
 	Port     int
 	Conn     *net.UDPConn
-	peers    map[string]*net.UDPAddr
+	peers    map[string]*peer
 	recorder Recorder
 	mu       sync.RWMutex
 	stopCh   chan struct{}
 	once     sync.Once
 	name     string
+	mode     string
 }
 
 type Recorder interface {
@@ -35,7 +61,10 @@ type Recorder interface {
 	Deliver(checksum string) error
 }
 
-func New(port int, recorder Recorder, name string) (*Server, error) {
+func New(port int, recorder Recorder, name, mode string) (*Server, error) {
+	if mode != ModeHeadless {
+		mode = ModeNode
+	}
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		log.Error("failed to listen on UDP port", "port", port, "error", err)
@@ -44,12 +73,13 @@ func New(port int, recorder Recorder, name string) (*Server, error) {
 	s := &Server{
 		Port:     port,
 		Conn:     conn,
-		peers:    make(map[string]*net.UDPAddr),
+		peers:    make(map[string]*peer),
 		recorder: recorder,
 		stopCh:   make(chan struct{}),
 		name:     name,
+		mode:     mode,
 	}
-	log.Info("UDP server created", "port", port, "name", name)
+	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
 	return s, nil
 }
 
@@ -82,9 +112,9 @@ func (s *Server) Serve() {
 		log.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
 		switch env.Type {
 		case envelope.HELLO:
-			if err := s.send(remote, envelope.New(envelope.HELLO)); err != nil {
-				log.Error("failed to respond HELLO", "remote", remote.String(), "error", err)
-			}
+			s.handleHello(remote, env)
+		case envelope.HELLO_ACK:
+			s.handleHelloAck(remote, env)
 		case envelope.PING:
 			log.Debug("PING received", "remote", remote.String())
 			if err := s.send(remote, envelope.New(envelope.PONG)); err != nil {
@@ -114,6 +144,93 @@ func (s *Server) Serve() {
 		default:
 			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 		}
+	}
+}
+
+func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
+	log.Debug("HELLO received", "remote", remote.String())
+	s.learnFromHello(remote, env)
+	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
+		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
+	}
+}
+
+func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
+	log.Debug("HELLO_ACK received", "remote", remote.String())
+	s.learnFromHello(remote, env)
+}
+
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) {
+	name := env.Sender
+	mode := ""
+	var hello helloPayload
+	if err := json.Unmarshal(env.Payload, &hello); err != nil {
+		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
+	} else {
+		if hello.Name != "" {
+			name = hello.Name
+		}
+		if hello.Type == ModeNode || hello.Type == ModeHeadless {
+			mode = hello.Type
+		} else if hello.Type != "" {
+			log.Warn("invalid HELLO mode", "remote", remote.String(), "mode", hello.Type)
+		}
+	}
+	s.learnPeer(remote, name, mode)
+}
+
+func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
+	payload, err := json.Marshal(helloPayload{Type: s.mode, Name: s.name})
+	if err != nil {
+		return fmt.Errorf("marshal HELLO payload: %w", err)
+	}
+	env := envelope.New(typ)
+	env.Payload = payload
+	return s.send(remote, env)
+}
+
+// learnPeer records the identity of a known peer, or adds a peer discovered
+// through HELLO when the peer limit allows it.
+func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
+	if name == "" && mode == "" {
+		return
+	}
+
+	s.mu.Lock()
+	var key string
+	found := false
+	for k, p := range s.peers {
+		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+			if name != "" {
+				p.name = name
+			}
+			if mode != "" {
+				p.mode = mode
+			}
+			key, found = k, true
+			break
+		}
+	}
+	added := false
+	if !found && name != "" && len(s.peers) < maxPeers {
+		copied := &net.UDPAddr{
+			IP:   append(net.IP(nil), addr.IP...),
+			Port: addr.Port,
+			Zone: addr.Zone,
+		}
+		s.peers[addr.String()] = &peer{addr: copied, name: name, mode: mode}
+		key, found, added = addr.String(), true, true
+	}
+	s.mu.Unlock()
+
+	switch {
+	case added:
+		log.Info("peer discovered by HELLO", "peer", key, "name", name, "mode", mode)
+	case found:
+		log.Debug("peer identified", "peer", key, "name", name, "mode", mode)
+	default:
+		log.Warn("HELLO from unknown peer ignored: peer limit reached",
+			"remote", addr.String(), "name", name)
 	}
 }
 
@@ -152,7 +269,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 	data, _ := env.MarshalJSON()
 
 	s.mu.RLock()
-	addr, ok := s.peers[server]
+	peer, ok := s.peers[server]
 	s.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("server not connected to %s", server)
@@ -161,7 +278,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 	// Record before writing: an ACK can arrive immediately and must find the row.
 	s.recordIfChat(server, msg, env.Checksum)
 
-	if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
+	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
 		log.Error("failed to send message", "peer", server, "error", err)
 		return err
 	}
@@ -185,8 +302,8 @@ func (s *Server) StartPing(interval time.Duration) {
 				}
 				s.mu.RLock()
 				targets := make([]target, 0, len(s.peers))
-				for name, addr := range s.peers {
-					targets = append(targets, target{name: name, addr: addr})
+				for name, p := range s.peers {
+					targets = append(targets, target{name: name, addr: p.addr})
 				}
 				s.mu.RUnlock()
 				for _, t := range targets {
@@ -225,44 +342,66 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 
 func (s *Server) Connect(server string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, ok := s.peers[server]; ok {
+		s.mu.Unlock()
 		log.Debug("peer already known", "peer", server)
 		return nil
 	}
 	if len(s.peers) >= maxPeers {
+		s.mu.Unlock()
 		return fmt.Errorf("maximum number of peers (%d) reached", maxPeers)
 	}
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
+		s.mu.Unlock()
 		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
-	s.peers[server] = addr
+	s.peers[server] = &peer{addr: addr}
+	s.mu.Unlock()
+
 	log.Info("peer added", "peer", server)
+	if err := s.sendHello(addr, envelope.HELLO); err != nil {
+		log.Error("failed to send HELLO", "peer", server, "error", err)
+	}
 	return nil
 }
 
+// Peers returns the configured peer addresses.
 func (s *Server) Peers() []string {
+	infos := s.PeerInfos()
+	out := make([]string, 0, len(infos))
+	for _, info := range infos {
+		out = append(out, info.Address)
+	}
+	return out
+}
+
+// PeerInfos returns peer addresses with the identity reported by HELLO.
+func (s *Server) PeerInfos() []PeerInfo {
 	type peerEntry struct {
-		addr string
+		info PeerInfo
 		port int
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	entries := make([]peerEntry, 0, len(s.peers))
-	for addr, udpAddr := range s.peers {
-		entries = append(entries, peerEntry{addr: addr, port: udpAddr.Port})
+	for addr, p := range s.peers {
+		entries = append(entries, peerEntry{
+			info: PeerInfo{Address: addr, Name: p.name, Mode: p.mode},
+			port: p.addr.Port,
+		})
 	}
+	s.mu.RUnlock()
+
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].port != entries[j].port {
 			return entries[i].port < entries[j].port
 		}
-		return entries[i].addr < entries[j].addr
+		return entries[i].info.Address < entries[j].info.Address
 	})
-	out := make([]string, 0, len(entries))
+	out := make([]PeerInfo, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, e.addr)
+		out = append(out, e.info)
 	}
 	log.Debug("peers listed", "count", len(out))
 	return out

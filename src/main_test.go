@@ -27,7 +27,7 @@ func newListener() (net.Listener, error) {
 }
 
 func TestConnectPeers(t *testing.T) {
-	srv, err := server.New(0, nil, "test")
+	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestShutdownWeb(t *testing.T) {
 }
 
 func TestConnectPeersEmpty(t *testing.T) {
-	srv, err := server.New(0, nil, "test")
+	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}

@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -12,7 +13,7 @@ import (
 
 func TestServerNew(t *testing.T) {
 	// Port 0 selects an available port automatically
-	srv, err := server.New(0, nil, "test")
+	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("New(0) failed: %v", err)
 	}
@@ -24,7 +25,7 @@ func TestServerNew(t *testing.T) {
 }
 
 func TestServerConnectAndPeers(t *testing.T) {
-	srv, err := server.New(0, nil, "test")
+	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -51,7 +52,7 @@ func TestServerConnectAndPeers(t *testing.T) {
 }
 
 func TestServerPeersSorted(t *testing.T) {
-	srv, err := server.New(0, nil, "test")
+	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -75,6 +76,50 @@ func TestServerPeersSorted(t *testing.T) {
 	}
 	if peers[2] != "127.0.0.1:9999" {
 		t.Fatalf("third peer should be 9999, got %s", peers[2])
+	}
+}
+
+func TestServerHelloHandshake(t *testing.T) {
+	alice, err := server.New(0, nil, "alice", server.ModeNode)
+	if err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	defer alice.Close()
+
+	bob, err := server.New(0, nil, "bob", server.ModeHeadless)
+	if err != nil {
+		t.Fatalf("create bob: %v", err)
+	}
+	defer bob.Close()
+
+	go alice.Serve()
+	go bob.Serve()
+
+	if err := alice.Connect(serverAddress(bob)); err != nil {
+		t.Fatalf("alice connect: %v", err)
+	}
+
+	waitPeerInfo(t, alice, "bob", server.ModeHeadless)
+	waitPeerInfo(t, bob, "alice", server.ModeNode)
+}
+
+func serverAddress(s *server.Server) string {
+	return fmt.Sprintf("127.0.0.1:%d", s.Conn.LocalAddr().(*net.UDPAddr).Port)
+}
+
+func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		for _, p := range srv.PeerInfos() {
+			if p.Name == name && p.Mode == mode && p.Address != "" {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("peer %q/%q not learned: %+v", name, mode, srv.PeerInfos())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -105,7 +150,7 @@ func (r *recordingRecorder) snapshot() []string {
 // words are stored like any other message.
 func TestServerRecordsControlLikeChat(t *testing.T) {
 	rec := &recordingRecorder{}
-	srv, err := server.New(0, rec, "test")
+	srv, err := server.New(0, rec, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -137,7 +182,7 @@ func TestServerRecordsControlLikeChat(t *testing.T) {
 // MaxMessageSize is dropped instead of being silently truncated.
 func TestServerDropsOversizedDatagram(t *testing.T) {
 	rec := &recordingRecorder{}
-	srv, err := server.New(0, rec, "test")
+	srv, err := server.New(0, rec, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}

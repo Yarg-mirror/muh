@@ -67,7 +67,11 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer st.Close()
 
-	srv, err := server.New(cfg.port, st, cfg.name)
+	mode := server.ModeNode
+	if cfg.headless {
+		mode = server.ModeHeadless
+	}
+	srv, err := server.New(cfg.port, st, cfg.name, mode)
 	if err != nil {
 		return fmt.Errorf("create server: %w", err)
 	}

@@ -27,7 +27,7 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 		t.Fatalf("failed to open store: %v", err)
 	}
 
-	srv, err := server.New(0, st, "test")
+	srv, err := server.New(0, st, "test", server.ModeNode)
 	if err != nil {
 		st.Close()
 		t.Fatalf("failed to create server: %v", err)

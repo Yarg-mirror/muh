@@ -13,12 +13,13 @@ import (
 type EnvelopeType int
 
 const (
-	HELLO EnvelopeType = iota // discovery handshake
-	PING                      // liveness check
-	PONG                      // liveness response
-	MSG                       // chat payload
-	ACK                       // delivery acknowledgement
-	PEERS                     // peer list exchange
+	HELLO     EnvelopeType = iota // discovery handshake
+	PING                          // liveness check
+	PONG                          // liveness response
+	MSG                           // chat payload
+	ACK                           // delivery acknowledgement
+	PEERS                         // peer list exchange
+	HELLO_ACK                     // handshake response
 )
 const InvalidType EnvelopeType = -1
 
@@ -37,6 +38,8 @@ func (t EnvelopeType) String() string {
 		return "ACK"
 	case PEERS:
 		return "PEERS"
+	case HELLO_ACK:
+		return "HELLO_ACK"
 	default:
 		return "UNKNOWN"
 	}
@@ -58,6 +61,8 @@ func parseEnvelopeType(name string) (EnvelopeType, bool) {
 		return ACK, true
 	case "PEERS":
 		return PEERS, true
+	case "HELLO_ACK":
+		return HELLO_ACK, true
 	}
 	return InvalidType, false
 }
