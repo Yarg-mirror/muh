@@ -1,15 +1,71 @@
 const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
 
-function byteLength(s) {
-  return new TextEncoder().encode(s).length;
+// goJSONStringLength mirrors encoding/json with HTML escaping enabled.
+function goJSONStringLength(value) {
+  const bytes = new TextEncoder().encode(value);
+  let n = 2; // quotes
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (b === 0x22 || b === 0x5c) {
+      n += 2;
+    } else if (b === 0x08 || b === 0x09 || b === 0x0a ||
+               b === 0x0c || b === 0x0d) {
+      n += 2;
+    } else if (b < 0x20 || b === 0x3c || b === 0x3e || b === 0x26) {
+      n += 6;
+    } else if (b === 0xe2 && i + 2 < bytes.length &&
+               bytes[i + 1] === 0x80 &&
+               (bytes[i + 2] === 0xa8 || bytes[i + 2] === 0xa9)) {
+      n += 6; // U+2028 / U+2029
+      i += 2;
+    } else {
+      n += 1;
+    }
+  }
+  return n;
+}
+
+// The server stores timestamps as RFC3339Nano, typically 30 bytes. Using the
+// maximum length keeps the client counter conservative.
+const ENVELOPE_TIMESTAMP_BYTES = 30;
+const ENVELOPE_CHECKSUM_BYTES = 64;
+const ENVELOPE_PREFIX = '{"type":"MSG","payload":';
+const ENVELOPE_SENDER = ',"sender":';
+const ENVELOPE_RECIPIENT = ',"recipient":';
+const ENVELOPE_TIMESTAMP = ',"timestamp":"';
+const ENVELOPE_SEQ = '","seq":0,"checksum":"';
+const ENVELOPE_SUFFIX = '"}';
+
+function envelopeBytes(message, sender, recipient) {
+  return ENVELOPE_PREFIX.length + goJSONStringLength(message) +
+    ENVELOPE_SENDER.length + goJSONStringLength(sender) +
+    ENVELOPE_RECIPIENT.length + goJSONStringLength(recipient) +
+    ENVELOPE_TIMESTAMP.length + ENVELOPE_TIMESTAMP_BYTES +
+    ENVELOPE_SEQ.length + ENVELOPE_CHECKSUM_BYTES +
+    ENVELOPE_SUFFIX.length;
+}
+
+function nodeName() {
+  const name = document.querySelector('#node-name span:last-child');
+  return name ? name.textContent : '';
+}
+
+function selectedPeerLabel() {
+  const peerSelect = document.getElementById('peer');
+  return peerSelect?.selectedOptions[0]?.dataset.label || '';
 }
 
 function updateCounter(messageEl, counterEl) {
-  const bytes = byteLength(messageEl.value);
-  counterEl.textContent = t('chat.bytes', '{bytes} / {max} bytes', {
-    bytes,
-    max: MAX_BYTES,
-  });
+  const bytes = envelopeBytes(
+    messageEl.value,
+    nodeName(),
+    selectedPeerLabel()
+  );
+  counterEl.textContent = t(
+    'chat.envelope_bytes',
+    '{bytes} / {max} envelope bytes',
+    { bytes, max: MAX_BYTES }
+  );
   counterEl.classList.toggle('over', bytes > MAX_BYTES);
   return bytes <= MAX_BYTES;
 }
@@ -175,14 +231,22 @@ function init() {
   function updateSendButton() {
     const address = peerSelect.value.trim();
     const message = messageEl.value.trim();
-    sendBtn.disabled = !address || !message;
+    const bytes = envelopeBytes(
+      messageEl.value,
+      nodeName(),
+      selectedPeerLabel()
+    );
+    sendBtn.disabled = !address || !message || bytes > MAX_BYTES;
   }
 
   messageEl.addEventListener('input', () => {
     updateCounter(messageEl, counterEl);
     updateSendButton();
   });
-  peerSelect.addEventListener('change', updateSendButton);
+  peerSelect.addEventListener('change', () => {
+    updateCounter(messageEl, counterEl);
+    updateSendButton();
+  });
 
   peerForm.addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -219,8 +283,15 @@ function init() {
     if (!updateCounter(messageEl, counterEl)) {
       status.textContent = t(
         'chat.too_large',
-        'Message too large: {bytes} bytes (max {max}).',
-        { bytes: byteLength(messageEl.value), max: MAX_BYTES }
+        'Envelope too large: {bytes} bytes (max {max}).',
+        {
+          bytes: envelopeBytes(
+            messageEl.value,
+            nodeName(),
+            selectedPeerLabel()
+          ),
+          max: MAX_BYTES,
+        }
       );
       status.className = 'status error';
       return;
