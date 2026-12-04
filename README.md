@@ -6,13 +6,13 @@ Application minimale fonctionnelle : peers configurés statiquement, protocole U
 
 Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`.
 
-La liveness est vérifiée toutes les secondes. Un pair reçoit un `PING` à chaque intervalle de ping sans activité ; après 3 intervalles manqués, c'est-à-dire 3 pings sans réponse, il est supprimé à l'intervalle suivant. Toute enveloppe valide d'un pair connu remet son compteur à zéro. Les pairs configurés par `-peers` et les pairs découverts sont ensuite gérés de façon identique : après suppression, ils ne reviennent que par un nouveau `HELLO`, un ajout via le formulaire ou un redémarrage.
+La liveness est vérifiée toutes les secondes. Un pair est `online` tant qu'une enveloppe valide a été reçue dans le dernier intervalle de ping, `absent` après 1 à 3 intervalles sans activité, et `offline` au-delà. Un pair absent reçoit un `PING` à chaque intervalle manqué ; un pair hors ligne reste listé mais n'est plus pingé. Toute enveloppe valide d'un pair connu le repasse `online`, et un ajout via `Connect`/le formulaire renvoie un `HELLO`. Les pairs configurés par `-peers` et les pairs découverts sont gérés de façon identique.
 
-`GET /api/v1/peers` renvoie désormais des objets :
+`GET /api/v1/peers` renvoie des objets avec leur état :
 ```json
-[{"address":"127.0.0.1:34569","name":"bob","mode":"node"}]
+[{"address":"127.0.0.1:34569","name":"bob","mode":"node","status":"online"}]
 ```
-Le nom et le mode peuvent être absents avant la réception du `HELLO`/`HELLO_ACK`. L'interface web conserve l'adresse comme valeur du formulaire mais affiche le nom dès qu'il est connu.
+`status` vaut `online`, `absent` ou `offline`. Le nom et le mode peuvent être absents avant la réception du `HELLO`/`HELLO_ACK`. L'interface web conserve l'adresse comme valeur du formulaire mais affiche le nom et l'état dès qu'ils sont connus.
 
 Les logs conservent l'adresse `IP:PORT` pour les attributs `peer`/`remote`, et ajoutent le nom quand il est connu (par exemple sur `HELLO`). L'interface web, elle, affiche le nom. Le champ `sender` d'un message stocké est le nom de son auteur : le nom local pour un message envoyé, le nom du peer pour un message reçu. Les messages enregistrés avant l'ajout des noms conservent leur ancienne valeur.
 

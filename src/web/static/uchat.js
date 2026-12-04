@@ -31,11 +31,20 @@ function renderPeers(peers) {
   placeholder.textContent = t('chat.choose_peer', 'Choose a peer…');
   peerSelect.appendChild(placeholder);
   for (const p of peers) {
+    const status = p.status || 'online';
+    const label = p.name || p.address;
+    const statusLabel = t(
+      'chat.status_' + status,
+      status
+    );
     const opt = document.createElement('option');
     opt.value = p.address;
-    opt.textContent = p.name || p.address;
+    opt.dataset.label = label;
+    opt.dataset.status = status;
+    opt.textContent = label + ' — ' + statusLabel;
+    opt.title = p.address + ' · ' + statusLabel;
     if (p.mode) {
-      opt.title = p.address + ' · ' + p.mode;
+      opt.title += ' · ' + p.mode;
     }
     peerSelect.appendChild(opt);
   }
@@ -221,7 +230,7 @@ function init() {
       updateCounter(messageEl, counterEl);
       updateSendButton();
       const peerLabel =
-        peerSelect.selectedOptions[0]?.textContent || address;
+        peerSelect.selectedOptions[0]?.dataset.label || address;
       status.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
         peer: peerLabel,
       });

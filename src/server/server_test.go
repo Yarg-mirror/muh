@@ -50,6 +50,9 @@ func TestServerConnectAndPeers(t *testing.T) {
 	if peers[0].Address != "127.0.0.1:9999" {
 		t.Fatalf("unexpected peer address: %s", peers[0].Address)
 	}
+	if peers[0].Status != server.PeerStatusOnline {
+		t.Fatalf("unexpected peer status: %s", peers[0].Status)
+	}
 }
 
 func TestServerPeersSorted(t *testing.T) {

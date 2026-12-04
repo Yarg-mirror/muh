@@ -209,6 +209,9 @@ func TestWebAPIPeerJSON(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"address":"127.0.0.1:59999"`) {
 		t.Fatalf("peers response missing address: %q", rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), `"status":"online"`) {
+		t.Fatalf("peers response missing status: %q", rec.Body.String())
+	}
 }
 
 func TestWebLogsScript(t *testing.T) {
