@@ -63,7 +63,7 @@ type MessageLister interface {
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	Peers() []string
-	Add(address string) error
+	Connect(address string) error
 }
 
 type messageRequest struct {
@@ -150,7 +150,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister) *
 			http.Error(w, "adresse is required", http.StatusBadRequest)
 			return
 		}
-		if err := peers.Add(req.Adresse); err != nil {
+		if err := peers.Connect(req.Adresse); err != nil {
 			slog.Error("web api peer add error", "adresse", req.Adresse, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -241,10 +241,6 @@ func (s *Server) Connect(server string) error {
 	return nil
 }
 
-func (s *Server) Add(server string) error {
-	return s.Connect(server)
-}
-
 func (s *Server) Peers() []string {
 	type peerEntry struct {
 		addr string
