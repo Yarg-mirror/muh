@@ -44,6 +44,9 @@ var styleCSS []byte
 //go:embed static/uchat.js
 var uchatJSRaw []byte
 
+//go:embed static/i18n.js
+var i18nJS []byte
+
 //go:embed static/logs.html
 var logsHTML []byte
 
@@ -92,6 +95,7 @@ type messageRequest struct {
 //   - GET /                  homepage (embedded HTML/CSS/JS)
 //   - GET /style.css         embedded stylesheet
 //   - GET /uchat.js          embedded client script
+//   - GET /i18n.js           embedded UI translations
 //   - GET /logs.html         embedded log viewer
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
@@ -121,6 +125,10 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/uchat.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Write(uchatJS)
+	})
+	mux.HandleFunc("/i18n.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Write(i18nJS)
 	})
 	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

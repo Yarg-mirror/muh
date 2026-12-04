@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>uchat — decentralized chat</title>
+  <title data-i18n="chat.page_title">uchat — decentralized chat</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,38 +12,40 @@
       <span class="logo">◈</span>
       <h1>uchat</h1>
     </div>
-    <p class="tagline">Decentralized peer-to-peer chat over UDP</p>
-  <p class="node-name" id="node-name">You are <span>{{NODE_NAME}}</span></p>
-  <a class="nav-link" href="/logs.html">Logs</a>
+    <p class="tagline" data-i18n="chat.tagline">Decentralized peer-to-peer chat over UDP</p>
+  <p class="node-name" id="node-name"><span data-i18n="chat.you_are">You are</span> <span>{{NODE_NAME}}</span></p>
+  <a class="nav-link" href="/logs.html" data-i18n="common.logs">Logs</a>
   </header>
 
   <main class="layout">
     <section class="card send">
-      <h2>Send a message</h2>
+      <h2 data-i18n="chat.send_title">Send a message</h2>
       <form id="send-form">
-        <label for="peer">Peer</label>
+        <label for="peer" data-i18n="chat.peer">Peer</label>
         <select id="peer" name="peer" required>
-          <option value="" disabled selected>Choose a peer…</option>
+          <option value="" disabled selected data-i18n="chat.choose_peer">Choose a peer…</option>
         </select>
-        <label for="message">Message</label>
+        <label for="message" data-i18n="chat.message">Message</label>
         <textarea id="message" name="message" rows="3"
-                  placeholder="Type something…" required></textarea>
+                  placeholder="Type something…"
+                  data-i18n-placeholder="chat.placeholder" required></textarea>
         <div class="counter" id="counter">0 / {{MAX_MESSAGE_SIZE}} bytes</div>
-        <button type="submit">Send</button>
+        <button type="submit" data-i18n="chat.send">Send</button>
         <p id="status" class="status" role="status" aria-live="polite"></p>
       </form>
     </section>
 
     <section class="card feed">
-      <h2>Recent messages</h2>
+      <h2 data-i18n="chat.recent">Recent messages</h2>
       <ul id="messages" class="messages">
-        <li class="empty">No messages yet.</li>
+        <li class="empty" data-i18n="chat.no_messages">No messages yet.</li>
       </ul>
     </section>
   </main>
 
   <footer class="footer">uchat · vanilla · go:embed</footer>
 
+  <script src="/i18n.js"></script>
   <script src="/uchat.js"></script>
 </body>
 </html>

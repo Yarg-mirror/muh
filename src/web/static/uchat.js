@@ -6,7 +6,10 @@ function byteLength(s) {
 
 function updateCounter(messageEl, counterEl) {
   const bytes = byteLength(messageEl.value);
-  counterEl.textContent = bytes + ' / ' + MAX_BYTES + ' bytes';
+  counterEl.textContent = t('chat.bytes', '{bytes} / {max} bytes', {
+    bytes,
+    max: MAX_BYTES,
+  });
   counterEl.classList.toggle('over', bytes > MAX_BYTES);
   return bytes <= MAX_BYTES;
 }
@@ -25,7 +28,7 @@ function renderPeers(peers) {
   placeholder.value = '';
   placeholder.disabled = true;
   placeholder.selected = true;
-  placeholder.textContent = 'Choose a peer…';
+  placeholder.textContent = t('chat.choose_peer', 'Choose a peer…');
   peerSelect.appendChild(placeholder);
   for (const p of peers) {
     const opt = document.createElement('option');
@@ -34,7 +37,7 @@ function renderPeers(peers) {
     peerSelect.appendChild(opt);
   }
   if (!peers.length) {
-    status.textContent = 'No known peers yet.';
+    status.textContent = t('chat.no_peers', 'No known peers yet.');
     status.className = 'status error';
   }
 }
@@ -47,7 +50,7 @@ function render(items) {
   if (!items.length) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'No messages yet.';
+    li.textContent = t('chat.no_messages', 'No messages yet.');
     list.appendChild(li);
     return;
   }
@@ -68,9 +71,13 @@ function render(items) {
 
     const delivery = document.createElement('span');
     delivery.className = 'delivery ' + (m.delivered ? 'ok' : 'pending');
-    delivery.textContent = m.delivered ? 'delivered' : 'pending ACK';
+    delivery.textContent = m.delivered
+      ? t('chat.delivered', 'delivered')
+      : t('chat.pending_ack', 'pending ACK');
     if (m.checksum) {
-      delivery.title = 'checksum: ' + m.checksum;
+      delivery.title = t('chat.checksum', 'checksum: {checksum}', {
+        checksum: m.checksum,
+      });
     }
 
     const right = document.createElement('span');
@@ -110,7 +117,9 @@ async function load(messageEl, counterEl) {
     renderPeers(peers);
     updateCounter(messageEl, counterEl);
   } catch (err) {
-    status.textContent = 'Failed to load: ' + err.message;
+    status.textContent = t('chat.load_failed', 'Failed to load: {error}', {
+      error: err.message,
+    });
     status.className = 'status error';
   }
 }
@@ -141,8 +150,11 @@ function init() {
     const message = messageEl.value.trim();
     if (!address || !message) return;
     if (!updateCounter(messageEl, counterEl)) {
-      status.textContent = 'Message too large: ' + byteLength(messageEl.value) +
-        ' bytes (max ' + MAX_BYTES + ').';
+      status.textContent = t(
+        'chat.too_large',
+        'Message too large: {bytes} bytes (max {max}).',
+        { bytes: byteLength(messageEl.value), max: MAX_BYTES }
+      );
       status.className = 'status error';
       return;
     }
@@ -156,11 +168,15 @@ function init() {
       messageEl.value = '';
       updateCounter(messageEl, counterEl);
       updateSendButton();
-      status.textContent = 'Message sent to ' + address + '.';
+      status.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
+        peer: address,
+      });
       status.className = 'status ok';
       await load(messageEl, counterEl);
     } catch (err) {
-      status.textContent = 'Send failed: ' + err.message;
+      status.textContent = t('chat.send_failed', 'Send failed: {error}', {
+        error: err.message,
+      });
       status.className = 'status error';
     }
   });

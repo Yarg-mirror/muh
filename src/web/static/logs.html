@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>uchat — logs</title>
+  <title data-i18n="logs.page_title">uchat — logs</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,40 +12,43 @@
       <span class="logo">◈</span>
       <h1>uchat</h1>
     </div>
-    <p class="tagline">Recent log events</p>
-    <a class="nav-link" href="/">← Back to chat</a>
+    <p class="tagline" data-i18n="logs.tagline">Recent log events</p>
+    <a class="nav-link" href="/" data-i18n="common.back_to_chat">← Back to chat</a>
   </header>
 
   <main class="logs-layout">
     <section class="card">
       <div class="logs-toolbar">
-        <h2>Logs</h2>
-        <label for="refresh">Refresh</label>
+        <h2 data-i18n="common.logs">Logs</h2>
+        <label for="refresh" data-i18n="logs.refresh">Refresh</label>
         <select id="refresh">
-          <option value="1">1 second</option>
-          <option value="5" selected>5 seconds</option>
-          <option value="10">10 seconds</option>
-          <option value="25">25 seconds</option>
-          <option value="60">60 seconds</option>
-          <option value="0">Paused</option>
+          <option value="1" data-i18n="logs.interval_1">1 second</option>
+          <option value="5" selected data-i18n="logs.interval_5">5 seconds</option>
+          <option value="10" data-i18n="logs.interval_10">10 seconds</option>
+          <option value="25" data-i18n="logs.interval_25">25 seconds</option>
+          <option value="60" data-i18n="logs.interval_60">60 seconds</option>
+          <option value="0" data-i18n="logs.paused">Paused</option>
         </select>
-        <span id="count" class="counter">0 / 80 events</span>
+        <span id="count" class="counter"></span>
       </div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
       <ol id="logs" class="logs">
-        <li class="empty">Loading…</li>
+        <li class="empty" data-i18n="logs.loading">Loading…</li>
       </ol>
     </section>
   </main>
 
   <footer class="footer">uchat · vanilla · go:embed</footer>
 
+  <script src="/i18n.js"></script>
   <script>
 const MAX_EVENTS = 80;
 
 function formatTime(value) {
   const date = new Date(value);
-  return isNaN(date) ? value : date.toLocaleString();
+  return isNaN(date)
+    ? value
+    : date.toLocaleString(document.documentElement.lang || undefined);
 }
 
 function formatAttr(value) {
@@ -57,13 +60,16 @@ function render(entries) {
   const count = document.getElementById('count');
   const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
   const scrollTop = list.scrollTop;
-  count.textContent = entries.length + ' / ' + MAX_EVENTS + ' events';
+  count.textContent = t('logs.count', '{count} / {max} events', {
+    count: entries.length,
+    max: MAX_EVENTS,
+  });
   list.textContent = '';
 
   if (!entries.length) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'No log events yet.';
+    li.textContent = t('logs.empty', 'No log events yet.');
     list.appendChild(li);
     return;
   }
@@ -119,7 +125,9 @@ async function load() {
     status.textContent = '';
     status.className = 'status';
   } catch (err) {
-    status.textContent = 'Failed to load logs: ' + err.message;
+    status.textContent = t('logs.load_failed', 'Failed to load logs: {error}', {
+      error: err.message,
+    });
     status.className = 'status error';
   } finally {
     loading = false;

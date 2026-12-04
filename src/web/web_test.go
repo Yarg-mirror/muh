@@ -57,8 +57,16 @@ func TestWebHomepage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("homepage status: got %d, want 200", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "Decentralized peer-to-peer chat") {
+	body := rec.Body.String()
+	if !strings.Contains(body, "Decentralized peer-to-peer chat") {
 		t.Fatalf("homepage body missing tagline")
+	}
+	if !strings.Contains(body, `data-i18n="chat.send"`) ||
+		!strings.Contains(body, `data-i18n-placeholder="chat.placeholder"`) {
+		t.Fatalf("homepage missing i18n annotations")
+	}
+	if strings.Index(body, `src="/i18n.js"`) > strings.Index(body, `src="/uchat.js"`) {
+		t.Fatalf("i18n script must load before uchat.js")
 	}
 }
 
@@ -72,6 +80,27 @@ func TestWebUnknownPath(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown path status: got %d, want 404", rec.Code)
+	}
+}
+
+func TestWebI18nScript(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/i18n.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("i18n status: got %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
+		t.Fatalf("i18n content-type: got %q", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"chat.send"`) ||
+		!strings.Contains(body, `"logs.paused"`) {
+		t.Fatalf("i18n script missing translations")
 	}
 }
 
@@ -95,11 +124,15 @@ func TestWebLogsPage(t *testing.T) {
 	}
 	for _, option := range []string{
 		`value="1"`, `value="5" selected`, `value="10"`,
-		`value="25"`, `value="60"`, `value="0">Paused`,
+		`value="25"`, `value="60"`, `value="0"`,
+		`data-i18n="logs.paused"`, `>Paused</option>`,
 	} {
 		if !strings.Contains(body, option) {
 			t.Fatalf("logs page missing refresh option %q", option)
 		}
+	}
+	if !strings.Contains(body, `src="/i18n.js"`) {
+		t.Fatalf("logs page missing i18n script")
 	}
 }
 
