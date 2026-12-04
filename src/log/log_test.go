@@ -32,6 +32,19 @@ func TestLoggerLevels(t *testing.T) {
 	}
 }
 
+func TestDefaultLoggerHelpers(t *testing.T) {
+	prev := Default()
+	t.Cleanup(func() { SetDefault(prev) })
+
+	var buf bytes.Buffer
+	SetDefault(NewLogger(&buf, "debug"))
+	Info("hello", "marker", "default")
+	if !strings.Contains(buf.String(), "hello") ||
+		!strings.Contains(buf.String(), "marker=default") {
+		t.Fatalf("default logger output missing record: %q", buf.String())
+	}
+}
+
 func TestLoggerLevelsThresholds(t *testing.T) {
 	names := map[slog.Level]string{
 		slog.LevelDebug: "DEBUG",

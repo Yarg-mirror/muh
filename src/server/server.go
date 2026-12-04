@@ -3,13 +3,13 @@ package server
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/log"
 )
 
 const MaxMessageSize = 1200
@@ -38,7 +38,7 @@ type Recorder interface {
 func New(port int, recorder Recorder, name string) (*Server, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
-		slog.Error("failed to listen on UDP port", "port", port, "error", err)
+		log.Error("failed to listen on UDP port", "port", port, "error", err)
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
 	s := &Server{
@@ -49,12 +49,12 @@ func New(port int, recorder Recorder, name string) (*Server, error) {
 		stopCh:   make(chan struct{}),
 		name:     name,
 	}
-	slog.Info("UDP server created", "port", port, "name", name)
+	log.Info("UDP server created", "port", port, "name", name)
 	return s, nil
 }
 
 func (s *Server) Serve() {
-	slog.Info("UDP server listen loop started", "port", s.Port)
+	log.Info("UDP server listen loop started", "port", s.Port)
 	buf := make([]byte, maxUDPPayload)
 	for {
 		n, remote, err := s.Conn.ReadFromUDP(buf)
@@ -62,45 +62,45 @@ func (s *Server) Serve() {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
-			slog.Error("UDP read error", "port", s.Port, "error", err)
+			log.Error("UDP read error", "port", s.Port, "error", err)
 			continue
 		}
 
 		env := &envelope.Envelope{}
 		err = env.UnmarshalJSON(buf[:n])
 		if err != nil {
-			slog.Debug("received non-envelope message, treating as chat", "remote", remote.String(), "bytes", n)
+			log.Debug("received non-envelope message, treating as chat", "remote", remote.String(), "bytes", n)
 			s.handleRaw(remote, string(buf[:n]))
 			continue
 		}
 
 		if err := env.Validate(); err != nil {
-			slog.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
+			log.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
 			continue
 		}
 
-		slog.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
+		log.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
 		switch env.Type {
 		case envelope.HELLO:
 			if err := s.send(remote, envelope.New(envelope.HELLO)); err != nil {
-				slog.Error("failed to respond HELLO", "remote", remote.String(), "error", err)
+				log.Error("failed to respond HELLO", "remote", remote.String(), "error", err)
 			}
 		case envelope.PING:
-			slog.Debug("PING received", "remote", remote.String())
+			log.Debug("PING received", "remote", remote.String())
 			if err := s.send(remote, envelope.New(envelope.PONG)); err != nil {
-				slog.Error("failed to respond PONG", "remote", remote.String(), "error", err)
+				log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 			}
 		case envelope.PONG:
-			slog.Debug("PONG received", "remote", remote.String())
+			log.Debug("PONG received", "remote", remote.String())
 		case envelope.MSG:
 			if env.Payload != nil && env.Sender != "" {
 				s.recordIfChat(env.Sender, string(env.Payload), env.Checksum)
 				ackEnv := envelope.New(envelope.ACK)
 				ackEnv.Payload = []byte(env.Checksum)
 				if err := s.send(remote, ackEnv); err != nil {
-					slog.Error("failed to send ACK", "remote", remote.String(), "error", err)
+					log.Error("failed to send ACK", "remote", remote.String(), "error", err)
 				} else {
-					slog.Info("ACK sent", "remote", remote.String(), "checksum", env.Checksum)
+					log.Info("ACK sent", "remote", remote.String(), "checksum", env.Checksum)
 					s.markDelivered(env.Checksum)
 				}
 			}
@@ -110,19 +110,19 @@ func (s *Server) Serve() {
 				s.markDelivered(checksum)
 			}
 		case envelope.PEERS:
-			slog.Debug("PEERS received", "remote", remote.String())
+			log.Debug("PEERS received", "remote", remote.String())
 		default:
-			slog.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
+			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 		}
 	}
 }
 
 func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
-	slog.Debug("legacy raw message received", "remote", remote.String(), "bytes", len(msg))
+	log.Debug("legacy raw message received", "remote", remote.String(), "bytes", len(msg))
 	switch msg {
 	case "ping":
 		if err := s.Respond(remote, []byte("pong")); err != nil {
-			slog.Error("failed to respond to ping", "remote", remote.String(), "error", err)
+			log.Error("failed to respond to ping", "remote", remote.String(), "error", err)
 		}
 	case "pong":
 	default:
@@ -162,15 +162,15 @@ func (s *Server) SendMsg(server string, msg string) error {
 	s.recordIfChat(server, msg, env.Checksum)
 
 	if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
-		slog.Error("failed to send message", "peer", server, "error", err)
+		log.Error("failed to send message", "peer", server, "error", err)
 		return err
 	}
-	slog.Info("message sent", "peer", server, "bytes", len(data), "type", env.Type.String())
+	log.Info("message sent", "peer", server, "bytes", len(data), "type", env.Type.String())
 	return nil
 }
 
 func (s *Server) StartPing(interval time.Duration) {
-	slog.Info("ping loop started", "interval", interval.String())
+	log.Info("ping loop started", "interval", interval.String())
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -195,9 +195,9 @@ func (s *Server) StartPing(interval time.Duration) {
 					env.SetChecksum()
 					data, _ := env.MarshalJSON()
 					if _, err := s.Conn.WriteToUDP(data, t.addr); err != nil {
-						slog.Error("failed to send ping", "peer", t.name, "error", err)
+						log.Error("failed to send ping", "peer", t.name, "error", err)
 					} else {
-						slog.Debug("ping sent", "peer", t.name)
+						log.Debug("ping sent", "peer", t.name)
 					}
 				}
 			}
@@ -216,10 +216,10 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 
 func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
-		slog.Error("failed to respond to remote", "remote", remote.String(), "error", err)
+		log.Error("failed to respond to remote", "remote", remote.String(), "error", err)
 		return err
 	}
-	slog.Debug("response sent", "remote", remote.String(), "bytes", len(data))
+	log.Debug("response sent", "remote", remote.String(), "bytes", len(data))
 	return nil
 }
 
@@ -227,7 +227,7 @@ func (s *Server) Connect(server string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.peers[server]; ok {
-		slog.Debug("peer already known", "peer", server)
+		log.Debug("peer already known", "peer", server)
 		return nil
 	}
 	if len(s.peers) >= maxPeers {
@@ -235,11 +235,11 @@ func (s *Server) Connect(server string) error {
 	}
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
-		slog.Error("failed to resolve peer", "peer", server, "error", err)
+		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	s.peers[server] = addr
-	slog.Info("peer added", "peer", server)
+	log.Info("peer added", "peer", server)
 	return nil
 }
 
@@ -264,7 +264,7 @@ func (s *Server) Peers() []string {
 	for _, e := range entries {
 		out = append(out, e.addr)
 	}
-	slog.Debug("peers listed", "count", len(out))
+	log.Debug("peers listed", "count", len(out))
 	return out
 }
 
@@ -274,10 +274,10 @@ func (s *Server) markDelivered(checksum string) {
 		return
 	}
 	if err := s.recorder.Deliver(checksum); err != nil {
-		slog.Error("failed to mark message delivered", "checksum", checksum, "error", err)
+		log.Error("failed to mark message delivered", "checksum", checksum, "error", err)
 		return
 	}
-	slog.Debug("message marked delivered", "checksum", checksum)
+	log.Debug("message marked delivered", "checksum", checksum)
 }
 
 func (s *Server) recordIfChat(sender, msg, checksum string) {
@@ -285,16 +285,16 @@ func (s *Server) recordIfChat(sender, msg, checksum string) {
 		return
 	}
 	if err := s.recorder.Record(sender, msg, checksum); err != nil {
-		slog.Error("failed to record message", "sender", sender, "msg", msg, "checksum", checksum, "error", err)
+		log.Error("failed to record message", "sender", sender, "msg", msg, "checksum", checksum, "error", err)
 	}
 }
 
 func (s *Server) Close() error {
 	if err := s.Conn.Close(); err != nil {
-		slog.Error("failed to close UDP connection", "port", s.Port, "error", err)
+		log.Error("failed to close UDP connection", "port", s.Port, "error", err)
 		return err
 	}
 	s.once.Do(func() { close(s.stopCh) })
-	slog.Info("UDP server closed", "port", s.Port)
+	log.Info("UDP server closed", "port", s.Port)
 	return nil
 }

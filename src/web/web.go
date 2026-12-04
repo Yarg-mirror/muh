@@ -4,11 +4,11 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 )
@@ -96,7 +96,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
-			slog.Debug("web unknown path", "path", r.URL.Path)
+			log.Debug("web unknown path", "path", r.URL.Path)
 			http.NotFound(w, r)
 			return
 		}
@@ -130,7 +130,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 		}
 		msgs, err := messages.Messages(limit, offset)
 		if err != nil {
-			slog.Error("web api messages error", "error", err)
+			log.Error("web api messages error", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -151,7 +151,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize) // 1 MiB limit
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			slog.Error("web api peer decode error", "error", err)
+			log.Error("web api peer decode error", "error", err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -160,7 +160,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 			return
 		}
 		if err := peers.Connect(req.Adresse); err != nil {
-			slog.Error("web api peer add error", "adresse", req.Adresse, "error", err)
+			log.Error("web api peer add error", "adresse", req.Adresse, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -175,7 +175,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			slog.Error("web api message decode error", "error", err)
+			log.Error("web api message decode error", "error", err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -184,12 +184,12 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 			return
 		}
 		if len(req.Message) > server.MaxMessageSize {
-			slog.Warn("web api message too large", "bytes", len(req.Message), "max", server.MaxMessageSize)
+			log.Warn("web api message too large", "bytes", len(req.Message), "max", server.MaxMessageSize)
 			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 		if err := sender.SendMsg(req.Adresse, req.Message); err != nil {
-			slog.Error("web api message send error", "adresse", req.Adresse, "error", err)
+			log.Error("web api message send error", "adresse", req.Adresse, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -208,7 +208,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister, n
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Error("web json encode error", "error", err)
+		log.Error("web json encode error", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

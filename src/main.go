@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"flag"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -42,14 +41,15 @@ type config struct {
 
 func main() {
 	cfg := parseFlags()
-	slog.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
-	slog.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort, "name", cfg.name)
+	log.SetDefault(log.NewLogger(os.Stderr, cfg.logLevel))
+	log.Debug("parsed config", "peers", cfg.peers, "name", cfg.name, "port", cfg.port)
+	log.Info("application starting", "udp_port", cfg.port, "web_port", cfg.webPort, "name", cfg.name)
 
 	if err := run(cfg); err != nil {
-		slog.Error("application failed", "error", err)
+		log.Error("application failed", "error", err)
 		os.Exit(1)
 	}
-	slog.Info("shutdown complete")
+	log.Info("shutdown complete")
 }
 
 func run(cfg config) error {
@@ -80,7 +80,7 @@ func run(cfg config) error {
 
 	<-ctx.Done()
 
-	slog.Info("shutting down")
+	log.Info("shutting down")
 	if webServer != nil {
 		shutdownWeb(webServer)
 	}
@@ -91,7 +91,7 @@ func startWeb(cfg config, srv *server.Server, st *store.Store) *http.Server {
 	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, cfg.name)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("web server error", "error", err)
+			log.Error("web server error", "error", err)
 		}
 	}()
 	return ws
@@ -101,7 +101,7 @@ func shutdownWeb(webServer *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
-		slog.Error("web server shutdown error", "error", err)
+		log.Error("web server shutdown error", "error", err)
 	}
 }
 
@@ -123,7 +123,6 @@ func parseFlags() config {
 	noWebServer := flag.Bool("no-web-server", false, "disable web server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	flag.Parse()
-	slog.Debug("parsed config", "peers", *peers, "name", *name, "port", *port)
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
 	}
@@ -168,7 +167,7 @@ func generateRandomName(length int) string {
 func connectPeers(srv *server.Server, peers string) {
 	for _, p := range strings.Fields(strings.ReplaceAll(peers, ",", " ")) {
 		if err := srv.Connect(p); err != nil {
-			slog.Error("failed to connect to peer", "peer", p, "error", err)
+			log.Error("failed to connect to peer", "peer", p, "error", err)
 		}
 	}
 }

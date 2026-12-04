@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"time"
+
+	"github.com/kane/uchat/src/log"
 
 	_ "modernc.org/sqlite"
 )
@@ -29,31 +30,31 @@ const maxOpenConns = 16
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
-		slog.Error("failed to open database", "path", path, "error", err)
+		log.Error("failed to open database", "path", path, "error", err)
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 
 	// Set connection limits and enable WAL mode
 	db.SetMaxOpenConns(maxOpenConns)
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		slog.Error("failed to enable WAL mode", "error", err)
+		log.Error("failed to enable WAL mode", "error", err)
 		db.Close()
 		return nil, fmt.Errorf("enable WAL mode: %w", err)
 	}
 	if _, err := db.Exec("PRAGMA busy_timeout=30000"); err != nil {
-		slog.Error("failed to set busy_timeout", "error", err)
+		log.Error("failed to set busy_timeout", "error", err)
 		db.Close()
 		return nil, fmt.Errorf("set busy_timeout: %w", err)
 	}
 
 	if err := createSchema(db); err != nil {
 		db.Close()
-		slog.Error("failed to create schema", "path", path, "error", err)
+		log.Error("failed to create schema", "path", path, "error", err)
 		return nil, err
 	}
 
 	s := &Store{db: db}
-	slog.Info("database opened", "path", path)
+	log.Info("database opened", "path", path)
 	return s, nil
 }
 
@@ -62,10 +63,10 @@ func (s *Store) Record(sender, message, checksum string) error {
 	const q = "INSERT INTO message (timestamp, sender, message, checksum, delivered) VALUES (?, ?, ?, ?, ?)"
 	_, err := s.db.Exec(q, timestamp(), sender, message, checksum, 0)
 	if err != nil {
-		slog.Error("failed to record message", "sender", sender, "error", err)
+		log.Error("failed to record message", "sender", sender, "error", err)
 		return err
 	}
-	slog.Debug("message recorded", "sender", sender, "checksum", checksum)
+	log.Debug("message recorded", "sender", sender, "checksum", checksum)
 	return nil
 }
 
@@ -88,7 +89,7 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
-		slog.Error("failed to query messages", "error", err)
+		log.Error("failed to query messages", "error", err)
 		return nil, fmt.Errorf("query messages: %w", err)
 	}
 	defer rows.Close()
@@ -97,27 +98,27 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message, &m.Checksum, &m.Delivered); err != nil {
-			slog.Error("failed to scan message", "error", err)
+			log.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		slog.Error("rows error after iteration", "error", err)
+		log.Error("rows error after iteration", "error", err)
 		return nil, err
 	}
 
-	slog.Debug("messages retrieved", "count", len(out))
+	log.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error {
 	if err := s.db.Close(); err != nil {
-		slog.Error("failed to close database", "error", err)
+		log.Error("failed to close database", "error", err)
 		return err
 	}
-	slog.Info("database closed")
+	log.Info("database closed")
 	return nil
 }
 
@@ -158,7 +159,7 @@ func createSchema(db *sql.DB) error {
 			return fmt.Errorf("add column %s: %w", m.column, err)
 		}
 	}
-	slog.Debug("schema created/verified")
+	log.Debug("schema created/verified")
 	return nil
 }
 
