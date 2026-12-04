@@ -154,7 +154,7 @@ type senderRecorder struct {
 	sender string
 }
 
-func (r *senderRecorder) Record(sender, _, _ string) error {
+func (r *senderRecorder) Record(sender, _, _, _ string) error {
 	r.mu.Lock()
 	r.sender = sender
 	r.mu.Unlock()
@@ -175,7 +175,7 @@ type recordingRecorder struct {
 	msgs []string
 }
 
-func (r *recordingRecorder) Record(_, message, checksum string) error {
+func (r *recordingRecorder) Record(_, _, message, checksum string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.msgs = append(r.msgs, message)

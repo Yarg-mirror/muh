@@ -42,7 +42,7 @@ func TestStoreRecordAndMessages(t *testing.T) {
 	defer st.Close()
 
 	// Record message
-	if err := st.Record("alice", "hello", "abc123"); err != nil {
+	if err := st.Record("alice", "bob", "hello", "abc123"); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 
@@ -55,7 +55,8 @@ func TestStoreRecordAndMessages(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(msgs))
 	}
-	if msgs[0].Sender != "alice" || msgs[0].Message != "hello" {
+	if msgs[0].Sender != "alice" || msgs[0].Recipient != "bob" ||
+		msgs[0].Message != "hello" {
 		t.Fatalf("unexpected message: %+v", msgs[0])
 	}
 }
@@ -73,7 +74,7 @@ func TestStoreRecordsAllMessages(t *testing.T) {
 
 	// Record multiple messages
 	for i := 0; i < 5; i++ {
-		if err := st.Record("alice", "message", "abc123"); err != nil {
+		if err := st.Record("alice", "bob", "message", "abc123"); err != nil {
 			t.Fatalf("record failed: %v", err)
 		}
 	}
@@ -96,7 +97,7 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("alice", "hello", "abc123"); err != nil {
+	if err := st.Record("alice", "bob", "hello", "abc123"); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)
@@ -151,7 +152,7 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("bob", "hi", "def456"); err != nil {
+	if err := st.Record("bob", "alice", "hi", "def456"); err != nil {
 		t.Fatalf("record on migrated store: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)
@@ -161,7 +162,10 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages, got %d", len(msgs))
 	}
-	if msgs[0].Delivered || msgs[0].Checksum != "" {
-		t.Fatalf("legacy row should default to checksum=\"\", delivered=false: %+v", msgs[0])
+	if msgs[0].Delivered || msgs[0].Checksum != "" || msgs[0].Recipient != "" {
+		t.Fatalf("legacy row should default to checksum=\"\", recipient=\"\", delivered=false: %+v", msgs[0])
+	}
+	if msgs[1].Recipient != "alice" {
+		t.Fatalf("new row recipient = %q, want alice", msgs[1].Recipient)
 	}
 }

@@ -57,7 +57,7 @@ type Server struct {
 }
 
 type Recorder interface {
-	Record(sender, message, checksum string) error
+	Record(sender, recipient, message, checksum string) error
 	Deliver(checksum string) error
 }
 
@@ -124,8 +124,13 @@ func (s *Server) Serve() {
 			log.Debug("PONG received", "remote", remote.String())
 		case envelope.MSG:
 			if env.Payload != nil && env.Sender != "" {
-				s.recordIfChat(env.Sender, string(env.Payload), env.Checksum)
+				recipient := env.Recipient
+				if recipient == "" {
+					recipient = s.name
+				}
+				s.recordIfChat(env.Sender, recipient, string(env.Payload), env.Checksum)
 				ackEnv := envelope.New(envelope.ACK)
+				ackEnv.Recipient = env.Sender
 				ackEnv.Payload = []byte(env.Checksum)
 				if err := s.send(remote, ackEnv); err != nil {
 					log.Error("failed to send ACK", "remote", remote.String(), "error", err)
@@ -248,7 +253,7 @@ func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
 		if len(msg) > MaxMessageSize {
 			return
 		}
-		s.recordIfChat(s.peerLabel(remote.String()), msg, "")
+		s.recordIfChat(s.peerLabel(remote.String()), s.name, msg, "")
 	}
 }
 
@@ -260,16 +265,6 @@ func (s *Server) SendMsg(server string, msg string) error {
 		return fmt.Errorf("message exceeds max size %d", MaxMessageSize)
 	}
 
-	env := &envelope.Envelope{
-		Type:      envelope.MSG,
-		Payload:   []byte(msg),
-		Sender:    s.name,
-		Timestamp: time.Now().UTC(),
-		Seq:       0,
-	}
-	env.SetChecksum()
-	data, _ := env.MarshalJSON()
-
 	s.mu.RLock()
 	peer, ok := s.peers[server]
 	s.mu.RUnlock()
@@ -277,8 +272,20 @@ func (s *Server) SendMsg(server string, msg string) error {
 		return fmt.Errorf("server not connected to %s", server)
 	}
 
+	recipient := s.peerLabel(server)
+	env := &envelope.Envelope{
+		Type:      envelope.MSG,
+		Payload:   []byte(msg),
+		Sender:    s.name,
+		Recipient: recipient,
+		Timestamp: time.Now().UTC(),
+		Seq:       0,
+	}
+	env.SetChecksum()
+	data, _ := env.MarshalJSON()
+
 	// Record before writing: an ACK can arrive immediately and must find the row.
-	s.recordIfChat(env.Sender, msg, env.Checksum)
+	s.recordIfChat(env.Sender, recipient, msg, env.Checksum)
 
 	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
 		log.Error("failed to send message", "peer", server, "error", err)
@@ -311,6 +318,7 @@ func (s *Server) StartPing(interval time.Duration) {
 				for _, t := range targets {
 					env := envelope.New(envelope.PING)
 					env.Sender = s.name
+					env.Recipient = s.peerLabel(t.name)
 					env.SetChecksum()
 					data, _ := env.MarshalJSON()
 					if _, err := s.Conn.WriteToUDP(data, t.addr); err != nil {
@@ -325,9 +333,12 @@ func (s *Server) StartPing(interval time.Duration) {
 
 }
 
-// send fills the envelope sender and checksum, then writes it to remote.
+// send fills the envelope sender, recipient and checksum, then writes it.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name
+	if env.Recipient == "" {
+		env.Recipient = s.peerLabel(remote.String())
+	}
 	env.SetChecksum()
 	data, _ := env.MarshalJSON()
 	return s.Respond(remote, data)
@@ -427,11 +438,11 @@ func (s *Server) markDelivered(checksum string) {
 	log.Debug("message marked delivered", "checksum", checksum)
 }
 
-func (s *Server) recordIfChat(sender, msg, checksum string) {
+func (s *Server) recordIfChat(sender, recipient, msg, checksum string) {
 	if s.recorder == nil {
 		return
 	}
-	_ = s.recorder.Record(sender, msg, checksum)
+	_ = s.recorder.Record(sender, recipient, msg, checksum)
 }
 
 func (s *Server) Close() error {

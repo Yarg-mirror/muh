@@ -19,6 +19,7 @@ type Message struct {
 	ID        int64  `json:"id"`
 	Timestamp string `json:"timestamp"`
 	Sender    string `json:"sender"`
+	Recipient string `json:"recipient"`
 	Message   string `json:"message"`
 	Checksum  string `json:"checksum"`
 	Delivered bool   `json:"delivered"`
@@ -59,14 +60,18 @@ func Open(path string) (*Store, error) {
 }
 
 // Record inserts a non-ping/pong message with its UTC timestamp.
-func (s *Store) Record(sender, message, checksum string) error {
-	const q = "INSERT INTO message (timestamp, sender, message, checksum, delivered) VALUES (?, ?, ?, ?, ?)"
-	_, err := s.db.Exec(q, timestamp(), sender, message, checksum, 0)
+func (s *Store) Record(sender, recipient, message, checksum string) error {
+	const q = `INSERT INTO message
+		(timestamp, sender, recipient, message, checksum, delivered)
+		VALUES (?, ?, ?, ?, ?, ?)`
+	_, err := s.db.Exec(q, timestamp(), sender, recipient, message, checksum, 0)
 	if err != nil {
-		log.Error("failed to record message", "sender", sender, "msg", message, "checksum", checksum, "error", err)
+		log.Error("failed to record message", "sender", sender,
+			"recipient", recipient, "msg", message, "checksum", checksum, "error", err)
 		return err
 	}
-	log.Debug("message recorded", "sender", sender, "checksum", checksum)
+	log.Debug("message recorded", "sender", sender,
+		"recipient", recipient, "checksum", checksum)
 	return nil
 }
 
@@ -74,7 +79,7 @@ func (s *Store) Record(sender, message, checksum string) error {
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	q := `SELECT id, timestamp, sender, message, checksum, delivered
+	q := `SELECT id, timestamp, sender, recipient, message, checksum, delivered
 		FROM message 
 		ORDER BY timestamp ASC, id ASC`
 	var args []any
@@ -97,7 +102,8 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	out := make([]Message, 0)
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message, &m.Checksum, &m.Delivered); err != nil {
+		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Recipient,
+			&m.Message, &m.Checksum, &m.Delivered); err != nil {
 			log.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
@@ -136,6 +142,7 @@ func createSchema(db *sql.DB) error {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		timestamp TEXT NOT NULL,
 		sender TEXT NOT NULL,
+		recipient TEXT NOT NULL DEFAULT '',
 		message TEXT NOT NULL,
 		checksum TEXT NOT NULL DEFAULT '',
 		delivered INTEGER NOT NULL DEFAULT 0
@@ -146,6 +153,7 @@ func createSchema(db *sql.DB) error {
 	migrations := []struct{ column, ddl string }{
 		{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
 		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
+		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, m := range migrations {
 		existed, err := hasColumn(db, m.column)

@@ -59,6 +59,7 @@ func TestEnvelopeJSONRoundTrip(t *testing.T) {
 		Type:      MSG,
 		Payload:   []byte("hello world"),
 		Sender:    "node-1",
+		Recipient: "node-2",
 		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
 		Seq:       42,
 	}
@@ -79,6 +80,9 @@ func TestEnvelopeJSONRoundTrip(t *testing.T) {
 	if decoded.Sender != "node-1" {
 		t.Errorf("decoded Sender = %q, want node-1", decoded.Sender)
 	}
+	if decoded.Recipient != "node-2" {
+		t.Errorf("decoded Recipient = %q, want node-2", decoded.Recipient)
+	}
 	if decoded.Seq != 42 {
 		t.Errorf("decoded Seq = %d, want 42", decoded.Seq)
 	}
@@ -90,10 +94,11 @@ func TestEnvelopeJSONRoundTrip(t *testing.T) {
 func TestComputeChecksumDeterministic(t *testing.T) {
 	payload := []byte("hello world")
 	sender := "node-1"
+	recipient := "node-2"
 	timestamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	a := ComputeChecksum(payload, sender, timestamp)
-	b := ComputeChecksum(payload, sender, timestamp)
+	a := ComputeChecksum(payload, sender, recipient, timestamp)
+	b := ComputeChecksum(payload, sender, recipient, timestamp)
 	if a != b {
 		t.Errorf("ComputeChecksum is not deterministic: %q != %q", a, b)
 	}
@@ -105,21 +110,27 @@ func TestComputeChecksumDeterministic(t *testing.T) {
 func TestComputeChecksumDiffersOnInputChange(t *testing.T) {
 	timestamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	a := ComputeChecksum([]byte("hello"), "alice", timestamp)
-	b := ComputeChecksum([]byte("hello"), "bob", timestamp)
+	a := ComputeChecksum([]byte("hello"), "alice", "bob", timestamp)
+	b := ComputeChecksum([]byte("hello"), "carol", "bob", timestamp)
 	if a == b {
 		t.Error("changing sender should change checksum")
 	}
 
-	c := ComputeChecksum([]byte("hello"), "alice", timestamp)
-	d := ComputeChecksum([]byte("world"), "alice", timestamp)
+	c := ComputeChecksum([]byte("hello"), "alice", "bob", timestamp)
+	d := ComputeChecksum([]byte("hello"), "alice", "carol", timestamp)
 	if c == d {
+		t.Error("changing recipient should change checksum")
+	}
+
+	e := ComputeChecksum([]byte("hello"), "alice", "bob", timestamp)
+	f := ComputeChecksum([]byte("world"), "alice", "bob", timestamp)
+	if e == f {
 		t.Error("changing payload should change checksum")
 	}
 
-	e := ComputeChecksum([]byte("hello"), "alice", time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC))
-	f := ComputeChecksum([]byte("hello"), "alice", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-	if e == f {
+	g := ComputeChecksum([]byte("hello"), "alice", "bob", time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC))
+	h := ComputeChecksum([]byte("hello"), "alice", "bob", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	if g == h {
 		t.Error("changing timestamp should change checksum")
 	}
 }
@@ -129,6 +140,7 @@ func TestSetChecksum(t *testing.T) {
 		Type:      MSG,
 		Payload:   []byte("hello world"),
 		Sender:    "node-1",
+		Recipient: "node-2",
 		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
 		Seq:       42,
 	}
@@ -139,7 +151,7 @@ func TestSetChecksum(t *testing.T) {
 	if e.Checksum == "" {
 		t.Error("Checksum should not be empty after SetChecksum")
 	}
-	want := ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
+	want := ComputeChecksum(e.Payload, e.Sender, e.Recipient, e.Timestamp)
 	if e.Checksum != want {
 		t.Errorf("Checksum = %q, want %q", e.Checksum, want)
 	}
@@ -150,6 +162,7 @@ func TestEnvelopeValidateSuccess(t *testing.T) {
 		Type:      MSG,
 		Payload:   []byte("hello world"),
 		Sender:    "node-1",
+		Recipient: "node-2",
 		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
 		Seq:       42,
 	}
@@ -164,6 +177,7 @@ func TestEnvelopeValidateMissingChecksum(t *testing.T) {
 		Type:      MSG,
 		Payload:   []byte("hello world"),
 		Sender:    "node-1",
+		Recipient: "node-2",
 		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
 		Seq:       42,
 	}
@@ -172,11 +186,28 @@ func TestEnvelopeValidateMissingChecksum(t *testing.T) {
 	}
 }
 
+func TestEnvelopeValidateRejectsRecipientTamper(t *testing.T) {
+	e := &Envelope{
+		Type:      MSG,
+		Payload:   []byte("hello world"),
+		Sender:    "node-1",
+		Recipient: "node-2",
+		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
+		Seq:       42,
+	}
+	e.SetChecksum()
+	e.Recipient = "node-3"
+	if err := e.Validate(); err == nil {
+		t.Errorf("Validate() should fail after recipient tampering")
+	}
+}
+
 func TestEnvelopeValidateInvalidChecksum(t *testing.T) {
 	e := &Envelope{
 		Type:      MSG,
 		Payload:   []byte("hello world"),
 		Sender:    "node-1",
+		Recipient: "node-2",
 		Timestamp: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC),
 		Seq:       42,
 	}

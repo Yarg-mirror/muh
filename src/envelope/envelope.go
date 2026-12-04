@@ -72,6 +72,7 @@ type Envelope struct {
 	Type      EnvelopeType `json:"type"`
 	Payload   []byte       `json:"payload"`
 	Sender    string       `json:"sender"`
+	Recipient string       `json:"recipient"`
 	Timestamp time.Time    `json:"timestamp"`
 	Seq       uint64       `json:"seq"`
 	Checksum  string       `json:"checksum"`
@@ -89,25 +90,26 @@ func New(t EnvelopeType) *Envelope {
 	}
 }
 
-// ComputeChecksum generates the SHA-256 checksum of the payload,
-// sender, and timestamp. It returns the hex-encoded digest.
-func ComputeChecksum(payload []byte, sender string, timestamp time.Time) string {
+// ComputeChecksum generates the SHA-256 checksum of sender, recipient,
+// payload, and timestamp. It returns the hex-encoded digest.
+func ComputeChecksum(payload []byte, sender, recipient string, timestamp time.Time) string {
 	h := sha256.New()
-	h.Write(payload)
 	h.Write([]byte(sender))
+	h.Write([]byte(recipient))
+	h.Write(payload)
 	h.Write([]byte(timestamp.UTC().Format(time.RFC3339Nano)))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 // SetChecksum computes and sets the checksum on the envelope,
-// based on its current Payload, Sender, and Timestamp.
+// based on its current Payload, Sender, Recipient, and Timestamp.
 func (e *Envelope) SetChecksum() {
-	e.Checksum = ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
+	e.Checksum = ComputeChecksum(e.Payload, e.Sender, e.Recipient, e.Timestamp)
 }
 
-// Validate checks that the envelope's Checksum field matches the computed SHA-256
-// digest of payload, sender, and timestamp. Returns an error if the checksum is
-// missing, wrong length, or does not match.
+// Validate checks that the envelope's Checksum field matches the computed
+// SHA-256 digest of sender, recipient, payload, and timestamp. Returns an
+// error if the checksum is missing, wrong length, or does not match.
 func (e *Envelope) Validate() error {
 	if e.Checksum == "" {
 		return errors.New("envelope Checksum is empty")
@@ -115,7 +117,7 @@ func (e *Envelope) Validate() error {
 	if len(e.Checksum) != 64 { // SHA-256 hex length
 		return errors.New("checksum length must be 64 hex characters (SHA-256)")
 	}
-	computed := ComputeChecksum(e.Payload, e.Sender, e.Timestamp)
+	computed := ComputeChecksum(e.Payload, e.Sender, e.Recipient, e.Timestamp)
 	if e.Checksum != computed {
 		return fmt.Errorf("checksum mismatch for envelope type %s: got %s, want %s", e.Type.String(), e.Checksum, computed)
 	}
@@ -128,6 +130,7 @@ func (e *Envelope) MarshalJSON() ([]byte, error) {
 		Type      string `json:"type"`
 		Payload   string `json:"payload"`
 		Sender    string `json:"sender"`
+		Recipient string `json:"recipient"`
 		Timestamp string `json:"timestamp"`
 		Seq       uint64 `json:"seq"`
 		Checksum  string `json:"checksum"`
@@ -136,6 +139,7 @@ func (e *Envelope) MarshalJSON() ([]byte, error) {
 		Type:      e.Type.String(),
 		Payload:   string(e.Payload),
 		Sender:    e.Sender,
+		Recipient: e.Recipient,
 		Timestamp: e.Timestamp.Format(time.RFC3339Nano),
 		Seq:       e.Seq,
 		Checksum:  e.Checksum,
@@ -149,6 +153,7 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 		Type      string `json:"type"`
 		Payload   string `json:"payload"`
 		Sender    string `json:"sender"`
+		Recipient string `json:"recipient"`
 		Timestamp string `json:"timestamp"`
 		Seq       uint64 `json:"seq"`
 		Checksum  string `json:"checksum"`
@@ -169,6 +174,7 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 		e.Payload = []byte{}
 	}
 	e.Sender = raw.Sender
+	e.Recipient = raw.Recipient
 	if raw.Timestamp != "" {
 		ts, err := time.Parse(time.RFC3339Nano, raw.Timestamp)
 		if err != nil {
