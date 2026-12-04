@@ -148,19 +148,20 @@ func (s *Server) Serve() {
 }
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
-	log.Debug("HELLO received", "remote", remote.String())
-	s.learnFromHello(remote, env)
+	name, mode := s.learnFromHello(remote, env)
+	log.Debug("HELLO received", "remote", remote.String(), "name", name, "mode", mode)
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
-	log.Debug("HELLO_ACK received", "remote", remote.String())
-	s.learnFromHello(remote, env)
+	name, mode := s.learnFromHello(remote, env)
+	log.Debug("HELLO_ACK received", "remote", remote.String(),
+		"name", name, "mode", mode)
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) {
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string) {
 	name := env.Sender
 	mode := ""
 	var hello helloPayload
@@ -177,6 +178,7 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) {
 		}
 	}
 	s.learnPeer(remote, name, mode)
+	return name, mode
 }
 
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
@@ -230,7 +232,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 		log.Debug("peer identified", "peer", key, "name", name, "mode", mode)
 	default:
 		log.Warn("HELLO from unknown peer ignored: peer limit reached",
-			"remote", addr.String(), "name", name)
+			"remote", addr.String(), "name", name, "mode", mode)
 	}
 }
 
@@ -246,7 +248,7 @@ func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
 		if len(msg) > MaxMessageSize {
 			return
 		}
-		s.recordIfChat(remote.String(), msg, "")
+		s.recordIfChat(s.peerLabel(remote.String()), msg, "")
 	}
 }
 
@@ -276,7 +278,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 	}
 
 	// Record before writing: an ACK can arrive immediately and must find the row.
-	s.recordIfChat(server, msg, env.Checksum)
+	s.recordIfChat(env.Sender, msg, env.Checksum)
 
 	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
 		log.Error("failed to send message", "peer", server, "error", err)
@@ -365,6 +367,22 @@ func (s *Server) Connect(server string) error {
 		log.Error("failed to send HELLO", "peer", server, "error", err)
 	}
 	return nil
+}
+
+// peerLabel returns the known name for address, or address when unknown.
+// It is used for stored message authors, not for log labels.
+func (s *Server) peerLabel(address string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if p, ok := s.peers[address]; ok && p.name != "" {
+		return p.name
+	}
+	for _, p := range s.peers {
+		if p.name != "" && p.addr.String() == address {
+			return p.name
+		}
+	}
+	return address
 }
 
 // PeerInfos returns peer addresses with the identity reported by HELLO.

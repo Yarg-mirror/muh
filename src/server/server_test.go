@@ -103,6 +103,32 @@ func TestServerHelloHandshake(t *testing.T) {
 	waitPeerInfo(t, bob, "alice", server.ModeNode)
 }
 
+func TestSendMsgRecordsLocalSender(t *testing.T) {
+	rec := &senderRecorder{}
+	srv, err := server.New(0, rec, "alice", server.ModeNode)
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	defer srv.Close()
+
+	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer: %v", err)
+	}
+	defer peer.Close()
+
+	addr := peer.LocalAddr().String()
+	if err := srv.Connect(addr); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if err := srv.SendMsg(addr, "hello"); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if got := rec.getSender(); got != "alice" {
+		t.Fatalf("recorded sender = %q, want alice", got)
+	}
+}
+
 func serverAddress(s *server.Server) string {
 	return fmt.Sprintf("127.0.0.1:%d", s.Conn.LocalAddr().(*net.UDPAddr).Port)
 }
@@ -121,6 +147,26 @@ func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+type senderRecorder struct {
+	mu     sync.Mutex
+	sender string
+}
+
+func (r *senderRecorder) Record(sender, _, _ string) error {
+	r.mu.Lock()
+	r.sender = sender
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *senderRecorder) Deliver(string) error { return nil }
+
+func (r *senderRecorder) getSender() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sender
 }
 
 // recordingRecorder captures recorded messages for assertions.
