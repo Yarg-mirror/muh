@@ -23,10 +23,7 @@ type Message struct {
 	Delivered bool   `json:"delivered"`
 }
 
-const (
-	maxOpenConns  = 16
-	busyTimeoutMs = 30000
-)
+const maxOpenConns = 16
 
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
@@ -43,7 +40,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("enable WAL mode: %w", err)
 	}
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA busy_timeout=%d", busyTimeoutMs)); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=30000"); err != nil {
 		slog.Error("failed to set busy_timeout", "error", err)
 		db.Close()
 		return nil, fmt.Errorf("set busy_timeout: %w", err)
@@ -69,14 +66,14 @@ func (s *Store) Record(sender, message, checksum string) error {
 		return err
 	}
 	slog.Debug("message recorded", "sender", sender, "checksum", checksum)
-	return err
+	return nil
 }
 
 // Messages returns stored messages in timestamp order with
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	var q string = `SELECT id, timestamp, sender, message, checksum, delivered
+	q := `SELECT id, timestamp, sender, message, checksum, delivered
 		FROM message 
 		ORDER BY timestamp ASC, id ASC`
 	var args []any
@@ -133,7 +130,7 @@ func (s *Store) Deliver(checksum string) error {
 		return err
 	}
 	slog.Debug("message marked delivered", "checksum", checksum)
-	return err
+	return nil
 }
 
 // createSchema creates the message table if it doesn't exist and adds the
