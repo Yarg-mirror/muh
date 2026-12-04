@@ -2,6 +2,8 @@
 
 Application minimale fonctionnelle : découverte statique des peers, échange bidirectionnel `ping`/`pong` sur UDP, page d'accueil HTML/CSS embarquée (`go:embed`), serveur HTTP avec les routes `GET /api/v1/messages`, `GET /api/v1/peers` et `POST /api/v1/message`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat_<port>.db` par défaut, un fichier par instance). Aucun protocole de découverte dynamique, aucun routage de messages entre nodes non connectés directement.
 
+Chaque message stocké porte son checksum SHA-256 et un indicateur `delivered` initialisé à `false`. À la réception d'un message, le node répond un `ACK` dont le payload contient le checksum du message acquitté ; l'expéditeur passe alors `delivered` à `true`, et le récepteur fait de même pour sa copie locale après avoir envoyé l'ACK. `GET /api/v1/messages` expose les champs `checksum` et `delivered`.
+
 ## Utilisation
 
 Compiler :

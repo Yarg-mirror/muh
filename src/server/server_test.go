@@ -84,10 +84,14 @@ type recordingRecorder struct {
 	msgs []string
 }
 
-func (r *recordingRecorder) Record(_, message string) error {
+func (r *recordingRecorder) Record(_, message, checksum string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.msgs = append(r.msgs, message)
+	return nil
+}
+
+func (r *recordingRecorder) Deliver(checksum string) error {
 	return nil
 }
 

@@ -19,6 +19,8 @@ type Message struct {
 	Timestamp string `json:"timestamp"`
 	Sender    string `json:"sender"`
 	Message   string `json:"message"`
+	Checksum  string `json:"checksum"`
+	Delivered bool   `json:"delivered"`
 }
 
 const (
@@ -33,7 +35,7 @@ func Open(path string) (*Store, error) {
 		slog.Error("failed to open database", "path", path, "error", err)
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	
+
 	// Set connection limits and enable WAL mode
 	db.SetMaxOpenConns(maxOpenConns)
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
@@ -46,27 +48,27 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("set busy_timeout: %w", err)
 	}
-	
+
 	if err := createSchema(db); err != nil {
 		db.Close()
 		slog.Error("failed to create schema", "path", path, "error", err)
 		return nil, err
 	}
-	
+
 	s := &Store{db: db}
 	slog.Info("database opened", "path", path)
 	return s, nil
 }
 
 // Record inserts a non-ping/pong message with its UTC timestamp.
-func (s *Store) Record(sender, message string) error {
-	const q = "INSERT INTO message (timestamp, sender, message) VALUES (?, ?, ?)"
-	_, err := s.db.Exec(q, timestamp(), sender, message)
+func (s *Store) Record(sender, message, checksum string) error {
+	const q = "INSERT INTO message (timestamp, sender, message, checksum, delivered) VALUES (?, ?, ?, ?, ?)"
+	_, err := s.db.Exec(q, timestamp(), sender, message, checksum, 0)
 	if err != nil {
 		slog.Error("failed to record message", "sender", sender, "error", err)
 		return err
 	}
-	slog.Debug("message recorded", "sender", sender, "message", message)
+	slog.Debug("message recorded", "sender", sender, "checksum", checksum)
 	return err
 }
 
@@ -74,7 +76,7 @@ func (s *Store) Record(sender, message string) error {
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	var q string = `SELECT id, timestamp, sender, message
+	var q string = `SELECT id, timestamp, sender, message, checksum, delivered
 		FROM message 
 		ORDER BY timestamp ASC, id ASC`
 	var args []any
@@ -86,7 +88,7 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 		q += " OFFSET ?"
 		args = append(args, offset)
 	}
-	
+
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		slog.Error("failed to query messages", "error", err)
@@ -97,7 +99,7 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	out := make([]Message, 0)
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message); err != nil {
+		if err := rows.Scan(&m.ID, &m.Timestamp, &m.Sender, &m.Message, &m.Checksum, &m.Delivered); err != nil {
 			slog.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
@@ -107,7 +109,7 @@ func (s *Store) Messages(limit, offset int) ([]Message, error) {
 		slog.Error("rows error after iteration", "error", err)
 		return nil, err
 	}
-	
+
 	slog.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
@@ -122,19 +124,73 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// createSchema creates the message table if it doesn't exist.
+// Deliver marks a message with the given checksum as delivered.
+func (s *Store) Deliver(checksum string) error {
+	const q = "UPDATE message SET delivered = 1 WHERE checksum = ?"
+	_, err := s.db.Exec(q, checksum)
+	if err != nil {
+		slog.Error("failed to mark message delivered", "checksum", checksum, "error", err)
+		return err
+	}
+	slog.Debug("message marked delivered", "checksum", checksum)
+	return err
+}
+
+// createSchema creates the message table if it doesn't exist and adds the
+// checksum/delivered columns to databases created before those existed.
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		timestamp TEXT NOT NULL,
 		sender TEXT NOT NULL,
-		message TEXT NOT NULL
+		message TEXT NOT NULL,
+		checksum TEXT NOT NULL DEFAULT '',
+		delivered INTEGER NOT NULL DEFAULT 0
 	)`
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
+	migrations := []struct{ column, ddl string }{
+		{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
+		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, m := range migrations {
+		existed, err := hasColumn(db, m.column)
+		if err != nil {
+			return err
+		}
+		if existed {
+			continue
+		}
+		if _, err := db.Exec(m.ddl); err != nil {
+			return fmt.Errorf("add column %s: %w", m.column, err)
+		}
+	}
 	slog.Debug("schema created/verified")
 	return nil
+}
+
+// hasColumn reports whether the message table has the given column.
+func hasColumn(db *sql.DB, column string) (bool, error) {
+	rows, err := db.Query("PRAGMA table_info(message)")
+	if err != nil {
+		return false, fmt.Errorf("inspect message table: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, colType    string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return false, fmt.Errorf("scan table_info: %w", err)
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func timestamp() string {

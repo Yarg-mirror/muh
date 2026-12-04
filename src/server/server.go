@@ -31,7 +31,8 @@ type Server struct {
 }
 
 type Recorder interface {
-	Record(sender, message string) error
+	Record(sender, message, checksum string) error
+	Deliver(checksum string) error
 }
 
 func New(port int, recorder Recorder, name string) (*Server, error) {
@@ -101,9 +102,25 @@ func (s *Server) Serve() {
 			slog.Debug("PONG received", "remote", remote.String())
 		case envelope.MSG:
 			if env.Payload != nil && env.Sender != "" {
-				s.recordIfChat(env.Sender, string(env.Payload))
+				s.recordIfChat(env.Sender, string(env.Payload), env.Checksum)
+				ackEnv := envelope.New(envelope.ACK)
+				ackEnv.Sender = s.name
+				ackEnv.Timestamp = time.Now().UTC()
+				ackEnv.Payload = []byte(env.Checksum)
+				ackEnv.SetChecksum()
+				data, _ := ackEnv.MarshalJSON()
+				if err := s.Respond(remote, data); err != nil {
+					slog.Error("failed to send ACK", "remote", remote.String(), "error", err)
+				} else {
+					slog.Info("ACK sent", "remote", remote.String(), "checksum", env.Checksum)
+					s.markDelivered(env.Checksum)
+				}
 			}
 		case envelope.ACK:
+			checksum := string(env.Payload)
+			if checksum != "" {
+				s.markDelivered(checksum)
+			}
 		case envelope.PEERS:
 			slog.Debug("PEERS received", "remote", remote.String())
 		default:
@@ -124,7 +141,7 @@ func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
 		if len(msg) > MaxMessageSize {
 			return
 		}
-		s.recordIfChat(remote.String(), msg)
+		s.recordIfChat(remote.String(), msg, "")
 	}
 }
 
@@ -157,6 +174,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 		slog.Error("failed to send message", "peer", server, "error", err)
 		return err
 	}
+	s.recordIfChat(server, msg, env.Checksum)
 	slog.Info("message sent", "peer", server, "bytes", len(data), "type", env.Type.String())
 	return nil
 }
@@ -263,12 +281,24 @@ func (s *Server) Peers() []string {
 	return out
 }
 
-func (s *Server) recordIfChat(sender, msg string) {
+// markDelivered flags the stored message identified by checksum as delivered.
+func (s *Server) markDelivered(checksum string) {
+	if checksum == "" || s.recorder == nil {
+		return
+	}
+	if err := s.recorder.Deliver(checksum); err != nil {
+		slog.Error("failed to mark message delivered", "checksum", checksum, "error", err)
+		return
+	}
+	slog.Debug("message marked delivered", "checksum", checksum)
+}
+
+func (s *Server) recordIfChat(sender, msg, checksum string) {
 	if msg == "ping" || msg == "pong" || s.recorder == nil {
 		return
 	}
-	if err := s.recorder.Record(sender, msg); err != nil {
-		slog.Error("failed to record message", "sender", sender, "msg", msg, "error", err)
+	if err := s.recorder.Record(sender, msg, checksum); err != nil {
+		slog.Error("failed to record message", "sender", sender, "msg", msg, "checksum", checksum, "error", err)
 	}
 }
 
