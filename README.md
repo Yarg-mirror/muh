@@ -47,6 +47,14 @@ Ne servir que l'API, sans interface web :
 ```
 Les routes hors `/api/` renvoient alors `404`.
 
+Fonctionner en nœud UDP seul, sans serveur HTTP ni API :
+```bash
+./bin/uchat -port 34568 -headless
+```
+`-headless` et `-api-only` sont mutuellement exclusifs.
+
+`-headless` désactive uniquement le serveur HTTP. Le relais de messages entre peers n'est pas implémenté : un nœud headless reçoit, stocke et acquitte les messages comme les autres, mais ne les relaie pas.
+
 Changer le chemin de la base SQLite (par défaut `uchat_<port>.db` à côté du binaire, par exemple `bin/uchat_34568.db` avec `make build`) :
 ```bash
 ./bin/uchat -port 34568 -db /path/to/custom.db
@@ -73,6 +81,7 @@ Options disponibles :
 | `-db` | à côté du binaire | chemin de la base SQLite |
 | `-log-level` | `info` | niveau de log |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
+| `-headless` | `false` | nœud UDP seul, sans serveur HTTP (incompatible avec `-api-only`) |
 | `-name` | aléatoire (16 car.) | nom du node, affiché dans l'en-tête web |
 
 Cibles Makefile disponibles :

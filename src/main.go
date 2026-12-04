@@ -36,6 +36,7 @@ type config struct {
 	dbPath       string
 	logLevel     string
 	apiOnly      bool
+	headless     bool
 	name         string
 }
 
@@ -45,7 +46,8 @@ func main() {
 	log.SetDefault(log.NewLoggerWithStore(os.Stderr, logStore, cfg.logLevel))
 	log.Debug("parsed config", "peers", cfg.peers, "name", cfg.name, "port", cfg.port)
 	log.Info("application starting", "udp_port", cfg.port,
-		"web_port", cfg.webPort, "api_only", cfg.apiOnly, "name", cfg.name)
+		"web_port", cfg.webPort, "api_only", cfg.apiOnly,
+		"headless", cfg.headless, "name", cfg.name)
 
 	if err := run(cfg, logStore); err != nil {
 		log.Error("application failed", "error", err)
@@ -55,6 +57,10 @@ func main() {
 }
 
 func run(cfg config, logStore *log.Store) error {
+	if cfg.headless && cfg.apiOnly {
+		return fmt.Errorf("-headless and -api-only are mutually exclusive")
+	}
+
 	st, err := store.Open(cfg.dbPath)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -67,7 +73,10 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer srv.Close()
 
-	webServer := startWeb(cfg, srv, st, logStore)
+	var webServer *http.Server
+	if !cfg.headless {
+		webServer = startWeb(cfg, srv, st, logStore)
+	}
 
 	srv.StartPing(cfg.pingInterval)
 	connectPeers(srv, cfg.peers)
@@ -80,7 +89,9 @@ func run(cfg config, logStore *log.Store) error {
 	<-ctx.Done()
 
 	log.Info("shutting down")
-	shutdownWeb(webServer)
+	if webServer != nil {
+		shutdownWeb(webServer)
+	}
 	return nil
 }
 
@@ -118,6 +129,7 @@ func parseFlags() config {
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
+	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	flag.Parse()
 	if *ping < pingMinimalInterval {
@@ -141,6 +153,7 @@ func parseFlags() config {
 		dbPath:       *db,
 		logLevel:     *logLevel,
 		apiOnly:      *apiOnly,
+		headless:     *headless,
 		name:         *name,
 	}
 }

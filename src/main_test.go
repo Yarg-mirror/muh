@@ -3,11 +3,19 @@ package main
 import (
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/kane/uchat/src/server"
 )
+
+func TestRunRejectsHeadlessWithAPIMode(t *testing.T) {
+	err := run(config{headless: true, apiOnly: true}, nil)
+	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+		t.Fatalf("expected mode conflict error, got %v", err)
+	}
+}
 
 // newListener creates a TCP listener on an available port.
 func newListener() (net.Listener, error) {
