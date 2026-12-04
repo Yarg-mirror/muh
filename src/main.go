@@ -65,10 +65,7 @@ func run(cfg config) error {
 	}
 	defer srv.Close()
 
-	webServer, err := startWeb(cfg, srv, st, cfg.name)
-	if err != nil {
-		return fmt.Errorf("start web server: %w", err)
-	}
+	webServer := startWeb(cfg, srv, st)
 
 	srv.StartPing(cfg.pingInterval)
 	connectPeers(srv, cfg.peers)
@@ -85,14 +82,14 @@ func run(cfg config) error {
 	return nil
 }
 
-func startWeb(cfg config, srv *server.Server, st *store.Store, name string) (*http.Server, error) {
+func startWeb(cfg config, srv *server.Server, st *store.Store) *http.Server {
 	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("web server error", "error", err)
 		}
 	}()
-	return ws, nil
+	return ws
 }
 
 func shutdownWeb(webServer *http.Server) {
@@ -150,8 +147,7 @@ func parseFlags() config {
 func generateRandomName(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, length)
-	numBytes := length
-	raw := make([]byte, numBytes)
+	raw := make([]byte, length)
 	if _, err := rand.Read(raw); err != nil {
 		for i := range b {
 			b[i] = charset[i%len(charset)]
