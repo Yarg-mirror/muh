@@ -21,6 +21,28 @@ const (
 	httpWriteTimeout      = 45 * time.Second
 )
 
+const contentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self'; " +
+	"style-src 'self'; " +
+	"img-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"object-src 'none'; " +
+	"base-uri 'none'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'"
+
+// withSecurityHeaders adds browser-side hardening to every response.
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // withCORS adds CORS headers to all responses.
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +68,9 @@ var uchatJSRaw []byte
 
 //go:embed static/i18n.js
 var i18nJS []byte
+
+//go:embed static/logs.js
+var logsJS []byte
 
 //go:embed static/logs.html
 var logsHTML []byte
@@ -96,6 +121,7 @@ type messageRequest struct {
 //   - GET /style.css         embedded stylesheet
 //   - GET /uchat.js          embedded client script
 //   - GET /i18n.js           embedded UI translations
+//   - GET /logs.js           embedded log viewer script
 //   - GET /logs.html         embedded log viewer
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
@@ -129,6 +155,10 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/i18n.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Write(i18nJS)
+	})
+	mux.HandleFunc("/logs.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Write(logsJS)
 	})
 	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -228,7 +258,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 
 	return &http.Server{
 		Addr:              addr,
-		Handler:           withCORS(mux),
+		Handler:           withSecurityHeaders(withCORS(mux)),
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,

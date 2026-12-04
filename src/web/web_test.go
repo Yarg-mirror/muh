@@ -83,6 +83,54 @@ func TestWebUnknownPath(t *testing.T) {
 	}
 }
 
+func TestWebSecurityHeaders(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	for _, path := range []string{"/", "/logs.html", "/api/v1/logs"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		h := rec.Header()
+
+		csp := h.Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'self'") ||
+			strings.Contains(csp, "unsafe-inline") {
+			t.Fatalf("%s: unsafe CSP %q", path, csp)
+		}
+		if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("%s: X-Content-Type-Options = %q", path, got)
+		}
+		if got := h.Get("X-Frame-Options"); got != "DENY" {
+			t.Fatalf("%s: X-Frame-Options = %q", path, got)
+		}
+		if got := h.Get("Referrer-Policy"); got != "no-referrer" {
+			t.Fatalf("%s: Referrer-Policy = %q", path, got)
+		}
+	}
+}
+
+func TestWebLogsScript(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/logs.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs.js status: got %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
+		t.Fatalf("logs.js content-type: got %q", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `t('logs.count'`) ||
+		!strings.Contains(body, `getElementById('refresh')`) {
+		t.Fatalf("logs.js missing expected client code")
+	}
+}
+
 func TestWebI18nScript(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
@@ -131,8 +179,13 @@ func TestWebLogsPage(t *testing.T) {
 			t.Fatalf("logs page missing refresh option %q", option)
 		}
 	}
-	if !strings.Contains(body, `src="/i18n.js"`) {
-		t.Fatalf("logs page missing i18n script")
+	i18nIndex := strings.Index(body, `src="/i18n.js"`)
+	logsIndex := strings.Index(body, `src="/logs.js"`)
+	if i18nIndex < 0 || logsIndex < 0 || i18nIndex > logsIndex {
+		t.Fatalf("logs page scripts missing or out of order")
+	}
+	if strings.Contains(body, "<script>") {
+		t.Fatalf("logs page contains an inline script blocked by CSP")
 	}
 }
 
