@@ -336,6 +336,80 @@ func TestServerPeersExchange(t *testing.T) {
 	}
 }
 
+func TestServerPongPeerListGuard(t *testing.T) {
+	srv, err := server.New(0, nil, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	conn, address := handshakePeerConn(t, srv, "bob", 5)
+	handshakePeer(t, srv, "carol", 5)
+	waitPeerInfo(t, srv, "bob", server.ModeNode)
+	waitPeerInfo(t, srv, "carol", server.ModeNode)
+	drainConn(conn)
+
+	sendPong := func(count int) {
+		t.Helper()
+		payload, err := envelope.EncodePong(time.Now().UTC(), count)
+		if err != nil {
+			t.Fatalf("encode pong: %v", err)
+		}
+		env := &envelope.Envelope{Type: envelope.PONG, Payload: payload}
+		env.SenderID = envelope.Fingerprint(address)
+		raw, err := env.MarshalBinary()
+		if err != nil {
+			t.Fatalf("marshal pong: %v", err)
+		}
+		dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
+		if err != nil {
+			t.Fatalf("resolve server: %v", err)
+		}
+		if _, err := conn.WriteToUDP(raw, dst); err != nil {
+			t.Fatalf("send pong: %v", err)
+		}
+	}
+
+	expectNoPeers := func() {
+		t.Helper()
+		buf := make([]byte, 2048)
+		if err := conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+			t.Fatalf("set deadline: %v", err)
+		}
+		if _, _, err := conn.ReadFromUDP(buf); err == nil {
+			t.Fatal("PEERS must not be sent")
+		}
+	}
+
+	// The server has two peers: 3 > 2 and 2 == 2 must stay silent.
+	sendPong(3)
+	expectNoPeers()
+	sendPong(2)
+	expectNoPeers()
+
+	// 1 < 2: PEERS is expected.
+	sendPong(1)
+	buf := make([]byte, 2048)
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	n, _, err := conn.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("read PEERS: %v", err)
+	}
+	var reply envelope.Envelope
+	if err := reply.UnmarshalBinary(buf[:n]); err != nil {
+		t.Fatalf("unmarshal PEERS: %v", err)
+	}
+	if err := reply.ValidateBinary(); err != nil {
+		t.Fatalf("invalid PEERS checksum: %v", err)
+	}
+	if reply.Type != envelope.PEERS {
+		t.Fatalf("reply type = %s, want PEERS", reply.Type.String())
+	}
+}
+
 func TestServerPeersFullSenderSkipsAck(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {

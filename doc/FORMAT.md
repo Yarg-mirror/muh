@@ -110,7 +110,8 @@ IPv4** et **19 octets IPv6**.
 **décroissant**. `PEERS_ACK` répond à un `PEERS` : liste triée **croissant**.
 Les deux listes excluent les pairs pending (non handshakés), le destinataire et
 le nœud lui-même, et sont tronquées à 50 entrées ; `total` reste le compte
-complet. Un `PEERS_ACK` ne déclenche aucune réponse. Si le pair annonce
+complet. Un `PEERS_ACK` ne déclenche aucune réponse. On n'envoie `PEERS` que
+si le pair annonce strictement moins de pairs que nous ; s'il annonce
 `total == 200` (plein), on n'envoie ni `PEERS` ni `PEERS_ACK`.
 
 ## Identifiants

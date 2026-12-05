@@ -283,11 +283,9 @@ func (s *Server) Serve() {
 			rtt := time.Since(t)
 			s.mu.Lock()
 			p, ok := s.peers[remote.String()]
-			full := false
 			if ok {
 				p.rtt = rtt
 				p.peerCount = peerCount
-				full = p.peerCount >= maxPeers
 				changed := PeerInfo{
 					Address:   remote.String(),
 					Name:      p.name,
@@ -300,7 +298,10 @@ func (s *Server) Serve() {
 			s.mu.Unlock()
 			log.Debug("RTT measured", "remote", remote.String(),
 				"rtt", formatDuration(rtt), "peers", peerCount)
-			if ok && !full {
+			// Share our list only with peers that have strictly fewer
+			// peers than us.
+			if ok && peerCount < maxPeers &&
+				peerCount < s.advertisedPeerCount(remote) {
 				if err := s.sendPeers(remote, false); err != nil {
 					log.Error("failed to send PEERS",
 						"remote", remote.String(), "error", err)
