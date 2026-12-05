@@ -42,7 +42,7 @@ func ValidateName(name string) error {
 }
 
 // maxPeers is the maximum number of peers a single node may connect to.
-const maxPeers = 10
+const maxPeers = 200
 
 // helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
 const helloCooldown = time.Second
