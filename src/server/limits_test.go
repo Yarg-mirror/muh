@@ -196,6 +196,8 @@ func TestConnectRejectsUnusableTargets(t *testing.T) {
 		"127.0.0.1:0",
 		"0.0.0.0:34568",
 		"[::]:34568",
+		"224.0.0.1:34568",
+		"255.255.255.255:34568",
 	} {
 		if err := srv.Connect(target); !errors.Is(err, ErrInvalidPeerAddress) {
 			t.Fatalf("Connect(%q) = %v, want ErrInvalidPeerAddress", target, err)

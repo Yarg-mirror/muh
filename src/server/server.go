@@ -1017,10 +1017,40 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 	return envelope.Fingerprint(s.localAddressFor(remote).String())
 }
 
+// invalidPeerIPRules lists IP classes that cannot be peer destinations.
+// Extend this table to add a new refusal reason, including a future banlist.
+var invalidPeerIPRules = []struct {
+	name   string
+	reject func(net.IP) bool
+}{
+	{"unspecified", func(ip net.IP) bool { return ip.IsUnspecified() }},
+	{"multicast", func(ip net.IP) bool { return ip.IsMulticast() }},
+	{"broadcast", func(ip net.IP) bool { return ip.Equal(net.IPv4bcast) }},
+}
+
+// invalidPeerTarget returns the refusal reason for addr, or an empty string
+// when addr can be used as a destination.
+func invalidPeerTarget(addr *net.UDPAddr) string {
+	if addr == nil {
+		return "nil_address"
+	}
+	if addr.IP == nil {
+		return "missing_ip"
+	}
+	if addr.Port == 0 {
+		return "port_zero"
+	}
+	for _, rule := range invalidPeerIPRules {
+		if rule.reject(addr.IP) {
+			return rule.name
+		}
+	}
+	return ""
+}
+
 // validPeerTarget reports whether addr can be used as a destination.
 func validPeerTarget(addr *net.UDPAddr) bool {
-	return addr != nil && addr.Port != 0 && addr.IP != nil &&
-		!addr.IP.IsUnspecified()
+	return invalidPeerTarget(addr) == ""
 }
 
 // isSelf reports whether addr is this node's own UDP endpoint.
@@ -1119,9 +1149,9 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		log.Warn("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 	}
-	if !validPeerTarget(addr) {
+	if reason := invalidPeerTarget(addr); reason != "" {
 		log.Warn("refusing invalid peer address", "peer", server,
-			"resolved", addr.String())
+			"resolved", addr.String(), "reason", reason)
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 	}
 	key := addr.String()
