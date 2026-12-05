@@ -120,14 +120,16 @@
               <code>{"address":"127.0.0.1:34569"}</code>. Réponse :
               <code>{"status":"added"}</code>. Une adresse invalide, le port
               zéro, une adresse non spécifiée ou l'endpoint du nœud lui-même
-              renvoie <code>400</code>.</td>
+              renvoie <code>400</code>; un nœud complet renvoie
+              <code>409</code>.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>
             <td><code>/api/v1/message</code></td>
             <td>Envoie un message à un pair connu. Corps :
               <code>{"address":"127.0.0.1:34569","message":"hello"}</code>.
-              Réponse : <code>{"status":"sent"}</code>.</td>
+              Réponse : <code>{"status":"sent"}</code>. Une adresse invalide
+              renvoie <code>400</code>, un pair inconnu <code>404</code>.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>

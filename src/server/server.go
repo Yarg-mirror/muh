@@ -16,9 +16,14 @@ import (
 	"github.com/kane/uchat/src/store"
 )
 
-// ErrInvalidPeerAddress marks a peer address that cannot be resolved or
-// that points back to this node.
-var ErrInvalidPeerAddress = errors.New("invalid peer address")
+var (
+	// ErrInvalidPeerAddress marks an address that cannot be used as a peer.
+	ErrInvalidPeerAddress = errors.New("invalid peer address")
+	// ErrPeerNotFound marks a valid address that is not a connected peer.
+	ErrPeerNotFound = errors.New("peer not found")
+	// ErrPeerLimitReached marks a node that already has maxPeers peers.
+	ErrPeerLimitReached = errors.New("peer limit reached")
+)
 
 // MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
 // IPv6 packet inside a 1300-byte MTU: 1252 + 40 + 8 = 1300.
@@ -840,15 +845,17 @@ func (s *Server) SendMsg(server string, msg string) error {
 	peer, ok := s.peers[key]
 	s.mu.RUnlock()
 	if !ok {
-		if addr, err := net.ResolveUDPAddr("udp", server); err == nil {
-			key = addr.String()
-			s.mu.RLock()
-			peer, ok = s.peers[key]
-			s.mu.RUnlock()
+		addr, err := net.ResolveUDPAddr("udp", server)
+		if err != nil || !validPeerTarget(addr) {
+			return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 		}
+		key = addr.String()
+		s.mu.RLock()
+		peer, ok = s.peers[key]
+		s.mu.RUnlock()
 	}
 	if !ok {
-		return fmt.Errorf("server not connected to %s", server)
+		return fmt.Errorf("%w: %s", ErrPeerNotFound, server)
 	}
 
 	recipient := s.peerLabel(key)
@@ -1010,6 +1017,12 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 	return envelope.Fingerprint(s.localAddressFor(remote).String())
 }
 
+// validPeerTarget reports whether addr can be used as a destination.
+func validPeerTarget(addr *net.UDPAddr) bool {
+	return addr != nil && addr.Port != 0 && addr.IP != nil &&
+		!addr.IP.IsUnspecified()
+}
+
 // isSelf reports whether addr is this node's own UDP endpoint.
 func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
@@ -1106,7 +1119,7 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		log.Warn("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 	}
-	if addr.Port == 0 || addr.IP == nil || addr.IP.IsUnspecified() {
+	if !validPeerTarget(addr) {
 		log.Warn("refusing invalid peer address", "peer", server,
 			"resolved", addr.String())
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
@@ -1136,7 +1149,7 @@ func (s *Server) connect(server string, fromGossip bool) error {
 	}
 	if len(s.peers) >= maxPeers {
 		s.mu.Unlock()
-		return fmt.Errorf("maximum number of peers (%d) reached", maxPeers)
+		return fmt.Errorf("%w: %d", ErrPeerLimitReached, maxPeers)
 	}
 	now := time.Now()
 	s.peers[key] = &peer{

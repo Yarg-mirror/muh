@@ -229,14 +229,18 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			return
 		}
 		if err := peers.Connect(req.Address); err != nil {
-			if errors.Is(err, server.ErrInvalidPeerAddress) {
+			switch {
+			case errors.Is(err, server.ErrInvalidPeerAddress):
 				log.Warn("web api peer add rejected", "address", req.Address,
 					"error", err)
 				http.Error(w, "invalid peer address", http.StatusBadRequest)
-				return
+			case errors.Is(err, server.ErrPeerLimitReached):
+				log.Warn("web api peer limit reached", "address", req.Address)
+				http.Error(w, "peer limit reached", http.StatusConflict)
+			default:
+				log.Error("web api peer add error", "address", req.Address, "error", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
-			log.Error("web api peer add error", "address", req.Address, "error", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "added"})
@@ -268,8 +272,17 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			return
 		}
 		if err := sender.SendMsg(req.Address, req.Message); err != nil {
-			log.Error("web api message send error", "address", req.Address, "error", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			switch {
+			case errors.Is(err, server.ErrInvalidPeerAddress):
+				log.Warn("web api message invalid address", "address", req.Address)
+				http.Error(w, "invalid peer address", http.StatusBadRequest)
+			case errors.Is(err, server.ErrPeerNotFound):
+				log.Warn("web api message unknown peer", "address", req.Address)
+				http.Error(w, "peer not found", http.StatusNotFound)
+			default:
+				log.Error("web api message send error", "address", req.Address, "error", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 			return
 		}
 		writeJSON(w, map[string]string{"status": "sent"})

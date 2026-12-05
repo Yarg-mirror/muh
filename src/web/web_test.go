@@ -412,6 +412,61 @@ func TestWebAPIPeerInvalidAddress(t *testing.T) {
 	}
 }
 
+type fullPeers struct{}
+
+func (fullPeers) PeerInfos() []server.PeerInfo { return nil }
+func (fullPeers) Connect(string) error         { return server.ErrPeerLimitReached }
+
+func TestWebAPIPeerLimit(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	logs := log.NewStore(log.HistorySize)
+	broker := web.NewBroker()
+	defer broker.Close()
+	webServer := web.New("", nil, st, fullPeers{}, logs, broker, "test", false)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("peer limit status = %d, want 409", rec.Code)
+	}
+}
+
+func TestWebAPIMessageErrors(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	cases := []struct {
+		address string
+		status  int
+		body    string
+	}{
+		{"not-a-peer", http.StatusBadRequest, "invalid peer address"},
+		{"127.0.0.1:59999", http.StatusNotFound, "peer not found"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+			strings.NewReader(fmt.Sprintf(`{"address":%q,"message":"hello"}`,
+				tc.address)))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("%s: status = %d, want %d", tc.address, rec.Code, tc.status)
+		}
+		if strings.TrimSpace(rec.Body.String()) != tc.body {
+			t.Fatalf("%s: body = %q, want %q", tc.address,
+				rec.Body.String(), tc.body)
+		}
+	}
+}
+
 func TestWebAPIPeers(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()

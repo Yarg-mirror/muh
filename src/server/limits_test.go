@@ -271,6 +271,40 @@ func TestRejectFullDropsPendingPeer(t *testing.T) {
 	}
 }
 
+func TestSendMsgErrors(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	if err := srv.SendMsg("not-a-peer", "hello"); !errors.Is(err, ErrInvalidPeerAddress) {
+		t.Fatalf("invalid address = %v, want ErrInvalidPeerAddress", err)
+	}
+	if err := srv.SendMsg("127.0.0.1:59999", "hello"); !errors.Is(err, ErrPeerNotFound) {
+		t.Fatalf("unknown peer = %v, want ErrPeerNotFound", err)
+	}
+}
+
+func TestConnectRejectsWhenFull(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	srv.mu.Lock()
+	for i := 0; i < maxPeers; i++ {
+		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000 + i}
+		srv.peers[addr.String()] = &peer{addr: addr, connected: true}
+	}
+	srv.mu.Unlock()
+
+	if err := srv.Connect("127.0.0.1:59999"); !errors.Is(err, ErrPeerLimitReached) {
+		t.Fatalf("full peer list = %v, want ErrPeerLimitReached", err)
+	}
+}
+
 func TestSendMsgRejectsEnvelopeTooLarge(t *testing.T) {
 	rec := &limitRecorder{}
 	srv, err := New(0, rec, "alice", ModeNode)
