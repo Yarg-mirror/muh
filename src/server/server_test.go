@@ -543,30 +543,27 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, err := net.Dial("udp", srv.Conn.LocalAddr().String())
+	conn, address := handshakePeerConn(t, srv, "peer", 0)
+	waitPeerInfo(t, srv, "peer", server.ModeNode)
+	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
 	if err != nil {
-		t.Fatalf("dial failed: %v", err)
-	}
-	defer conn.Close()
-
-	if err := srv.Connect(conn.LocalAddr().String()); err != nil {
-		t.Fatalf("Connect failed: %v", err)
+		t.Fatalf("resolve server: %v", err)
 	}
 
 	// Oversized first: it must never be recorded.
 	oversized := strings.Repeat("b", server.MaxMessageSize+1)
-	if _, err := conn.Write([]byte(oversized)); err != nil {
+	if _, err := conn.WriteToUDP([]byte(oversized), dst); err != nil {
 		t.Fatalf("write oversized failed: %v", err)
 	}
 	// A valid binary message must be recorded.
 	small := strings.Repeat("a", 100)
 	msg := &envelope.Envelope{Type: envelope.MSG, Payload: []byte(small)}
-	msg.SenderID = envelope.Fingerprint(conn.LocalAddr().String())
+	msg.SenderID = envelope.Fingerprint(address)
 	data, err := msg.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal small message: %v", err)
 	}
-	if _, err := conn.Write(data); err != nil {
+	if _, err := conn.WriteToUDP(data, dst); err != nil {
 		t.Fatalf("write small failed: %v", err)
 	}
 

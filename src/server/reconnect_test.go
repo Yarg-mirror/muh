@@ -90,7 +90,7 @@ func TestRejectTriggersHelloReconnect(t *testing.T) {
 
 	// alpha knows bravo, but bravo does not know alpha.
 	alpha.mu.Lock()
-	alpha.peers[addr.String()] = &peer{addr: addr, lastActivity: time.Now()}
+	alpha.peers[addr.String()] = &peer{addr: addr, connected: true, lastActivity: time.Now()}
 	alpha.mu.Unlock()
 
 	if err := alpha.SendMsg(addr.String(), "reconnect"); err != nil {
@@ -135,7 +135,7 @@ func TestReconnectResendsPendingMessage(t *testing.T) {
 	}
 
 	alpha.mu.Lock()
-	alpha.peers[addr.String()] = &peer{addr: addr, lastActivity: time.Now()}
+	alpha.peers[addr.String()] = &peer{addr: addr, connected: true, lastActivity: time.Now()}
 	alpha.mu.Unlock()
 
 	const text = "resend me"

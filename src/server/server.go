@@ -241,7 +241,14 @@ func (s *Server) Serve() {
 			continue
 		}
 
-		known := s.touchPeer(remote)
+		allowPending := env.Type == envelope.HELLO ||
+			env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT
+		known, accepted := s.touchPeer(remote, allowPending)
+		if known && !accepted {
+			log.Debug("dropped envelope from pending peer",
+				"remote", remote.String(), "type", env.Type.String())
+			continue
+		}
 		if !known && env.Type != envelope.HELLO {
 			if env.Type != envelope.REJECT {
 				log.Warn("rejected envelope from unknown peer",
@@ -1055,20 +1062,25 @@ func (s *Server) Connect(server string) error {
 	return nil
 }
 
-// touchPeer resets liveness for a known peer and reports whether it exists.
-func (s *Server) touchPeer(addr *net.UDPAddr) bool {
+// touchPeer refreshes liveness for a known peer. allowPending selects whether
+// a peer that has not completed the handshake may talk to us. It reports
+// whether the peer exists and whether the envelope was accepted.
+func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepted bool) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+			if !p.connected && !allowPending {
+				return true, false
+			}
 			p.lastActivity = now
 			p.missed = 0
 			p.pingJitter = s.newPingJitter()
-			return true
+			return true, true
 		}
 	}
-	return false
+	return false, false
 }
 
 // sendReject tells an unknown peer why its envelope was not accepted.

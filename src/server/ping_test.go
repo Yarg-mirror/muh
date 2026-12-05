@@ -89,6 +89,42 @@ func TestClampPeerCount(t *testing.T) {
 	}
 }
 
+func TestTouchPeerRejectsPendingUntilHandshake(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	const address = "127.0.0.1:59999"
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	srv.mu.Lock()
+	p := srv.peers[address]
+	addr := p.addr
+	before := p.lastActivity
+	srv.mu.Unlock()
+
+	known, accepted := srv.touchPeer(addr, false)
+	if !known || accepted {
+		t.Fatalf("pending peer accepted without handshake: known=%v accepted=%v",
+			known, accepted)
+	}
+	srv.mu.RLock()
+	unchanged := p.lastActivity.Equal(before)
+	srv.mu.RUnlock()
+	if !unchanged {
+		t.Fatal("rejected envelope refreshed pending activity")
+	}
+
+	known, accepted = srv.touchPeer(addr, true)
+	if !known || !accepted {
+		t.Fatalf("handshake envelope rejected: known=%v accepted=%v",
+			known, accepted)
+	}
+}
+
 func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
@@ -223,7 +259,7 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	p.missed = 2
 	srv.mu.Unlock()
 
-	if !srv.touchPeer(addr) {
+	if known, _ := srv.touchPeer(addr, true); !known {
 		t.Fatal("known peer must be found")
 	}
 
@@ -237,7 +273,7 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	if got := len(srv.PeerInfos()); got != 1 {
 		t.Fatalf("peer missing after touch: %d peers", got)
 	}
-	if srv.touchPeer(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}) {
+	if known, _ := srv.touchPeer(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, true); known {
 		t.Fatal("unknown address must not be found")
 	}
 }
