@@ -73,7 +73,7 @@ Ne servir que l'API, sans interface web :
 ```bash
 ./bin/uchat -port 34568 -api-only
 ```
-Les routes hors `/api/` renvoient alors `404`, sauf la documentation statique `GET /docs.html`, la liste des pairs `GET /peers.html` et la feuille de style partagée `GET /uchat.css`. Cette page informative liste les routes, le format SSE et les limites ; elle est aussi servie en mode normal, mais pas en `-headless` (aucun serveur HTTP).
+Les routes hors `/api/` renvoient alors `404`, y compris `/docs.html`, `/peers.html` et `/uchat.css`. La documentation et l'interface ne sont servies qu'en mode normal ; en `-headless`, aucun serveur HTTP n'est ouvert.
 
 Fonctionner en nœud UDP seul, sans serveur HTTP ni API :
 ```bash

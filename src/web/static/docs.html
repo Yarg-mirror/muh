@@ -34,14 +34,14 @@
           <tr>
             <td>normal</td>
             <td>UI + API</td>
-            <td><code>/</code>, <code>/logs.html</code></td>
+            <td><code>/</code>, <code>/logs.html</code>, <code>/peers.html</code></td>
             <td><code>/docs.html</code></td>
           </tr>
           <tr>
             <td><code>-api-only</code></td>
-            <td>API + documentation</td>
+            <td>API seule</td>
             <td>aucune</td>
-            <td><code>/docs.html</code></td>
+            <td>non servie</td>
           </tr>
           <tr>
             <td><code>-headless</code></td>
@@ -52,11 +52,12 @@
         </tbody>
       </table>
       <p class="note">
-        Cette page est servie en mode normal et en <code>-api-only</code>.
-        En <code>-headless</code>, aucun listener HTTP n'est ouvert : ni l'API,
-        ni cette page ne sont accessibles. <code>-headless</code> et
-        <code>-api-only</code> sont mutuellement exclusifs. Cette page est
-        statique, sans JavaScript et sans Swagger UI.
+        Cette page n'est servie qu'en mode normal. En <code>-api-only</code>,
+        toutes les routes hors <code>/api/</code> renvoient <code>404</code>,
+        y compris cette page. En <code>-headless</code>, aucun listener HTTP
+        n'est ouvert : ni l'API, ni cette page ne sont accessibles.
+        <code>-headless</code> et <code>-api-only</code> sont mutuellement
+        exclusifs. Cette page est statique, sans JavaScript et sans Swagger UI.
       </p>
     </section>
 
@@ -131,7 +132,7 @@
             <td><code>/docs.html</code>, <code>/peers.html</code>,
               <code>/uchat.css</code></td>
             <td>Cette documentation statique, la liste des pairs et la
-              feuille de style partagée.</td>
+              feuille de style partagée, uniquement en mode normal.</td>
           </tr>
         </tbody>
       </table>
