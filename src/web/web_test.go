@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -352,6 +354,42 @@ func TestWebAPIMessages(t *testing.T) {
 	// Empty store returns empty JSON array
 	if !strings.Contains(rec.Body.String(), "[]") {
 		t.Fatalf("expected empty JSON array, got %q", rec.Body.String())
+	}
+}
+
+func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	for i := 0; i < 201; i++ {
+		if _, _, err := st.Record("alice", "bob", fmt.Sprintf("m%d", i),
+			fmt.Sprintf("checksum-%d", i), "", nil); err != nil {
+			t.Fatalf("record message: %v", err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/messages?limit=100000", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	var msgs []store.Message
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode messages: %v", err)
+	}
+	if len(msgs) != 200 {
+		t.Fatalf("limit = %d messages, want 200", len(msgs))
+	}
+
+	req = httptest.NewRequest(http.MethodGet,
+		"/api/v1/messages?limit=200&offset=200", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	msgs = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode offset messages: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("offset page = %d messages, want 1", len(msgs))
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 const (
 	defaultMessagesLimit  = 50
+	maxMessagesLimit      = 200
 	maxBodySize           = 1024 * 1024
 	httpReadHeaderTimeout = 10 * time.Second
 	httpReadTimeout       = 30 * time.Second
@@ -174,7 +175,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 		offset := 0
 		if q := r.URL.Query(); q.Get("limit") != "" {
 			if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
-				limit = v
+				limit = min(v, maxMessagesLimit)
 			}
 		}
 		if q := r.URL.Query(); q.Get("offset") != "" {
