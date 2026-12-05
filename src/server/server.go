@@ -47,8 +47,9 @@ const helloCooldown = time.Second
 const (
 	// PingCheckInterval is how often peer liveness is evaluated.
 	PingCheckInterval = time.Second
-	// maxMissedPing is the number of missed ping intervals before offline.
-	maxMissedPing = 3
+	// maxIdleIntervals is the number of missed intervals before a peer is
+	// removed from the peer list.
+	maxIdleIntervals = 3
 )
 
 // Node modes advertised in the HELLO payload.
@@ -57,19 +58,11 @@ const (
 	ModeHeadless = "headless"
 )
 
-// Peer statuses exposed by the API and the web UI.
-const (
-	PeerStatusOnline  = "online"
-	PeerStatusAbsent  = "absent"
-	PeerStatusOffline = "offline"
-)
-
-// PeerInfo is a peer address with the identity reported by HELLO.
+// PeerInfo is a live peer address with the identity reported by HELLO.
 type PeerInfo struct {
 	Address string `json:"address"`
 	Name    string `json:"name,omitempty"`
 	Mode    string `json:"mode,omitempty"`
-	Status  string `json:"status"`
 	Latency string `json:"latency,omitempty"`
 }
 
@@ -104,6 +97,7 @@ type peer struct {
 	addr         *net.UDPAddr
 	name         string
 	mode         string
+	connected    bool
 	lastActivity time.Time
 	lastHello    time.Time
 	missed       int
@@ -274,7 +268,6 @@ func (s *Server) Serve() {
 					Address: remote.String(),
 					Name:    p.name,
 					Mode:    p.mode,
-					Status:  peerStatus(p.missed),
 					Latency: formatDuration(p.rtt),
 				}
 				s.publish(EventPeer, changed)
@@ -444,18 +437,16 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string) {
 	name := env.Sender
-	mode := ""
 	helloMode, helloName, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
-	} else {
-		if helloName != "" {
-			name = helloName
-		}
-		mode = helloMode
+		return name, ""
 	}
-	s.learnPeer(remote, name, mode)
-	return name, mode
+	if helloName != "" {
+		name = helloName
+	}
+	s.learnPeer(remote, name, helloMode)
+	return name, helloMode
 }
 
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
@@ -490,22 +481,22 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	for k, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
 			oldName, oldMode := p.name, p.mode
-			oldStatus := peerStatus(p.missed)
+			wasConnected := p.connected
 			if name != "" {
 				p.name = name
 			}
 			if mode != "" {
 				p.mode = mode
 			}
+			p.connected = true
 			p.lastActivity = now
 			p.missed = 0
 			key, found = k, true
-			if oldName != p.name || oldMode != p.mode || oldStatus != PeerStatusOnline {
+			if oldName != p.name || oldMode != p.mode || !wasConnected {
 				changed = PeerInfo{
 					Address: key,
 					Name:    p.name,
 					Mode:    p.mode,
-					Status:  PeerStatusOnline,
 				}
 			}
 			break
@@ -521,6 +512,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			addr:         copied,
 			name:         name,
 			mode:         mode,
+			connected:    true,
 			lastActivity: now,
 		}
 		key, found, added = addr.String(), true, true
@@ -528,7 +520,6 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			Address: key,
 			Name:    name,
 			Mode:    mode,
-			Status:  PeerStatusOnline,
 		}
 	}
 	s.mu.Unlock()
@@ -591,7 +582,8 @@ func (s *Server) SendMsg(server string, msg string) error {
 
 func (s *Server) StartPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
-		"check_interval", PingCheckInterval.String(), "max_missed", maxMissedPing)
+		"check_interval", PingCheckInterval.String(),
+		"max_idle", maxIdleIntervals)
 	go func() {
 		ticker := time.NewTicker(PingCheckInterval)
 		defer ticker.Stop()
@@ -613,70 +605,48 @@ type pingTarget struct {
 	missed    int
 }
 
-// peerStatus maps a missed-ping count to the public peer state.
-func peerStatus(missed int) string {
-	switch {
-	case missed <= 0:
-		return PeerStatusOnline
-	case missed <= maxMissedPing:
-		return PeerStatusAbsent
-	default:
-		return PeerStatusOffline
-	}
-}
 func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%d ms", int(d/time.Millisecond))
 }
 
-// checkPeers pings peers that missed a full interval and marks peers offline
-// once they exceeded maxMissedPing intervals without any activity. Offline
-// peers stay listed but are no longer pinged.
+// checkPeers retries the handshake for pending peers, pings live peers that
+// missed a full interval, and removes peers idle for more than
+// maxIdleIntervals. Removals are published once as a full peer list.
 func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
 
-	var targets []pingTarget
-	var offline []string
-	var changed []PeerInfo
+	var pings []pingTarget
+	var hellos []*net.UDPAddr
+	var removed []string
+	var removedLive bool
 	s.mu.Lock()
 	for key, p := range s.peers {
-		oldStatus := peerStatus(p.missed)
 		missed := int(now.Sub(p.lastActivity) / interval)
 		if missed <= 0 {
 			p.missed = 0
 			continue
 		}
-		if missed > maxMissedPing {
-			if p.missed <= maxMissedPing {
-				p.missed = maxMissedPing + 1
-				offline = append(offline, key)
-				if oldStatus != PeerStatusOffline {
-					changed = append(changed, PeerInfo{
-						Address: key,
-						Name:    p.name,
-						Mode:    p.mode,
-						Status:  PeerStatusOffline,
-					})
-				}
+		if missed > maxIdleIntervals {
+			if p.connected {
+				removedLive = true
 			}
+			delete(s.peers, key)
+			removed = append(removed, key)
 			continue
 		}
 		if missed > p.missed {
 			p.missed = missed
-			if status := peerStatus(missed); status != oldStatus {
-				changed = append(changed, PeerInfo{
-					Address: key,
-					Name:    p.name,
-					Mode:    p.mode,
-					Status:  status,
-				})
+			if !p.connected {
+				hellos = append(hellos, p.addr)
+				continue
 			}
 			recipient := p.name
 			if recipient == "" {
 				recipient = key
 			}
-			targets = append(targets, pingTarget{
+			pings = append(pings, pingTarget{
 				key:       key,
 				addr:      p.addr,
 				recipient: recipient,
@@ -686,13 +656,18 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 	s.mu.Unlock()
 
-	for _, info := range changed {
-		s.publish(EventPeer, info)
+	for _, key := range removed {
+		log.Info("peer removed", "peer", key)
 	}
-	for _, key := range offline {
-		log.Info("peer offline", "peer", key, "missed", maxMissedPing+1)
+	if removedLive {
+		s.publish(EventPeers, s.PeerInfos())
 	}
-	for _, target := range targets {
+	for _, addr := range hellos {
+		if err := s.sendHello(addr, envelope.HELLO); err != nil {
+			log.Error("failed to retry HELLO", "peer", addr.String(), "error", err)
+		}
+	}
+	for _, target := range pings {
 		env := envelope.New(envelope.PING)
 		env.Timestamp = time.Now().UTC()
 		env.Sender = s.name
@@ -813,11 +788,7 @@ func (s *Server) Connect(server string) error {
 	s.peers[server] = &peer{addr: addr, lastActivity: now}
 	s.mu.Unlock()
 
-	log.Info("peer added", "peer", server)
-	s.publish(EventPeer, PeerInfo{
-		Address: server,
-		Status:  PeerStatusOnline,
-	})
+	log.Info("peer pending handshake", "peer", server)
 	if err := s.sendHello(addr, envelope.HELLO); err != nil {
 		log.Error("failed to send HELLO", "peer", server, "error", err)
 	}
@@ -827,29 +798,15 @@ func (s *Server) Connect(server string) error {
 // touchPeer resets liveness for a known peer and reports whether it exists.
 func (s *Server) touchPeer(addr *net.UDPAddr) bool {
 	now := time.Now()
-	var changed PeerInfo
 	s.mu.Lock()
-	for key, p := range s.peers {
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
-			wasOffline := peerStatus(p.missed) != PeerStatusOnline
 			p.lastActivity = now
 			p.missed = 0
-			if wasOffline {
-				changed = PeerInfo{
-					Address: key,
-					Name:    p.name,
-					Mode:    p.mode,
-					Status:  PeerStatusOnline,
-				}
-			}
-			s.mu.Unlock()
-			if changed.Address != "" {
-				s.publish(EventPeer, changed)
-			}
 			return true
 		}
 	}
-	s.mu.Unlock()
 	return false
 }
 
@@ -892,12 +849,14 @@ func (s *Server) PeerInfos() []PeerInfo {
 	s.mu.RLock()
 	entries := make([]peerEntry, 0, len(s.peers))
 	for addr, p := range s.peers {
+		if !p.connected {
+			continue
+		}
 		entries = append(entries, peerEntry{
 			info: PeerInfo{
 				Address: addr,
 				Name:    p.name,
 				Mode:    p.mode,
-				Status:  peerStatus(p.missed),
 				Latency: formatDuration(p.rtt),
 			},
 			port: p.addr.Port,

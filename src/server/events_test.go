@@ -35,7 +35,7 @@ func (s *eventSink) reset() {
 	s.mu.Unlock()
 }
 
-func TestConnectPublishesNewPeerOnly(t *testing.T) {
+func TestConnectDoesNotPublishPendingPeer(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -49,23 +49,14 @@ func TestConnectPublishesNewPeerOnly(t *testing.T) {
 	if err := srv.Connect(address); err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
-	events := sink.snapshot()
-	if len(events) != 1 || events[0].Type != EventPeer {
-		t.Fatalf("events = %+v, want one peer event", events)
+	if got := len(sink.snapshot()); got != 0 {
+		t.Fatalf("pending peer published: %d events", got)
 	}
-	var info PeerInfo
-	if err := json.Unmarshal(events[0].Data, &info); err != nil {
-		t.Fatalf("unmarshal peer event: %v", err)
-	}
-	if info.Address != address || info.Status != PeerStatusOnline {
-		t.Fatalf("unexpected peer event: %+v", info)
-	}
-
 	if err := srv.Connect(address); err != nil {
 		t.Fatalf("second Connect failed: %v", err)
 	}
-	if got := len(sink.snapshot()); got != 1 {
-		t.Fatalf("known peer republished: %d events", got)
+	if got := len(sink.snapshot()); got != 0 {
+		t.Fatalf("pending peer republished: %d events", got)
 	}
 }
 
@@ -100,7 +91,7 @@ func TestLearnPeerPublishesIdentityChanges(t *testing.T) {
 	}
 }
 
-func TestTouchPeerPublishesReturnOnline(t *testing.T) {
+func TestCheckPeersPublishesRemoval(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -110,81 +101,26 @@ func TestTouchPeerPublishesReturnOnline(t *testing.T) {
 	sink := &eventSink{}
 	srv.SetEventSink(sink)
 	const address = "127.0.0.1:59999"
-	if err := srv.Connect(address); err != nil {
-		t.Fatalf("Connect failed: %v", err)
-	}
-
-	srv.mu.Lock()
-	p := srv.peers[address]
-	addr := p.addr
-	p.missed = 2
-	srv.mu.Unlock()
+	p := connectLive(t, srv, address)
 	sink.reset()
-
-	if !srv.touchPeer(addr) {
-		t.Fatal("known peer not found")
-	}
-	events := sink.snapshot()
-	if len(events) != 1 || events[0].Type != EventPeer {
-		t.Fatalf("events = %+v, want one online peer event", events)
-	}
-	srv.touchPeer(addr)
-	if got := len(sink.snapshot()); got != 1 {
-		t.Fatalf("online peer republished: %d events", got)
-	}
-}
-
-func TestCheckPeersPublishesStatusChanges(t *testing.T) {
-	srv, err := New(0, nil, "alice", ModeNode)
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	defer srv.Close()
-
-	sink := &eventSink{}
-	srv.SetEventSink(sink)
-	const address = "127.0.0.1:59999"
-	if err := srv.Connect(address); err != nil {
-		t.Fatalf("Connect failed: %v", err)
-	}
 
 	now := time.Now()
 	interval := 100 * time.Millisecond
 	srv.mu.Lock()
-	p := srv.peers[address]
-	p.lastActivity = now.Add(-250 * time.Millisecond)
-	p.missed = 0
+	p.lastActivity = now.Add(-time.Duration(maxIdleIntervals+1) * interval)
 	srv.mu.Unlock()
-	sink.reset()
 
 	srv.checkPeers(now, interval)
 	events := sink.snapshot()
-	if len(events) != 1 || events[0].Type != EventPeer {
-		t.Fatalf("absent transition events = %+v, want one", events)
+	if len(events) != 1 || events[0].Type != EventPeers {
+		t.Fatalf("removal events = %+v, want one peers event", events)
 	}
-	var info PeerInfo
-	if err := json.Unmarshal(events[0].Data, &info); err != nil {
-		t.Fatalf("unmarshal peer event: %v", err)
+	var infos []PeerInfo
+	if err := json.Unmarshal(events[0].Data, &infos); err != nil {
+		t.Fatalf("unmarshal peers event: %v", err)
 	}
-	if info.Status != PeerStatusAbsent {
-		t.Fatalf("status = %q, want absent", info.Status)
-	}
-
-	srv.checkPeers(now, interval)
-	if got := len(sink.snapshot()); got != 1 {
-		t.Fatalf("unchanged status republished: %d events", got)
-	}
-
-	srv.checkPeers(now.Add(200*time.Millisecond), interval)
-	events = sink.snapshot()
-	if len(events) != 2 {
-		t.Fatalf("offline transition events = %d, want 2", len(events))
-	}
-	if err := json.Unmarshal(events[1].Data, &info); err != nil {
-		t.Fatalf("unmarshal offline event: %v", err)
-	}
-	if info.Status != PeerStatusOffline {
-		t.Fatalf("status = %q, want offline", info.Status)
+	if len(infos) != 0 {
+		t.Fatalf("removed peer still in list: %+v", infos)
 	}
 }
 

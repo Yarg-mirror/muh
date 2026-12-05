@@ -179,7 +179,7 @@ func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 	peers := &fakePeers{list: []server.PeerInfo{
-		{Address: "127.0.0.1:9999", Name: "bob", Status: server.PeerStatusOnline},
+		{Address: "127.0.0.1:9999", Name: "bob"},
 	}}
 	webServer := newEventWeb(t, broker, peers, false)
 	ts := httptest.NewServer(webServer.Handler)

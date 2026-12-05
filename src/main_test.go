@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/server"
 )
 
@@ -39,17 +40,44 @@ func TestRunRejectsInvalidName(t *testing.T) {
 }
 
 func TestConnectBootstrap(t *testing.T) {
+	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen bootstrap peer: %v", err)
+	}
+	defer peer.Close()
+
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
 	defer srv.Close()
 
-	connectBootstrap(srv, "127.0.0.1:9998 127.0.0.1:9999")
+	connectBootstrap(srv, peer.LocalAddr().String())
 
-	peers := srv.PeerInfos()
-	if len(peers) != 2 {
-		t.Fatalf("expected 2 peers, got %d", len(peers))
+	buf := make([]byte, 2048)
+	if err := peer.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	n, _, err := peer.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("bootstrap peer received no HELLO: %v", err)
+	}
+	var env envelope.Envelope
+	if err := env.UnmarshalBinary(buf[:n]); err != nil {
+		t.Fatalf("bootstrap datagram is not a binary envelope: %v", err)
+	}
+	if env.Type != envelope.HELLO {
+		t.Fatalf("bootstrap datagram type = %s, want HELLO", env.Type.String())
+	}
+	mode, name, err := envelope.DecodeHello(env.Payload)
+	if err != nil {
+		t.Fatalf("decode HELLO payload: %v", err)
+	}
+	if mode != "node" || name != "test" {
+		t.Fatalf("HELLO payload = (%q, %q), want (node, test)", mode, name)
+	}
+	if peers := srv.PeerInfos(); len(peers) != 0 {
+		t.Fatalf("pending bootstrap peers must not be listed: %+v", peers)
 	}
 }
 

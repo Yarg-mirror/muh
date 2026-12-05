@@ -3,6 +3,7 @@ package server_test
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,27 +33,22 @@ func TestServerConnectAndPeers(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 	defer srv.Close()
+	go srv.Serve()
 
 	// Initially no peers
-	peers := srv.PeerInfos()
-	if len(peers) != 0 {
+	if peers := srv.PeerInfos(); len(peers) != 0 {
 		t.Fatalf("expected 0 peers initially, got %d", len(peers))
 	}
 
-	// Connect a peer
-	if err := srv.Connect("127.0.0.1:9999"); err != nil {
-		t.Fatalf("Connect failed: %v", err)
-	}
+	address := handshakePeer(t, srv, "bob")
+	waitPeerInfo(t, srv, "bob", server.ModeNode)
 
-	peers = srv.PeerInfos()
+	peers := srv.PeerInfos()
 	if len(peers) != 1 {
-		t.Fatalf("expected 1 peer after connect, got %d", len(peers))
+		t.Fatalf("expected 1 peer after handshake, got %d", len(peers))
 	}
-	if peers[0].Address != "127.0.0.1:9999" {
+	if peers[0].Address != address {
 		t.Fatalf("unexpected peer address: %s", peers[0].Address)
-	}
-	if peers[0].Status != server.PeerStatusOnline {
-		t.Fatalf("unexpected peer status: %s", peers[0].Status)
 	}
 }
 
@@ -62,25 +58,31 @@ func TestServerPeersSorted(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 	defer srv.Close()
+	go srv.Serve()
 
-	// Add multiple peers in non-sorted order
-	srv.Connect("127.0.0.1:9998")
-	srv.Connect("127.0.0.1:9999")
-	srv.Connect("127.0.0.1:9997")
+	for _, name := range []string{"p1", "p2", "p3"} {
+		handshakePeer(t, srv, name)
+		waitPeerInfo(t, srv, name, server.ModeNode)
+	}
 
 	peers := srv.PeerInfos()
 	if len(peers) != 3 {
 		t.Fatalf("expected 3 peers, got %d", len(peers))
 	}
-	// Peers should be sorted by port number
-	if peers[0].Address != "127.0.0.1:9997" {
-		t.Fatalf("first peer should be 9997, got %s", peers[0].Address)
-	}
-	if peers[1].Address != "127.0.0.1:9998" {
-		t.Fatalf("second peer should be 9998, got %s", peers[1].Address)
-	}
-	if peers[2].Address != "127.0.0.1:9999" {
-		t.Fatalf("third peer should be 9999, got %s", peers[2].Address)
+	for i := 1; i < len(peers); i++ {
+		_, prev, err := net.SplitHostPort(peers[i-1].Address)
+		if err != nil {
+			t.Fatalf("split %q: %v", peers[i-1].Address, err)
+		}
+		_, cur, err := net.SplitHostPort(peers[i].Address)
+		if err != nil {
+			t.Fatalf("split %q: %v", peers[i].Address, err)
+		}
+		prevPort, _ := strconv.Atoi(prev)
+		curPort, _ := strconv.Atoi(cur)
+		if prevPort > curPort {
+			t.Fatalf("peers not sorted by port: %+v", peers)
+		}
 	}
 }
 
@@ -204,6 +206,39 @@ func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// handshakePeer connects srv to a fresh UDP peer and completes the HELLO.
+func handshakePeer(t *testing.T, srv *server.Server, name string) string {
+	t.Helper()
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+
+	address := conn.LocalAddr().String()
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect(%s): %v", address, err)
+	}
+	payload, err := envelope.EncodeHello(server.ModeNode, name)
+	if err != nil {
+		t.Fatalf("encode hello: %v", err)
+	}
+	env := &envelope.Envelope{Type: envelope.HELLO, Payload: payload}
+	env.SenderID = envelope.Fingerprint(address)
+	raw, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal hello: %v", err)
+	}
+	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
+	if err != nil {
+		t.Fatalf("resolve server: %v", err)
+	}
+	if _, err := conn.WriteToUDP(raw, dst); err != nil {
+		t.Fatalf("send hello: %v", err)
+	}
+	return address
 }
 
 type senderRecorder struct {

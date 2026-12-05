@@ -96,10 +96,9 @@
           <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/peers</code></td>
-            <td>Liste des pairs :
-              <code>[{"address":"127.0.0.1:34569","name":"bob","mode":"node","status":"online"}]</code>.
-              <code>status</code> vaut <code>online</code>,
-              <code>absent</code> ou <code>offline</code>.</td>
+            <td>Liste des pairs connectés :
+              <code>[{"address":"127.0.0.1:34569","name":"bob","mode":"node","latency":"0 ms"}]</code>.
+              Un pair sans activité est retiré et disparaît de cette liste.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
@@ -172,9 +171,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/message \
           <tr><th>Événement</th><th>Charge utile</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>peers</code></td><td>Tableau complet des pairs.</td></tr>
+          <tr><td><code>peers</code></td><td>Tableau complet des pairs ;
+            renvoyé à l'ouverture et après chaque retrait.</td></tr>
           <tr><td><code>peer</code></td><td>Un pair ajouté ou dont le nom, le
-            mode ou le statut a changé.</td></tr>
+            mode ou la latence a changé.</td></tr>
           <tr><td><code>message</code></td><td>Objet message public, identique
             à un élément de <code>/api/v1/messages</code>.</td></tr>
           <tr><td><code>message_ack</code></td><td>
@@ -188,7 +188,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/message \
 
 id: 1
 event: peers
-data: [{"address":"127.0.0.1:34569","name":"bob","mode":"node","status":"online"}]
+data: [{"address":"127.0.0.1:34569","name":"bob","mode":"node","latency":"0 ms"}]
 
 id: 2
 event: message

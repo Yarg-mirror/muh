@@ -45,15 +45,12 @@
     placeholder.textContent = t('chat.choose_peer', 'Choose a peer…');
     peerSelect.appendChild(placeholder);
     for (const p of peers) {
-      const state = p.status || 'online';
       const label = p.name || p.address;
-      const statusLabel = t('chat.status_' + state, state);
       const opt = document.createElement('option');
       opt.value = p.address;
       opt.dataset.label = label;
-      opt.dataset.status = state;
-      opt.textContent = label + ' — ' + statusLabel;
-      opt.title = p.address + ' · ' + statusLabel;
+      opt.textContent = label;
+      opt.title = p.address;
       if (p.mode) {
         opt.title += ' · ' + p.mode;
       }
@@ -373,7 +370,7 @@
       });
       if (!res.ok) throw new Error(await res.text());
       peerAddress.value = '';
-      peerStatus.textContent = t('chat.peer_added', 'Peer {peer} added.', {
+      peerStatus.textContent = t('chat.peer_added', 'Handshake sent to {peer}.', {
         peer: address,
       });
       peerStatus.className = 'status ok';
@@ -651,13 +648,10 @@
   function addRow(table, peer) {
     const row = table.insertRow();
     const values = [peer.address, peer.name, formatMode(peer.mode),
-                    peer.status, peer.latency || '-'];
-    values.forEach((text, index) => {
+                    peer.latency || '-'];
+    values.forEach(text => {
       const cell = row.insertCell();
       cell.textContent = text;
-      if (index === 3) {
-        cell.className = 'peer-status ' + peer.status;
-      }
     });
   }
 
@@ -675,9 +669,7 @@
       if (addrCell && addrCell.textContent === peerInfo.address) {
         row.cells[1].textContent = peerInfo.name;
         row.cells[2].textContent = formatMode(peerInfo.mode);
-        row.cells[3].textContent = peerInfo.status;
-        row.cells[3].className = 'peer-status ' + peerInfo.status;
-        row.cells[4].textContent = peerInfo.latency || '-';
+        row.cells[3].textContent = peerInfo.latency || '-';
         return;
       }
     }

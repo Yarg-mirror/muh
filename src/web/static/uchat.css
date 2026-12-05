@@ -373,17 +373,6 @@ pre code { color: var(--fg); }
 
 ul { margin: 0.4rem 0; padding-left: 1.2rem; }
 
-.peer-status {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.peer-status.online { color: var(--ok); }
-.peer-status.absent { color: var(--warn); }
-.peer-status.offline { color: var(--error); }
-
 .footer {
   text-align: center;
   padding: 1rem;

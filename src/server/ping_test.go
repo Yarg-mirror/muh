@@ -6,78 +6,111 @@ import (
 	"time"
 )
 
-func TestCheckPeersPingsThenMarksOffline(t *testing.T) {
+// connectLive registers a peer and completes its handshake.
+func connectLive(t *testing.T, srv *Server, address string) *peer {
+	t.Helper()
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	srv.mu.Lock()
+	p := srv.peers[address]
+	addr := p.addr
+	srv.mu.Unlock()
+	srv.learnPeer(addr, "peer", ModeNode)
+	return p
+}
+
+func TestConnectWaitsForHandshake(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
 	defer srv.Close()
 
+	sink := &eventSink{}
+	srv.SetEventSink(sink)
 	const address = "127.0.0.1:59999"
 	if err := srv.Connect(address); err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
+	if got := len(srv.PeerInfos()); got != 0 {
+		t.Fatalf("pending peer must not be listed: %d peers", got)
+	}
+	if got := len(sink.snapshot()); got != 0 {
+		t.Fatalf("pending peer must not publish: %d events", got)
+	}
+
+	srv.mu.Lock()
+	addr := srv.peers[address].addr
+	srv.mu.Unlock()
+	srv.learnPeer(addr, "bob", ModeNode)
+
+	infos := srv.PeerInfos()
+	if len(infos) != 1 || infos[0].Name != "bob" {
+		t.Fatalf("peer not listed after handshake: %+v", infos)
+	}
+	events := sink.snapshot()
+	if len(events) != 1 || events[0].Type != EventPeer {
+		t.Fatalf("handshake events = %+v, want one peer event", events)
+	}
+}
+
+func TestCheckPeersPingsThenRemoves(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	sink := &eventSink{}
+	srv.SetEventSink(sink)
+	const address = "127.0.0.1:59999"
+	p := connectLive(t, srv, address)
+	sink.reset()
 
 	now := time.Now()
 	interval := 100 * time.Millisecond
 	srv.mu.Lock()
-	p := srv.peers[address]
 	p.lastActivity = now.Add(-250 * time.Millisecond)
 	p.missed = 0
 	srv.mu.Unlock()
 
 	srv.checkPeers(now, interval)
-
 	srv.mu.RLock()
 	missed := p.missed
+	_, exists := srv.peers[address]
 	srv.mu.RUnlock()
-	if missed != 2 {
-		t.Fatalf("missed = %d, want 2", missed)
+	if !exists || missed != 2 {
+		t.Fatalf("peer pinged incorrectly: missed=%d exists=%v", missed, exists)
 	}
-	if got := srv.PeerInfos()[0].Status; got != PeerStatusAbsent {
-		t.Fatalf("status = %q, want %q", got, PeerStatusAbsent)
+	if got := len(srv.PeerInfos()); got != 1 {
+		t.Fatalf("live peer removed early: %d peers", got)
 	}
 
 	srv.checkPeers(now, interval)
 	srv.mu.RLock()
 	missed = p.missed
-	_, exists := srv.peers[address]
+	_, exists = srv.peers[address]
 	srv.mu.RUnlock()
 	if missed != 2 || !exists {
 		t.Fatalf("peer pinged twice or removed too early: missed=%d exists=%v",
 			missed, exists)
 	}
 
-	srv.checkPeers(now.Add(200*time.Millisecond), interval)
+	expired := now.Add(time.Duration(maxIdleIntervals+1) * interval)
+	srv.checkPeers(expired, interval)
 	srv.mu.RLock()
-	missed = p.missed
 	_, exists = srv.peers[address]
 	srv.mu.RUnlock()
-	if !exists {
-		t.Fatal("offline peer must stay listed")
+	if exists {
+		t.Fatal("idle peer must be removed")
 	}
-	if missed != maxMissedPing+1 {
-		t.Fatalf("missed = %d, want %d", missed, maxMissedPing+1)
+	if got := len(srv.PeerInfos()); got != 0 {
+		t.Fatalf("removed peer still listed: %d peers", got)
 	}
-	if got := srv.PeerInfos()[0].Status; got != PeerStatusOffline {
-		t.Fatalf("status = %q, want %q", got, PeerStatusOffline)
-	}
-}
-
-func TestPeerStatus(t *testing.T) {
-	tests := []struct {
-		missed int
-		want   string
-	}{
-		{0, PeerStatusOnline},
-		{1, PeerStatusAbsent},
-		{maxMissedPing, PeerStatusAbsent},
-		{maxMissedPing + 1, PeerStatusOffline},
-	}
-	for _, tt := range tests {
-		if got := peerStatus(tt.missed); got != tt.want {
-			t.Errorf("peerStatus(%d) = %q, want %q", tt.missed, got, tt.want)
-		}
+	events := sink.snapshot()
+	if len(events) != 1 || events[0].Type != EventPeers {
+		t.Fatalf("removal events = %+v, want one peers event", events)
 	}
 }
 
@@ -89,13 +122,10 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	defer srv.Close()
 
 	const address = "127.0.0.1:59999"
-	if err := srv.Connect(address); err != nil {
-		t.Fatalf("Connect failed: %v", err)
-	}
+	p := connectLive(t, srv, address)
+	addr := p.addr
 
 	srv.mu.Lock()
-	p := srv.peers[address]
-	addr := p.addr
 	p.lastActivity = time.Now().Add(-time.Hour)
 	p.missed = 2
 	srv.mu.Unlock()
@@ -111,8 +141,8 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	if missed != 0 || !active {
 		t.Fatalf("activity not reset: missed=%d active=%v", missed, active)
 	}
-	if got := srv.PeerInfos()[0].Status; got != PeerStatusOnline {
-		t.Fatalf("status = %q, want %q", got, PeerStatusOnline)
+	if got := len(srv.PeerInfos()); got != 1 {
+		t.Fatalf("peer missing after touch: %d peers", got)
 	}
 	if srv.touchPeer(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}) {
 		t.Fatal("unknown address must not be found")
