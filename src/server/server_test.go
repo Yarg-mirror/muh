@@ -352,6 +352,39 @@ func TestServerPeersExchange(t *testing.T) {
 	}
 }
 
+func TestServerPeersAckLearnsWithoutReply(t *testing.T) {
+	srv, err := server.New(0, nil, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	conn, address := handshakePeerConn(t, srv, "bob", 1)
+	waitPeerInfo(t, srv, "bob", server.ModeNode)
+	drainConn(conn)
+
+	newPeer := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59996}
+	sendPeerList(t, conn, srv, address, envelope.PEERS_ACK, 7,
+		[]*net.UDPAddr{newPeer})
+
+	buf := make([]byte, 2048)
+	if err := conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	if _, _, err := conn.ReadFromUDP(buf); err == nil {
+		t.Fatal("PEERS_ACK must not trigger a reply")
+	}
+
+	peers := srv.PeerInfos()
+	if len(peers) != 1 || peers[0].Name != "bob" {
+		t.Fatalf("pending gossip peer must stay hidden: %+v", peers)
+	}
+	if peers[0].PeerCount != 7 {
+		t.Fatalf("peer count = %d, want 7", peers[0].PeerCount)
+	}
+}
+
 func TestServerPongPeerListGuard(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
