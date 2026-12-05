@@ -86,6 +86,7 @@ func TestPeerListMalformed(t *testing.T) {
 		"truncated": valid[:len(valid)-1],
 		"trailing":  append(append([]byte{}, valid...), 0),
 		"family":    {0, 1, 1, 9, 0, 1, 1, 2, 3, 4},
+		"port_zero": {0, 1, 1, 4, 0, 0, 127, 0, 0, 1},
 	}
 	for name, payload := range cases {
 		if _, _, err := DecodePeerList(payload); err == nil {

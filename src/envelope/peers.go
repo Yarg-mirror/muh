@@ -77,6 +77,9 @@ func DecodePeerList(payload []byte) (int, []*net.UDPAddr, error) {
 		}
 		family := rest[0]
 		port := int(binary.BigEndian.Uint16(rest[1:3]))
+		if port == 0 {
+			return 0, nil, errors.New("peer list record has port zero")
+		}
 		size := 0
 		switch family {
 		case 4:
