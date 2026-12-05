@@ -1027,6 +1027,12 @@ func (s *Server) Connect(server string) error {
 }
 
 func (s *Server) connect(server string, fromGossip bool) error {
+	addr, err := net.ResolveUDPAddr("udp", server)
+	if err != nil {
+		log.Error("failed to resolve peer", "peer", server, "error", err)
+		return fmt.Errorf("resolve %s: %w", server, err)
+	}
+
 	s.mu.Lock()
 	if p, ok := s.peers[server]; ok {
 		now := time.Now()
@@ -1047,12 +1053,6 @@ func (s *Server) connect(server string, fromGossip bool) error {
 	if len(s.peers) >= maxPeers {
 		s.mu.Unlock()
 		return fmt.Errorf("maximum number of peers (%d) reached", maxPeers)
-	}
-	addr, err := net.ResolveUDPAddr("udp", server)
-	if err != nil {
-		s.mu.Unlock()
-		log.Error("failed to resolve peer", "peer", server, "error", err)
-		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	now := time.Now()
 	s.peers[server] = &peer{
