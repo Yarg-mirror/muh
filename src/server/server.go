@@ -1020,7 +1020,9 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 }
 
 // invalidPeerIPRules lists IP classes that cannot be peer destinations.
-// Extend this table to add a new refusal reason, including a future banlist.
+// Rules see the resolved IP only: never hardcode IP:port here. The local
+// endpoint is checked from the live listener, so -port changes are handled
+// automatically. A future banlist should store IPs or CIDRs, not ports.
 var invalidPeerIPRules = []struct {
 	name   string
 	reject func(net.IP) bool
