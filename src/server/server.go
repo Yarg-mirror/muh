@@ -48,6 +48,9 @@ const helloCooldown = time.Second
 const (
 	// PingCheckInterval is how often peer liveness is evaluated.
 	PingCheckInterval = time.Second
+	// defaultPingInterval keeps liveness and pending cleanup running when
+	// StartPing is called without a positive interval.
+	defaultPingInterval = 120 * time.Second
 	// maxIdleIntervals is the number of missed intervals before a peer is
 	// removed from the peer list.
 	maxIdleIntervals = 3
@@ -860,7 +863,7 @@ func formatDuration(d time.Duration) string {
 // maxIdleIntervals. Removals are published once as a full peer list.
 func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	if interval <= 0 {
-		return
+		interval = defaultPingInterval
 	}
 
 	var pings []pingTarget

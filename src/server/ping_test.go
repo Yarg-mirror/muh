@@ -89,6 +89,33 @@ func TestClampPeerCount(t *testing.T) {
 	}
 }
 
+func TestCheckPeersCleansPendingWithZeroInterval(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	const address = "127.0.0.1:59998"
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	now := time.Now()
+	srv.mu.Lock()
+	p := srv.peers[address]
+	p.helloRetries = maxHelloRetries
+	p.lastActivity = now.Add(-helloRetryInterval)
+	srv.mu.Unlock()
+
+	srv.checkPeers(now, 0)
+	srv.mu.RLock()
+	_, still := srv.peers[address]
+	srv.mu.RUnlock()
+	if still {
+		t.Fatal("pending peer survived cleanup with a zero interval")
+	}
+}
+
 func TestTouchPeerRejectsPendingUntilHandshake(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
