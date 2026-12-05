@@ -1,19 +1,8 @@
 # Format UDP binaire
 
-Ce document décrit le format binaire expérimental utilisé en parallèle de
-l'ancien format JSON. Le choix de l'émission se fait avec la constante Go :
-
-```go
-envelope.BinaryFormat
-```
-
-- `true` : émission au format binaire, format par défaut ;
-- `false` : émission au format JSON historique.
-
-Pendant la phase de comparaison, un nœud accepte **les deux formats en
-réception**, quel que soit le réglage de la constante. Le format binaire est
-détecté par sa signature `UCHT` ; sinon, le paquet est interprété comme du JSON
-ou comme un message brut historique.
+Ce document décrit le format binaire utilisé par le transport UDP. C'est le
+seul format : tout datagramme qui ne commence pas par la signature `UCHT` est
+ignoré.
 
 ## Principes
 
@@ -32,7 +21,7 @@ ou comme un message brut historique.
 | Offset | Taille | Champ | Encodage |
 |---:|---:|---|---|
 | 0 | 4 | `magic` | `"UCHT"` = `55 43 48 54` |
-| 4 | 1 | `version` | `u8`, actuellement `0` |
+| 4 | 1 | `version` | `u8`, actuellement `1` |
 | 5 | 1 | `type` | `u8`, voir la table ci-dessous |
 | 6 | 1 | `flags` | `u8`, `0` pour l'instant |
 | 7 | 1 | `reserved` | `u8`, doit valoir `0` |
@@ -40,7 +29,7 @@ ou comme un message brut historique.
 | 24 | 16 | `recipient_id` | `[16]byte` |
 | 40 | 8 | `timestamp` | `int64` UnixNano |
 | 48 | 8 | `seq` | `uint64`, actuellement `0` |
-| 56 | 12 | `nonce` | `[12]byte`, zéro en v0 |
+| 56 | 12 | `nonce` | `[12]byte`, zéro en v1 |
 | 68 | 2 | `payload_len` | `uint16`, big-endian |
 | 70 | 32 | `checksum` | SHA-256 binaire |
 | 102 | … | `payload` | `payload_len` octets |
@@ -53,25 +42,28 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 
 | Valeur | Type | Payload |
 |---:|---|---|
-| 0 | `HELLO` | JSON `helloPayload` |
+| 0 | `HELLO` | `[mode u8][name_len u8][name]` |
 | 1 | `PING` | vide |
-| 2 | `PONG` | vide |
+| 2 | `PONG` | `int64` UnixNano |
 | 3 | `MSG` | texte UTF-8 brut |
-| 4 | `MSG_ACK` | checksum hexadécimal ASCII |
+| 4 | `MSG_ACK` | checksum binaire 32 octets |
 | 5 | `PEERS` | vide pour l'instant |
-| 6 | `HELLO_ACK` | JSON `helloPayload` |
-| 7 | `REJECT` | JSON `rejectPayload` |
+| 6 | `HELLO_ACK` | `[mode u8][name_len u8][name]` |
+| 7 | `REJECT` | code `u8` |
 
 ### `HELLO` et `HELLO_ACK`
 
-Le payload reste le JSON actuel :
+Payload binaire :
 
-```json
-{"type":"node","name":"alice"}
-```
+| Offset | Taille | Champ |
+|---:|---:|---|
+| 0 | 1 | `mode` : `0` = `node`, `1` = `headless` |
+| 1 | 1 | `name_len` |
+| 2 | … | `name` UTF-8, `name_len` octets |
 
-- `type` vaut `node` ou `headless` ;
-- `name` est le nom d'affichage UTF-8, 16 octets maximum.
+`name_len` vaut au maximum **16**. Un payload dont `name_len` ne correspond pas
+à la longueur reçue, dont le mode est inconnu ou dont le nom n'est pas de
+l'UTF-8 valide est rejeté.
 
 Les noms ne sont pas répétés dans le header. Les identifiants du header sont
 des fingerprints du endpoint.
@@ -82,19 +74,19 @@ Le payload est le texte brut UTF-8, sans échappement JSON. Un message de 1
 octet donne donc un paquet de 103 octets, et 1150 octets de texte donnent
 1252 octets.
 
-### `MSG_ACK`
+### `PONG`
 
-Le payload contient le checksum du `MSG` acquitté, sous forme **hexadécimale
-ASCII** (64 octets), comme dans l'ancien format. C'est un choix de transition :
-il pourra devenir 32 octets binaires dans une version ultérieure.
+Le payload est l'horodatage du `PING` correspondant, en `int64` UnixNano
+big-endian : **8 octets**. Le nœud qui reçoit le `PONG` calcule le RTT avec cet
+horodatage, sans parsing de chaîne.
 
 ### `REJECT`
 
-Le payload reste le JSON actuel :
+Le payload est un code `u8` :
 
-```json
-{"reason":"unknown_peer"}
-```
+| Valeur | Raison |
+|---:|---|
+| 0 | `unknown_peer` |
 
 ### `PEERS`
 
@@ -102,7 +94,7 @@ Payload vide pour l'instant.
 
 ## Identifiants
 
-En v0, `sender_id` et `recipient_id` sont des fingerprints de 16 octets du
+En v1, `sender_id` et `recipient_id` sont des fingerprints de 16 octets du
 endpoint canonique `ip:port` :
 
 ```text
@@ -119,7 +111,7 @@ Un `recipient_id` entièrement nul est autorisé lorsque le destinataire n'est
 pas encore connu, notamment pour un premier `HELLO`.
 
 Les identifiants ne sont actuellement ni des clés publiques ni des identités
-cryptographiques. En v1, ils deviendront des fingerprints de clés publiques.
+cryptographiques. Dans une version ultérieure, ils deviendront des fingerprints de clés publiques.
 
 ## Checksum
 
@@ -131,8 +123,7 @@ header avec le champ checksum mis à zéro || payload
 
 Le calcul couvre donc également `magic`, `version`, `type`, `flags`,
 `sender_id`, `recipient_id`, `timestamp`, `seq`, `nonce`, `payload_len` et le
-payload. Contrairement au checksum JSON historique, un changement de type ou
-de flags est détecté.
+payload. Un changement de type ou de flags est donc détecté.
 
 Le checksum est un contrôle d'intégrité et de déduplication. Ce n'est **pas**
 une authentification : il n'est pas clé. La signature et le chiffrement
@@ -167,24 +158,14 @@ entraîne le drop du paquet.
 | Header | 102 |
 | Payload maximal | 1150 |
 | Enveloppe maximale | 1252 |
-| `PING` / `PONG` | 102 |
+| `PING` | 102 |
+| `PONG` | 110 |
+| `MSG_ACK` | 134 |
+| `HELLO` vide | 104 |
 | `MSG` minimal | 103 |
 | `MSG` maximal | 1252 |
 | Paquet IPv6 sur wire | 1300 |
 | Paquet IPv4 sur wire | 1280 |
-
-## Comparaison avec JSON
-
-Le format JSON historique est conservé pour comparaison :
-
-- `envelope.BinaryFormat = false` émet le JSON ;
-- le récepteur accepte JSON et binaire ;
-- le checksum JSON couvre `sender + recipient + payload + timestamp` ;
-- le compteur de l'UI compte l'enveloppe du format actif : 102 + payload en
-  binaire, ou la taille JSON échappée en mode JSON.
-
-Le format binaire supprime l'échappement JSON : 1150 octets de texte sont
-toujours possibles, quels que soient les caractères.
 
 ## Exemple de référence
 
@@ -195,18 +176,18 @@ Enveloppe `MSG`, payload `"hello"`, sender `127.0.0.1:34568`, recipient
 sender_id    = 6809520dda99f7e7a03ee2987eed2fbb
 recipient_id = ef4f562c97008377bb8f1b1d9554e97e
 timestamp_ns = 1796428800000000000
-checksum     = c2a36e9396c960603b3bbe24a9ac95b20d7903a3feff1d62a0af63e980aaa015
+checksum     = d0c03f29a60db5e93f5741e6c25d3410b083adef9f29d7f2663054255d517aa4
 ```
 
 Le paquet complet (107 octets) est :
 
 ```text
-55434854000300006809520dda99f7e7a03ee2987eed2fbbef4f562c97008377bb8f1b1d9554e97e18ee3279c848000000000000000000000000000000000000000000000005c2a36e9396c960603b3bbe24a9ac95b20d7903a3feff1d62a0af63e980aaa01568656c6c6f
+55434854010300006809520dda99f7e7a03ee2987eed2fbbef4f562c97008377bb8f1b1d9554e97e18ee3279c848000000000000000000000000000000000000000000000005d0c03f29a60db5e93f5741e6c25d3410b083adef9f29d7f2663054255d517aa468656c6c6f
 ```
 
 ## Évolutions prévues
 
-Une version `1` pourra réutiliser le même header avec :
+Une version `2` pourra réutiliser le même header avec :
 
 - `sender_id`/`recipient_id` = fingerprints de clés publiques ;
 - `flags` avec un bit `encrypted` et un bit `signed` ;
@@ -216,4 +197,4 @@ Une version `1` pourra réutiliser le même header avec :
 
 Le checksum pourra alors devenir un tag d’authentification ou être conservé
 pour la déduplication, selon le protocole crypto retenu. Ce n’est pas encore
-implémenté ; v0 utilise uniquement le checksum SHA-256 et un nonce nul.
+implémenté ; v1 utilise uniquement le checksum SHA-256 et un nonce nul.

@@ -123,10 +123,8 @@ func TestServerRejectsUnknownEnvelope(t *testing.T) {
 	defer client.Close()
 
 	ping := envelope.New(envelope.PING)
-	ping.Sender = "mallory"
-	ping.Recipient = "alice"
-	ping.SetChecksum()
-	data, err := ping.MarshalJSON()
+	ping.SenderID = envelope.Fingerprint(client.LocalAddr().String())
+	data, err := ping.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal ping: %v", err)
 	}
@@ -148,22 +146,11 @@ func TestServerRejectsUnknownEnvelope(t *testing.T) {
 		t.Fatalf("read reject: %v", err)
 	}
 	var rejection envelope.Envelope
-	isBinary := len(buf) >= len(envelope.BinaryMagic) &&
-		string(buf[:len(envelope.BinaryMagic)]) == envelope.BinaryMagic
-	if isBinary {
-		if err := rejection.UnmarshalBinary(buf[:n]); err != nil {
-			t.Fatalf("unmarshal binary reject: %v", err)
-		}
-		if err := rejection.ValidateBinary(); err != nil {
-			t.Fatalf("invalid binary REJECT checksum: %v", err)
-		}
-	} else {
-		if err := rejection.UnmarshalJSON(buf[:n]); err != nil {
-			t.Fatalf("unmarshal reject: %v", err)
-		}
-		if err := rejection.Validate(); err != nil {
-			t.Fatalf("invalid REJECT checksum: %v", err)
-		}
+	if err := rejection.UnmarshalBinary(buf[:n]); err != nil {
+		t.Fatalf("unmarshal binary reject: %v", err)
+	}
+	if err := rejection.ValidateBinary(); err != nil {
+		t.Fatalf("invalid binary REJECT checksum: %v", err)
 	}
 	if rejection.Type != envelope.REJECT {
 		t.Fatalf("response type = %s, want REJECT", rejection.Type.String())
@@ -326,9 +313,15 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 	if _, err := conn.Write([]byte(oversized)); err != nil {
 		t.Fatalf("write oversized failed: %v", err)
 	}
-	// Small message must be recorded.
+	// A valid binary message must be recorded.
 	small := strings.Repeat("a", 100)
-	if _, err := conn.Write([]byte(small)); err != nil {
+	msg := &envelope.Envelope{Type: envelope.MSG, Payload: []byte(small)}
+	msg.SenderID = envelope.Fingerprint(conn.LocalAddr().String())
+	data, err := msg.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal small message: %v", err)
+	}
+	if _, err := conn.Write(data); err != nil {
 		t.Fatalf("write small failed: %v", err)
 	}
 
@@ -346,5 +339,36 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 			t.Fatal("small message was not recorded")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestServerDropsNonBinaryDatagram verifies UDP datagrams that are not binary
+// envelopes are ignored and never stored as chat.
+func TestServerDropsNonBinaryDatagram(t *testing.T) {
+	rec := &recordingRecorder{}
+	srv, err := server.New(0, rec, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	conn, err := net.Dial("udp", srv.Conn.LocalAddr().String())
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	if err := srv.Connect(conn.LocalAddr().String()); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+
+	if _, err := conn.Write([]byte("not-an-envelope")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	if got := rec.snapshot(); len(got) != 0 {
+		t.Fatalf("non-binary datagram must not be stored: %q", got)
 	}
 }

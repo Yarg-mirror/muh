@@ -100,7 +100,7 @@ func TestBinaryRejectsMalformedData(t *testing.T) {
 	cases := map[string][]byte{
 		"short":   data[:BinaryHeaderSize-1],
 		"magic":   append([]byte("XXXX"), data[4:]...),
-		"version": append(append([]byte(nil), data[:4]...), append([]byte{1}, data[5:]...)...),
+		"version": append(append([]byte(nil), data[:4]...), append([]byte{BinaryVersion + 1}, data[5:]...)...),
 		"length":  data[:len(data)-1],
 	}
 	for name, input := range cases {

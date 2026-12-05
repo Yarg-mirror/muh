@@ -4,22 +4,17 @@ import (
 	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/store"
 )
 
-func messageEnvelopeLen(sender, recipient, text string) int {
+func messageEnvelopeLen(text string) int {
 	e := &envelope.Envelope{
-		Type:      envelope.MSG,
-		Payload:   []byte(text),
-		Sender:    sender,
-		Recipient: recipient,
-		Timestamp: time.Date(2026, 12, 4, 12, 34, 56, 123456789, time.UTC),
+		Type:    envelope.MSG,
+		Payload: []byte(text),
 	}
-	e.SetChecksum()
-	data, err := e.MarshalJSON()
+	data, err := e.MarshalBinary()
 	if err != nil {
 		panic(err)
 	}
@@ -27,32 +22,26 @@ func messageEnvelopeLen(sender, recipient, text string) int {
 }
 
 func TestMaxMessageEnvelopeBoundaries(t *testing.T) {
-	sender := strings.Repeat("a", MaxNameSize)
-	recipient := strings.Repeat("b", MaxNameSize)
-
-	if got := messageEnvelopeLen(sender, recipient, "a"); got != 218 {
-		t.Fatalf("minimum envelope = %d, want 218", got)
+	if got := messageEnvelopeLen("a"); got != envelope.BinaryHeaderSize+1 {
+		t.Fatalf("minimum envelope = %d, want %d",
+			got, envelope.BinaryHeaderSize+1)
 	}
-	if got := messageEnvelopeLen(sender, recipient, strings.Repeat("a", 1035)); got != MaxMessageSize {
-		t.Fatalf("best-case limit envelope = %d, want %d", got, MaxMessageSize)
+	if got := messageEnvelopeLen(strings.Repeat("a", envelope.BinaryMaxPayload)); got != MaxMessageSize {
+		t.Fatalf("payload limit envelope = %d, want %d", got, MaxMessageSize)
 	}
-	if got := messageEnvelopeLen(sender, recipient, strings.Repeat("a", 1036)); got <= MaxMessageSize {
-		t.Fatalf("1036 ASCII bytes must not fit: envelope = %d", got)
+	tooBig := &envelope.Envelope{
+		Type:    envelope.MSG,
+		Payload: []byte(strings.Repeat("a", envelope.BinaryMaxPayload+1)),
 	}
-
-	if got := messageEnvelopeLen(sender, recipient, strings.Repeat("<", 172)); got > MaxMessageSize {
-		t.Fatalf("172 worst-case bytes must fit: envelope = %d", got)
-	}
-	if got := messageEnvelopeLen(sender, recipient, strings.Repeat("<", 173)); got <= MaxMessageSize {
-		t.Fatalf("173 worst-case bytes must not fit: envelope = %d", got)
+	if _, err := tooBig.MarshalBinary(); err == nil {
+		t.Fatal("one byte above the payload limit must not encode")
 	}
 
-	mixed := strings.Repeat("<", 172) + strings.Repeat("a", 3)
-	if got := messageEnvelopeLen(sender, recipient, mixed); got != MaxMessageSize {
-		t.Fatalf("mixed limit envelope = %d, want %d", got, MaxMessageSize)
-	}
-	if got := messageEnvelopeLen(sender, recipient, mixed+"a"); got <= MaxMessageSize {
-		t.Fatalf("one extra mixed byte must not fit: envelope = %d", got)
+	// The limit counts UTF-8 bytes, not characters.
+	twoByte := strings.Repeat("é", envelope.BinaryMaxPayload/2)
+	if got := messageEnvelopeLen(twoByte); got != MaxMessageSize {
+		t.Fatalf("two-byte payload limit envelope = %d, want %d",
+			got, MaxMessageSize)
 	}
 }
 

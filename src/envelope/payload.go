@@ -1,0 +1,155 @@
+package envelope
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+	"unicode/utf8"
+)
+
+// MaxNameSize is the maximum node-name size in bytes.
+const MaxNameSize = 16
+
+// Node modes carried by HELLO payloads.
+const (
+	ModeNode uint8 = iota
+	ModeHeadless
+)
+
+// Reject reasons carried by REJECT payloads.
+const (
+	RejectUnknownPeer uint8 = iota
+)
+
+// HELLO payload: [mode u8][name_len u8][name bytes].
+const helloHeaderSize = 2
+
+// EncodeHello builds a HELLO or HELLO_ACK payload.
+func EncodeHello(mode, name string) ([]byte, error) {
+	b, err := modeByte(mode)
+	if err != nil {
+		return nil, err
+	}
+	if len(name) > MaxNameSize {
+		return nil, fmt.Errorf("name exceeds %d bytes", MaxNameSize)
+	}
+	if !utf8.ValidString(name) {
+		return nil, errors.New("name must be valid UTF-8")
+	}
+	out := make([]byte, helloHeaderSize+len(name))
+	out[0] = b
+	out[1] = byte(len(name))
+	copy(out[helloHeaderSize:], name)
+	return out, nil
+}
+
+// DecodeHello parses a HELLO or HELLO_ACK payload.
+func DecodeHello(payload []byte) (mode, name string, err error) {
+	if len(payload) < helloHeaderSize {
+		return "", "", fmt.Errorf("hello payload too short: %d bytes", len(payload))
+	}
+	nameLen := int(payload[1])
+	if nameLen > MaxNameSize {
+		return "", "", fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
+	}
+	if len(payload) != helloHeaderSize+nameLen {
+		return "", "", fmt.Errorf("hello length %d does not match name %d",
+			len(payload), nameLen)
+	}
+	mode, err = modeName(payload[0])
+	if err != nil {
+		return "", "", err
+	}
+	name = string(payload[helloHeaderSize:])
+	if !utf8.ValidString(name) {
+		return "", "", errors.New("hello name must be valid UTF-8")
+	}
+	return mode, name, nil
+}
+
+func modeByte(mode string) (uint8, error) {
+	switch mode {
+	case "node":
+		return ModeNode, nil
+	case "headless":
+		return ModeHeadless, nil
+	}
+	return 0, fmt.Errorf("invalid hello mode %q", mode)
+}
+
+func modeName(b uint8) (string, error) {
+	switch b {
+	case ModeNode:
+		return "node", nil
+	case ModeHeadless:
+		return "headless", nil
+	}
+	return "", fmt.Errorf("invalid hello mode %d", b)
+}
+
+// EncodePong builds a PONG payload carrying the ping timestamp.
+func EncodePong(t time.Time) []byte {
+	out := make([]byte, 8)
+	binary.BigEndian.PutUint64(out, uint64(t.UTC().UnixNano()))
+	return out
+}
+
+// DecodePong parses a PONG payload.
+func DecodePong(payload []byte) (time.Time, error) {
+	if len(payload) != 8 {
+		return time.Time{}, fmt.Errorf("pong payload must be 8 bytes, got %d",
+			len(payload))
+	}
+	return time.Unix(0, int64(binary.BigEndian.Uint64(payload))).UTC(), nil
+}
+
+// EncodeAck builds a MSG_ACK payload from a hex checksum.
+func EncodeAck(checksum string) ([]byte, error) {
+	raw, err := hex.DecodeString(checksum)
+	if err != nil {
+		return nil, fmt.Errorf("decode ack checksum: %w", err)
+	}
+	if len(raw) != 32 {
+		return nil, fmt.Errorf("ack checksum must be 32 bytes, got %d", len(raw))
+	}
+	return raw, nil
+}
+
+// DecodeAck parses a MSG_ACK payload and returns the hex checksum.
+func DecodeAck(payload []byte) (string, error) {
+	if len(payload) != 32 {
+		return "", fmt.Errorf("ack payload must be 32 bytes, got %d",
+			len(payload))
+	}
+	return hex.EncodeToString(payload), nil
+}
+
+// EncodeReject builds a REJECT payload.
+func EncodeReject(reason uint8) ([]byte, error) {
+	if reason > RejectUnknownPeer {
+		return nil, fmt.Errorf("invalid reject reason %d", reason)
+	}
+	return []byte{reason}, nil
+}
+
+// DecodeReject parses a REJECT payload.
+func DecodeReject(payload []byte) (uint8, error) {
+	if len(payload) != 1 {
+		return 0, fmt.Errorf("reject payload must be 1 byte, got %d",
+			len(payload))
+	}
+	if payload[0] > RejectUnknownPeer {
+		return 0, fmt.Errorf("invalid reject reason %d", payload[0])
+	}
+	return payload[0], nil
+}
+
+// RejectReasonName returns the log name of a reject reason.
+func RejectReasonName(reason uint8) string {
+	if reason == RejectUnknownPeer {
+		return "unknown_peer"
+	}
+	return "unknown"
+}

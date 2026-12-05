@@ -20,10 +20,7 @@ import (
 const MaxMessageSize = 1252
 
 // MaxNameSize is the maximum node-name size in bytes.
-const MaxNameSize = 16
-
-// BinaryFormat mirrors the wire-format switch for the web client.
-const BinaryFormat = envelope.BinaryFormat
+const MaxNameSize = envelope.MaxNameSize
 
 const maxUDPPayload = 65535
 
@@ -111,15 +108,6 @@ type peer struct {
 	lastHello    time.Time
 	missed       int
 	rtt          time.Duration
-}
-
-type helloPayload struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
-}
-
-type rejectPayload struct {
-	Reason string `json:"reason"`
 }
 
 type Server struct {
@@ -218,45 +206,29 @@ func (s *Server) Serve() {
 			continue
 		}
 
-		env, isBinary, err := decodeEnvelope(buf[:n])
+		env, err := decodeEnvelope(buf[:n])
 		if err != nil {
-			if isBinary {
-				log.Warn("invalid binary envelope, dropping message",
-					"remote", remote.String(), "error", err)
-				continue
-			}
-			if !s.touchPeer(remote) {
-				log.Warn("rejected non-envelope message from unknown peer",
-					"remote", remote.String(), "bytes", n)
-				s.sendReject(remote, "unknown_peer")
-				continue
-			}
-			log.Debug("received non-envelope message, treating as chat", "remote", remote.String(), "bytes", n)
-			s.handleRaw(remote, string(buf[:n]))
+			log.Warn("invalid binary envelope, dropping message",
+				"remote", remote.String(), "error", err)
 			continue
 		}
 
-		if isBinary {
-			if err := env.ValidateBinary(); err != nil {
-				log.Warn("invalid binary envelope checksum, dropping message",
-					"remote", remote.String(), "error", err)
-				continue
-			}
-			env.Sender = s.peerLabel(remote.String())
-			env.Recipient = s.name
-			if env.SenderID != envelope.Fingerprint(remote.String()) {
-				log.Warn("sender fingerprint mismatch, dropping message",
-					"remote", remote.String())
-				continue
-			}
-			localID := envelope.Fingerprint(s.localAddressFor(remote).String())
-			if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
-				log.Warn("recipient fingerprint mismatch, dropping message",
-					"remote", remote.String())
-				continue
-			}
-		} else if err := env.Validate(); err != nil {
-			log.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
+		if err := env.ValidateBinary(); err != nil {
+			log.Warn("invalid binary envelope checksum, dropping message",
+				"remote", remote.String(), "error", err)
+			continue
+		}
+		env.Sender = s.peerLabel(remote.String())
+		env.Recipient = s.name
+		if env.SenderID != envelope.Fingerprint(remote.String()) {
+			log.Warn("sender fingerprint mismatch, dropping message",
+				"remote", remote.String())
+			continue
+		}
+		localID := envelope.Fingerprint(s.localAddressFor(remote).String())
+		if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
+			log.Warn("recipient fingerprint mismatch, dropping message",
+				"remote", remote.String())
 			continue
 		}
 
@@ -265,7 +237,7 @@ func (s *Server) Serve() {
 			if env.Type != envelope.REJECT {
 				log.Warn("rejected envelope from unknown peer",
 					"remote", remote.String(), "type", env.Type.String())
-				s.sendReject(remote, "unknown_peer")
+				s.sendReject(remote, envelope.RejectUnknownPeer)
 			} else {
 				log.Warn("dropped REJECT from unknown peer", "remote", remote.String())
 			}
@@ -281,34 +253,34 @@ func (s *Server) Serve() {
 		case envelope.PING:
 			log.Debug("PING received", "remote", remote.String())
 			pong := envelope.New(envelope.PONG)
-			pong.Payload = []byte(env.Timestamp.Format(time.RFC3339Nano))
+			pong.Payload = envelope.EncodePong(env.Timestamp)
 			if err := s.send(remote, pong); err != nil {
 				log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 			}
 		case envelope.PONG:
 			log.Debug("PONG received", "remote", remote.String())
-			if tsStr := string(env.Payload); tsStr != "" {
-				if t, err := time.Parse(time.RFC3339Nano, tsStr); err == nil {
-					rtt := time.Since(t)
-					s.mu.Lock()
-					p, ok := s.peers[remote.String()]
-					if ok {
-						p.rtt = rtt
-						changed := PeerInfo{
-							Address: remote.String(),
-							Name:    p.name,
-							Mode:    p.mode,
-							Status:  peerStatus(p.missed),
-							Latency: formatDuration(p.rtt),
-						}
-						s.publish(EventPeer, changed)
-					}
-					s.mu.Unlock()
-					log.Debug("RTT measured", "remote", remote.String(), "rtt", formatDuration(rtt))
-				} else {
-					log.Warn("PONG timestamp invalid, ignored", "remote", remote.String())
-				}
+			t, err := envelope.DecodePong(env.Payload)
+			if err != nil {
+				log.Warn("invalid PONG payload, ignored",
+					"remote", remote.String(), "error", err)
+				break
 			}
+			rtt := time.Since(t)
+			s.mu.Lock()
+			p, ok := s.peers[remote.String()]
+			if ok {
+				p.rtt = rtt
+				changed := PeerInfo{
+					Address: remote.String(),
+					Name:    p.name,
+					Mode:    p.mode,
+					Status:  peerStatus(p.missed),
+					Latency: formatDuration(p.rtt),
+				}
+				s.publish(EventPeer, changed)
+			}
+			s.mu.Unlock()
+			log.Debug("RTT measured", "remote", remote.String(), "rtt", formatDuration(rtt))
 		case envelope.MSG:
 			if env.Payload != nil && env.Sender != "" {
 				recipient := env.Recipient
@@ -318,9 +290,15 @@ func (s *Server) Serve() {
 				raw := append([]byte(nil), buf[:n]...)
 				s.recordIfChat(env.Sender, recipient, string(env.Payload),
 					env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
+				ackData, err := envelope.EncodeAck(env.Checksum)
+				if err != nil {
+					log.Error("failed to encode MSG_ACK payload",
+						"remote", remote.String(), "error", err)
+					break
+				}
 				ackEnv := envelope.New(envelope.MSG_ACK)
 				ackEnv.Recipient = env.Sender
-				ackEnv.Payload = []byte(env.Checksum)
+				ackEnv.Payload = ackData
 				if err := s.send(remote, ackEnv); err != nil {
 					log.Error("failed to send MSG_ACK", "remote", remote.String(), "error", err)
 				} else {
@@ -329,18 +307,26 @@ func (s *Server) Serve() {
 				}
 			}
 		case envelope.MSG_ACK:
-			checksum := string(env.Payload)
-			if checksum != "" {
-				s.markDelivered(checksum)
+			checksum, err := envelope.DecodeAck(env.Payload)
+			if err != nil {
+				log.Warn("invalid MSG_ACK payload",
+					"remote", remote.String(), "error", err)
+				break
 			}
+			s.markDelivered(checksum)
 		case envelope.PEERS:
 			log.Debug("PEERS received", "remote", remote.String())
 		case envelope.REJECT:
-			var rejection rejectPayload
-			_ = json.Unmarshal(env.Payload, &rejection)
+			reason, err := envelope.DecodeReject(env.Payload)
+			if err != nil {
+				log.Warn("invalid REJECT payload",
+					"remote", remote.String(), "error", err)
+				break
+			}
+			reasonName := envelope.RejectReasonName(reason)
 			log.Debug("REJECT received", "remote", remote.String(),
-				"reason", rejection.Reason)
-			s.handleReject(remote, rejection.Reason)
+				"reason", reasonName)
+			s.handleReject(remote, reasonName)
 		default:
 			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 		}
@@ -390,7 +376,7 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 				"remote", remote.String(), "checksum", msg.Checksum)
 			continue
 		}
-		env, isBinary, err := decodeEnvelope(msg.RawEnvelope)
+		env, err := decodeEnvelope(msg.RawEnvelope)
 		if err != nil {
 			log.Warn("cannot parse pending envelope", "remote", remote.String(),
 				"checksum", msg.Checksum, "error", err)
@@ -401,14 +387,8 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 				"remote", remote.String(), "checksum", msg.Checksum)
 			continue
 		}
-		if isBinary {
-			if err := env.ValidateBinary(); err != nil {
-				log.Warn("pending binary checksum is invalid",
-					"remote", remote.String(), "checksum", msg.Checksum, "error", err)
-				continue
-			}
-		} else if err := env.Validate(); err != nil {
-			log.Warn("pending envelope checksum is invalid",
+		if err := env.ValidateBinary(); err != nil {
+			log.Warn("pending binary checksum is invalid",
 				"remote", remote.String(), "checksum", msg.Checksum, "error", err)
 			continue
 		}
@@ -465,27 +445,23 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string) {
 	name := env.Sender
 	mode := ""
-	var hello helloPayload
-	if err := json.Unmarshal(env.Payload, &hello); err != nil {
+	helloMode, helloName, err := envelope.DecodeHello(env.Payload)
+	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
 	} else {
-		if hello.Name != "" {
-			name = hello.Name
+		if helloName != "" {
+			name = helloName
 		}
-		if hello.Type == ModeNode || hello.Type == ModeHeadless {
-			mode = hello.Type
-		} else if hello.Type != "" {
-			log.Warn("invalid HELLO mode", "remote", remote.String(), "mode", hello.Type)
-		}
+		mode = helloMode
 	}
 	s.learnPeer(remote, name, mode)
 	return name, mode
 }
 
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
-	payload, err := json.Marshal(helloPayload{Type: s.mode, Name: s.name})
+	payload, err := envelope.EncodeHello(s.mode, s.name)
 	if err != nil {
-		return fmt.Errorf("marshal HELLO payload: %w", err)
+		return fmt.Errorf("encode HELLO payload: %w", err)
 	}
 	env := envelope.New(typ)
 	env.Payload = payload
@@ -571,28 +547,13 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	}
 }
 
-func (s *Server) handleRaw(remote *net.UDPAddr, msg string) {
-	log.Debug("legacy raw message received", "remote", remote.String(), "bytes", len(msg))
-	switch msg {
-	case "ping":
-		if err := s.Respond(remote, []byte("pong")); err != nil {
-			log.Error("failed to respond to ping", "remote", remote.String(), "error", err)
-		}
-	case "pong":
-	default:
-		if len(msg) > MaxMessageSize {
-			return
-		}
-		s.recordIfChat(s.peerLabel(remote.String()), s.name, msg, "", "", nil)
-	}
-}
-
 func (s *Server) SendMsg(server string, msg string) error {
 	if msg == "" {
 		return fmt.Errorf("message must not be empty")
 	}
-	if len(msg) > MaxMessageSize {
-		return fmt.Errorf("message exceeds max size %d", MaxMessageSize)
+	if len(msg) > envelope.BinaryMaxPayload {
+		return fmt.Errorf("message exceeds max payload size %d",
+			envelope.BinaryMaxPayload)
 	}
 
 	s.mu.RLock()
@@ -614,9 +575,6 @@ func (s *Server) SendMsg(server string, msg string) error {
 	data, err := s.encodeEnvelope(peer.addr, env)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
-	}
-	if len(data) > MaxMessageSize {
-		return fmt.Errorf("message envelope exceeds max size %d", MaxMessageSize)
 	}
 
 	// Record before writing: a MSG_ACK can arrive immediately and must find the row.
@@ -744,10 +702,6 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			log.Error("failed to encode ping", "peer", target.key, "error", err)
 			continue
 		}
-		if len(data) > MaxMessageSize {
-			log.Error("ping envelope exceeds max size", "peer", target.key)
-			continue
-		}
 		if _, err := s.Conn.WriteToUDP(data, target.addr); err != nil {
 			log.Error("failed to send ping", "peer", target.key, "error", err)
 		} else {
@@ -788,32 +742,21 @@ func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
 }
 
 func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
-	if envelope.BinaryFormat {
-		env.SenderID = s.endpointID(remote)
-		env.RecipientID = envelope.Fingerprint(remote.String())
-		return env.MarshalBinary()
-	}
-	env.SetChecksum()
-	return env.MarshalJSON()
+	env.SenderID = s.endpointID(remote)
+	env.RecipientID = envelope.Fingerprint(remote.String())
+	return env.MarshalBinary()
 }
 
-// decodeEnvelope accepts both wire formats during the comparison phase.
-func decodeEnvelope(data []byte) (*envelope.Envelope, bool, error) {
+// decodeEnvelope parses the binary UDP envelope format.
+func decodeEnvelope(data []byte) (*envelope.Envelope, error) {
 	env := &envelope.Envelope{}
-	if len(data) >= len(envelope.BinaryMagic) &&
-		string(data[:len(envelope.BinaryMagic)]) == envelope.BinaryMagic {
-		if err := env.UnmarshalBinary(data); err != nil {
-			return nil, true, err
-		}
-		return env, true, nil
+	if err := env.UnmarshalBinary(data); err != nil {
+		return nil, err
 	}
-	if err := env.UnmarshalJSON(data); err != nil {
-		return nil, false, err
-	}
-	return env, false, nil
+	return env, nil
 }
 
-// send fills the envelope sender, recipient and checksum, then writes it.
+// send fills the envelope sender and recipient, then writes the binary envelope.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name
 	if env.Recipient == "" {
@@ -822,9 +765,6 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	data, err := s.encodeEnvelope(remote, env)
 	if err != nil {
 		return fmt.Errorf("marshal envelope: %w", err)
-	}
-	if len(data) > MaxMessageSize {
-		return fmt.Errorf("envelope exceeds max size %d", MaxMessageSize)
 	}
 	return s.Respond(remote, data)
 }
@@ -914,10 +854,10 @@ func (s *Server) touchPeer(addr *net.UDPAddr) bool {
 }
 
 // sendReject tells an unknown peer why its envelope was not accepted.
-func (s *Server) sendReject(remote *net.UDPAddr, reason string) {
-	payload, err := json.Marshal(rejectPayload{Reason: reason})
+func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
+	payload, err := envelope.EncodeReject(reason)
 	if err != nil {
-		log.Error("failed to marshal REJECT payload", "error", err)
+		log.Error("failed to encode REJECT payload", "error", err)
 		return
 	}
 	env := envelope.New(envelope.REJECT)

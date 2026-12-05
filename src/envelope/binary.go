@@ -9,16 +9,11 @@ import (
 	"time"
 )
 
-// BinaryFormat selects the UDP wire format. Set to false to emit legacy JSON.
-// The receiver accepts both formats during the comparison phase.
-const BinaryFormat = true
-
 const (
-	BinaryMagic       = "UCHT"
-	BinaryVersion     = 0
-	BinaryHeaderSize  = 102
-	BinaryMaxPayload  = 1252 - BinaryHeaderSize
-	BinaryMaxDatagram = 1252
+	BinaryMagic      = "UCHT"
+	BinaryVersion    = 1
+	BinaryHeaderSize = 102
+	BinaryMaxPayload = 1252 - BinaryHeaderSize
 )
 
 // Fingerprint returns the 16-byte identifier used for endpoints in v0 and
