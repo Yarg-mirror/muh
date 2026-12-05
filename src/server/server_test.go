@@ -10,6 +10,7 @@ import (
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
 )
 
 func TestServerNew(t *testing.T) {
@@ -223,11 +224,11 @@ type senderRecorder struct {
 	sender string
 }
 
-func (r *senderRecorder) Record(sender, _, _, _, _ string, _ []byte) error {
+func (r *senderRecorder) Record(sender, _, _, _, _ string, _ []byte) (store.Message, bool, error) {
 	r.mu.Lock()
 	r.sender = sender
 	r.mu.Unlock()
-	return nil
+	return store.Message{Sender: sender}, true, nil
 }
 
 func (r *senderRecorder) Deliver(string) error { return nil }
@@ -244,11 +245,17 @@ type recordingRecorder struct {
 	msgs []string
 }
 
-func (r *recordingRecorder) Record(_, _, message, checksum, _ string, _ []byte) error {
+func (r *recordingRecorder) Record(sender, recipient, message, checksum, sentAt string, _ []byte) (store.Message, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.msgs = append(r.msgs, message)
-	return nil
+	return store.Message{
+		Sender:    sender,
+		Recipient: recipient,
+		Message:   message,
+		Checksum:  checksum,
+		SentAt:    sentAt,
+	}, true, nil
 }
 
 func (r *recordingRecorder) Deliver(checksum string) error {

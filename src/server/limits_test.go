@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/store"
 )
 
 func messageEnvelopeLen(sender, recipient, text string) int {
@@ -103,9 +104,15 @@ type limitRecorder struct {
 	msgs []string
 }
 
-func (r *limitRecorder) Record(_, _, message, _, _ string, _ []byte) error {
+func (r *limitRecorder) Record(sender, recipient, message, checksum, sentAt string, _ []byte) (store.Message, bool, error) {
 	r.msgs = append(r.msgs, message)
-	return nil
+	return store.Message{
+		Sender:    sender,
+		Recipient: recipient,
+		Message:   message,
+		Checksum:  checksum,
+		SentAt:    sentAt,
+	}, true, nil
 }
 
 func (r *limitRecorder) Deliver(string) error { return nil }

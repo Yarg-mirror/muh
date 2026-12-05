@@ -145,6 +145,14 @@ button:active { filter: brightness(0.95); }
 
 .feed { display: flex; flex-direction: column; }
 
+.refresh {
+  align-self: flex-start;
+  margin-top: 0;
+  padding: 0.4rem 0.8rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
 .messages {
   list-style: none;
   margin: 0;

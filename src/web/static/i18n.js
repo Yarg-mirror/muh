@@ -3,6 +3,7 @@
 const I18N = {
   fr: {
     "common.logs": "Journaux",
+    "common.docs": "Documentation",
     "common.back_to_chat": "← Retour au chat",
 
     "chat.page_title": "uchat — discussion décentralisée",
@@ -30,6 +31,10 @@ const I18N = {
     "chat.sent_to": "Message envoyé à {peer}.",
     "chat.send_failed": "Échec de l'envoi : {error}",
     "chat.load_failed": "Échec du chargement : {error}",
+    "chat.refresh": "Rafraîchir",
+    "chat.live": "Mises à jour en direct connectées.",
+    "chat.stream_lost": "Mises à jour en direct indisponibles ; reconnexion…",
+    "chat.stream_unsupported": "Ce navigateur ne prend pas en charge les mises à jour en direct.",
     "chat.delivered": "livré",
     "chat.pending_ack": "en attente de MSG_ACK",
     "chat.checksum": "somme de contrôle : {checksum}",
@@ -50,6 +55,9 @@ const I18N = {
     "logs.loading": "Chargement…",
     "logs.empty": "Aucun événement pour le moment.",
     "logs.load_failed": "Échec du chargement des journaux : {error}",
+    "logs.live": "Mises à jour en direct connectées.",
+    "logs.stream_lost": "Mises à jour en direct indisponibles ; reconnexion…",
+    "logs.stream_unsupported": "Ce navigateur ne prend pas en charge les mises à jour en direct.",
   },
 };
 

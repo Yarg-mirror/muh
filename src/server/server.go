@@ -75,6 +75,33 @@ type PeerInfo struct {
 	Status  string `json:"status"`
 }
 
+// UI event types published by the server.
+const (
+	EventMessage    = "message"
+	EventMessageAck = "message_ack"
+	EventPeer       = "peer"
+	EventPeers      = "peers"
+	EventLog        = "log"
+)
+
+// Event is a real-time UI event. It lives in the server package so the UDP
+// server can publish without importing web; web aliases it.
+type Event struct {
+	ID   uint64
+	Type string
+	Data json.RawMessage
+}
+
+// EventSink accepts server events. Publish must never block.
+type EventSink interface {
+	Publish(Event)
+}
+
+type ackPayload struct {
+	Checksum  string `json:"checksum"`
+	Delivered bool   `json:"delivered"`
+}
+
 type peer struct {
 	addr         *net.UDPAddr
 	name         string
@@ -99,6 +126,8 @@ type Server struct {
 	peers    map[string]*peer
 	recorder Recorder
 	mu       sync.RWMutex
+	sinkMu   sync.RWMutex
+	sink     EventSink
 	stopCh   chan struct{}
 	once     sync.Once
 	name     string
@@ -106,7 +135,7 @@ type Server struct {
 }
 
 type Recorder interface {
-	Record(sender, recipient, message, checksum, sentAt string, raw []byte) error
+	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
 	Deliver(checksum string) error
 }
 
@@ -138,6 +167,35 @@ func New(port int, recorder Recorder, name, mode string) (*Server, error) {
 	}
 	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
 	return s, nil
+}
+
+// SetEventSink installs the real-time event consumer. It may be called before
+// Serve; events published without a sink are dropped.
+func (s *Server) SetEventSink(sink EventSink) {
+	s.sinkMu.Lock()
+	s.sink = sink
+	s.sinkMu.Unlock()
+}
+
+func (s *Server) eventSink() EventSink {
+	s.sinkMu.RLock()
+	defer s.sinkMu.RUnlock()
+	return s.sink
+}
+
+// publish marshals payload and emits it. Publish never blocks on the sink, and
+// no peer lock is held by callers.
+func (s *Server) publish(kind string, payload any) {
+	sink := s.eventSink()
+	if sink == nil {
+		return
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		log.Error("failed to marshal UI event", "type", kind, "error", err)
+		return
+	}
+	sink.Publish(Event{Type: kind, Data: data})
 }
 
 func (s *Server) Serve() {
@@ -420,8 +478,12 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	now := time.Now()
 	var key string
 	found := false
+	added := false
+	var changed PeerInfo
 	for k, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+			oldName, oldMode := p.name, p.mode
+			oldStatus := peerStatus(p.missed)
 			if name != "" {
 				p.name = name
 			}
@@ -431,10 +493,17 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			p.lastActivity = now
 			p.missed = 0
 			key, found = k, true
+			if oldName != p.name || oldMode != p.mode || oldStatus != PeerStatusOnline {
+				changed = PeerInfo{
+					Address: key,
+					Name:    p.name,
+					Mode:    p.mode,
+					Status:  PeerStatusOnline,
+				}
+			}
 			break
 		}
 	}
-	added := false
 	if !found && name != "" && len(s.peers) < maxPeers {
 		copied := &net.UDPAddr{
 			IP:   append(net.IP(nil), addr.IP...),
@@ -448,6 +517,12 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			lastActivity: now,
 		}
 		key, found, added = addr.String(), true, true
+		changed = PeerInfo{
+			Address: key,
+			Name:    name,
+			Mode:    mode,
+			Status:  PeerStatusOnline,
+		}
 	}
 	s.mu.Unlock()
 
@@ -459,6 +534,9 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	default:
 		log.Warn("HELLO from unknown peer ignored: peer limit reached",
 			"remote", addr.String(), "name", name, "mode", mode)
+	}
+	if found && (added || changed.Address != "") {
+		s.publish(EventPeer, changed)
 	}
 }
 
@@ -568,8 +646,10 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 
 	var targets []pingTarget
 	var offline []string
+	var changed []PeerInfo
 	s.mu.Lock()
 	for key, p := range s.peers {
+		oldStatus := peerStatus(p.missed)
 		missed := int(now.Sub(p.lastActivity) / interval)
 		if missed <= 0 {
 			p.missed = 0
@@ -579,11 +659,27 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			if p.missed <= maxMissedPing {
 				p.missed = maxMissedPing + 1
 				offline = append(offline, key)
+				if oldStatus != PeerStatusOffline {
+					changed = append(changed, PeerInfo{
+						Address: key,
+						Name:    p.name,
+						Mode:    p.mode,
+						Status:  PeerStatusOffline,
+					})
+				}
 			}
 			continue
 		}
 		if missed > p.missed {
 			p.missed = missed
+			if status := peerStatus(missed); status != oldStatus {
+				changed = append(changed, PeerInfo{
+					Address: key,
+					Name:    p.name,
+					Mode:    p.mode,
+					Status:  status,
+				})
+			}
 			recipient := p.name
 			if recipient == "" {
 				recipient = key
@@ -598,6 +694,9 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 	s.mu.Unlock()
 
+	for _, info := range changed {
+		s.publish(EventPeer, info)
+	}
 	for _, key := range offline {
 		log.Info("peer offline", "peer", key, "missed", maxMissedPing+1)
 	}
@@ -733,6 +832,10 @@ func (s *Server) Connect(server string) error {
 	s.mu.Unlock()
 
 	log.Info("peer added", "peer", server)
+	s.publish(EventPeer, PeerInfo{
+		Address: server,
+		Status:  PeerStatusOnline,
+	})
 	if err := s.sendHello(addr, envelope.HELLO); err != nil {
 		log.Error("failed to send HELLO", "peer", server, "error", err)
 	}
@@ -742,15 +845,29 @@ func (s *Server) Connect(server string) error {
 // touchPeer resets liveness for a known peer and reports whether it exists.
 func (s *Server) touchPeer(addr *net.UDPAddr) bool {
 	now := time.Now()
+	var changed PeerInfo
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, p := range s.peers {
+	for key, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+			wasOffline := peerStatus(p.missed) != PeerStatusOnline
 			p.lastActivity = now
 			p.missed = 0
+			if wasOffline {
+				changed = PeerInfo{
+					Address: key,
+					Name:    p.name,
+					Mode:    p.mode,
+					Status:  PeerStatusOnline,
+				}
+			}
+			s.mu.Unlock()
+			if changed.Address != "" {
+				s.publish(EventPeer, changed)
+			}
 			return true
 		}
 	}
+	s.mu.Unlock()
 	return false
 }
 
@@ -829,13 +946,21 @@ func (s *Server) markDelivered(checksum string) {
 		return
 	}
 	log.Debug("message marked delivered", "checksum", checksum)
+	s.publish(EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
 }
 
 func (s *Server) recordIfChat(sender, recipient, msg, checksum, sentAt string, raw []byte) {
 	if s.recorder == nil {
 		return
 	}
-	_ = s.recorder.Record(sender, recipient, msg, checksum, sentAt, raw)
+	stored, inserted, err := s.recorder.Record(
+		sender, recipient, msg, checksum, sentAt, raw)
+	if err != nil {
+		return
+	}
+	if inserted {
+		s.publish(EventMessage, stored)
+	}
 }
 
 func (s *Server) Close() error {

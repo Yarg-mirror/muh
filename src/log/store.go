@@ -8,9 +8,10 @@ import (
 
 // Store keeps the last max JSON log records in memory.
 type Store struct {
-	mu      sync.Mutex
-	max     int
-	records []json.RawMessage
+	mu       sync.Mutex
+	max      int
+	records  []json.RawMessage
+	observer func(json.RawMessage)
 }
 
 // NewStore returns a Store retaining at most max records.
@@ -35,10 +36,21 @@ func (s *Store) Write(p []byte) (int, error) {
 	if len(s.records) == s.max {
 		copy(s.records, s.records[1:])
 		s.records[len(s.records)-1] = record
-		return len(p), nil
+	} else {
+		s.records = append(s.records, record)
 	}
-	s.records = append(s.records, record)
+	if s.observer != nil {
+		s.observer(record)
+	}
 	return len(p), nil
+}
+
+// SetObserver installs a callback invoked for every accepted JSON record. It
+// runs under the store lock and must not block.
+func (s *Store) SetObserver(observer func(json.RawMessage)) {
+	s.mu.Lock()
+	s.observer = observer
+	s.mu.Unlock()
 }
 
 // Recent returns up to n records, oldest first. n <= 0 returns all.

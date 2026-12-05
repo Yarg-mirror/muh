@@ -15,6 +15,7 @@
     <p class="tagline" data-i18n="chat.tagline">Decentralized peer-to-peer chat over UDP</p>
   <p class="node-name" id="node-name"><span data-i18n="chat.you_are">You are</span> <span>{{NODE_NAME}}</span></p>
   <a class="nav-link" href="/logs.html" data-i18n="common.logs">Logs</a>
+  <a class="nav-link" href="/docs.html" data-i18n="common.docs">Docs</a>
   </header>
 
   <main class="layout">
@@ -46,6 +47,9 @@
 
     <section class="card feed">
       <h2 data-i18n="chat.recent">Recent messages</h2>
+      <p id="stream-status" class="status" role="status" aria-live="polite"></p>
+      <button id="refresh" type="button" class="refresh" hidden
+              data-i18n="chat.refresh">Refresh</button>
       <ul id="messages" class="messages">
         <li class="empty" data-i18n="chat.no_messages">No messages yet.</li>
       </ul>

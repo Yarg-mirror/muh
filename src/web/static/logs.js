@@ -68,42 +68,127 @@ function render(entries) {
   list.scrollTop = atBottom ? list.scrollHeight : scrollTop;
 }
 
-let loading = false;
+let entries = [];
+let paused = false;
+let renderTimer = 0;
+let lastRender = 0;
+let eventSource = null;
+let fallbackTimer = 0;
+let openedOnce = false;
+
+function selectedSeconds() {
+  const select = document.getElementById('refresh');
+  return select ? Number(select.value) : 5;
+}
+
+// scheduleRender coalesces bursty log events and respects the visual cadence.
+function scheduleRender() {
+  if (paused || renderTimer) return;
+  const cadence = selectedSeconds() * 1000;
+  const wait = Math.max(250, cadence - (Date.now() - lastRender));
+  renderTimer = setTimeout(function () {
+    renderTimer = 0;
+    lastRender = Date.now();
+    render(entries);
+  }, wait);
+}
+
+function addEntry(entry) {
+  entries.push(entry);
+  if (entries.length > MAX_EVENTS) {
+    entries = entries.slice(-MAX_EVENTS);
+  }
+  scheduleRender();
+}
+
+function setStatus(text, cls) {
+  const status = document.getElementById('status');
+  if (!status) return;
+  status.textContent = text;
+  status.className = 'status ' + cls;
+}
 
 async function load() {
-  if (loading) return;
-  loading = true;
-  const status = document.getElementById('status');
   try {
     const res = await fetch('/api/v1/logs');
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    render(await res.json());
-    status.textContent = '';
-    status.className = 'status';
+    entries = (await res.json()).slice(-MAX_EVENTS);
+    setStatus('', '');
+    if (!paused) {
+      lastRender = Date.now();
+      render(entries);
+    }
   } catch (err) {
-    status.textContent = t('logs.load_failed', 'Failed to load logs: {error}', {
-      error: err.message,
-    });
-    status.className = 'status error';
-  } finally {
-    loading = false;
+    setStatus(
+      t('logs.load_failed', 'Failed to load logs: {error}', {
+        error: err.message,
+      }),
+      'error'
+    );
   }
 }
 
-let timer = 0;
-
-function schedule() {
-  clearInterval(timer);
-  const seconds = Number(document.getElementById('refresh').value);
-  if (seconds > 0) {
-    timer = setInterval(load, seconds * 1000);
+function startFallback() {
+  if (!fallbackTimer) {
+    fallbackTimer = setInterval(load, 60000);
   }
+}
+
+function stopFallback() {
+  if (fallbackTimer) {
+    clearInterval(fallbackTimer);
+    fallbackTimer = 0;
+  }
+}
+
+function startStream() {
+  if (typeof EventSource === 'undefined') {
+    setStatus(
+      t('logs.stream_unsupported', 'Live updates are not supported by this browser.'),
+      'error'
+    );
+    startFallback();
+    return;
+  }
+  eventSource = new EventSource('/api/v1/events');
+  eventSource.onopen = function () {
+    stopFallback();
+    setStatus(t('logs.live', 'Live updates connected.'), 'ok');
+    if (openedOnce) {
+      load();
+    }
+    openedOnce = true;
+  };
+  eventSource.onerror = function () {
+    setStatus(
+      t('logs.stream_lost', 'Live updates unavailable; reconnecting…'),
+      'error'
+    );
+    startFallback();
+  };
+  eventSource.addEventListener('log', function (event) {
+    let entry;
+    try {
+      entry = JSON.parse(event.data);
+    } catch (err) {
+      return;
+    }
+    addEntry(entry);
+  });
 }
 
 document.getElementById('refresh').addEventListener('change', function () {
-  schedule();
+  paused = selectedSeconds() === 0;
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = 0;
+  }
+  if (!paused) {
+    lastRender = Date.now();
+    render(entries);
+  }
   load();
 });
 
 load();
-schedule();
+startStream();

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -72,35 +73,36 @@ func Open(path string) (*Store, error) {
 }
 
 // Record inserts a chat message with its reception time, envelope timestamp
-// and raw envelope. A non-empty checksum is unique: a duplicate is ignored.
-func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) error {
+// and raw envelope. A non-empty checksum is unique: a duplicate is ignored
+// and reported by inserted=false.
+func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) (Message, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
 	const q = `INSERT INTO message
 		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
 		SELECT ?, ?, ?, ?, ?, ?, ?, 0
-		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)`
-	result, err := s.db.Exec(q, timestamp(), sentAt, sender, recipient, message, raw,
-		checksum, checksum, checksum)
+		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
+		RETURNING id, received_at, sent_at, sender, recipient, message,
+			raw_envelope, checksum, delivered`
+	var m Message
+	err := s.db.QueryRow(q, timestamp(), sentAt, sender, recipient, message, raw,
+		checksum, checksum, checksum).Scan(
+		&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender, &m.Recipient,
+		&m.Message, &m.RawEnvelope, &m.Checksum, &m.Delivered)
+	if errors.Is(err, sql.ErrNoRows) {
+		log.Debug("duplicate message ignored", "sender", sender,
+			"recipient", recipient, "checksum", checksum)
+		return Message{}, false, nil
+	}
 	if err != nil {
 		log.Error("failed to record message", "sender", sender,
 			"recipient", recipient, "msg", message, "checksum", checksum, "error", err)
-		return err
-	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
-		log.Error("failed to inspect recorded message", "checksum", checksum, "error", err)
-		return err
-	}
-	if inserted == 0 {
-		log.Debug("duplicate message ignored", "sender", sender,
-			"recipient", recipient, "checksum", checksum)
-		return nil
+		return Message{}, false, err
 	}
 	log.Debug("message recorded", "sender", sender,
 		"recipient", recipient, "checksum", checksum)
-	return nil
+	return m, true, nil
 }
 
 // Messages returns stored messages in timestamp order with

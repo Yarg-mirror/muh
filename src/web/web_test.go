@@ -35,7 +35,9 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 	t.Cleanup(func() { srv.Close() })
 
 	logs := log.NewStore(log.HistorySize)
-	webServer := web.New("localhost:8080", srv, st, srv, logs, "test", apiOnly)
+	broker := web.NewBroker()
+	t.Cleanup(broker.Close)
+	webServer := web.New("localhost:8080", srv, st, srv, logs, broker, "test", apiOnly)
 	return webServer, st, logs
 }
 
@@ -94,7 +96,7 @@ func TestWebSecurityHeaders(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
-	for _, path := range []string{"/", "/logs.html", "/api/v1/logs"} {
+	for _, path := range []string{"/", "/logs.html", "/docs.html", "/api/v1/logs"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		webServer.Handler.ServeHTTP(rec, req)
@@ -135,6 +137,7 @@ func TestWebAPIOnly(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/messages", "/api/v1/peers", "/api/v1/logs",
+		"/docs.html", "/docs.css",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
@@ -142,6 +145,50 @@ func TestWebAPIOnly(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: got %d, want 200", path, rec.Code)
 		}
+	}
+}
+
+func TestWebDocsPage(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/docs.html", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("docs status: got %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("docs content-type: got %q", ct)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`/api/v1/messages`, `/api/v1/peers`, `/api/v1/logs`,
+		`/api/v1/events`, `text/event-stream`, `/docs.css`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("docs page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "<script") || strings.Contains(body, " style=") {
+		t.Fatalf("docs page must stay static and CSP-safe")
+	}
+}
+
+func TestWebDocsCSS(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/docs.css", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("docs.css status: got %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
+		t.Fatalf("docs.css content-type: got %q", ct)
 	}
 }
 
@@ -370,5 +417,48 @@ func TestWebAPIMessageMethodRejected(t *testing.T) {
 
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("message method status: got %d, want 405", rec.Code)
+	}
+}
+
+func TestWebChatScriptUsesEventStream(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
+		!strings.Contains(body, "addEventListener('message'") ||
+		!strings.Contains(body, "addEventListener('message_ack'") ||
+		!strings.Contains(body, "addEventListener('peer'") ||
+		!strings.Contains(body, "addEventListener('peers'") {
+		t.Fatalf("uchat.js missing SSE client code")
+	}
+	if strings.Contains(body, "setInterval(refreshMessages") ||
+		strings.Contains(body, "setInterval(refreshPeers") {
+		t.Fatalf("uchat.js still polls messages or peers")
+	}
+}
+
+func TestWebLogsScriptUsesEventStream(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/logs.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
+		!strings.Contains(body, "addEventListener('log'") {
+		t.Fatalf("logs.js missing SSE client code")
 	}
 }

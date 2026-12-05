@@ -1,0 +1,400 @@
+package web
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
+)
+
+type fakePeers struct {
+	list []server.PeerInfo
+}
+
+func (f *fakePeers) PeerInfos() []server.PeerInfo { return f.list }
+func (f *fakePeers) Connect(string) error         { return nil }
+
+type fakeSender struct{}
+
+func (fakeSender) SendMsg(string, string) error { return nil }
+
+type fakeMessages struct{}
+
+func (fakeMessages) Messages(int, int) ([]store.Message, error) { return nil, nil }
+
+type fakeLogs struct{}
+
+func (fakeLogs) Recent(int) []json.RawMessage { return nil }
+
+func newEventWeb(t *testing.T, broker *Broker, peers *fakePeers, apiOnly bool) *http.Server {
+	t.Helper()
+	return New("", fakeSender{}, fakeMessages{}, peers, fakeLogs{},
+		broker, "node", apiOnly)
+}
+
+func readLine(t *testing.T, reader *bufio.Reader) string {
+	t.Helper()
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read SSE line: %v", err)
+	}
+	return strings.TrimSuffix(line, "\n")
+}
+
+func readFrame(t *testing.T, reader *bufio.Reader) []string {
+	t.Helper()
+	var lines []string
+	for {
+		line := readLine(t, reader)
+		if line == "" {
+			return lines
+		}
+		lines = append(lines, line)
+	}
+}
+
+func TestBrokerPublishSubscribe(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+
+	ch, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("first subscription refused")
+	}
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":1}`)})
+
+	select {
+	case event := <-ch:
+		if event.ID != 1 || event.Type != server.EventMessage ||
+			string(event.Data) != `{"id":1}` {
+			t.Fatalf("unexpected event: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("event not delivered")
+	}
+
+	unsubscribe()
+	if _, open := <-ch; open {
+		t.Fatal("channel still open after unsubscribe")
+	}
+	unsubscribe()
+}
+
+func TestBrokerRefusesFifthStream(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+
+	closes := make([]func(), 0, maxEventClients)
+	for i := range maxEventClients {
+		_, unsubscribe, ok := broker.Subscribe()
+		if !ok {
+			t.Fatalf("subscription %d refused", i+1)
+		}
+		closes = append(closes, unsubscribe)
+	}
+	if _, _, ok := broker.Subscribe(); ok {
+		t.Fatal("fifth stream accepted")
+	}
+	for _, unsubscribe := range closes {
+		unsubscribe()
+	}
+}
+
+func TestBrokerClosesSlowSubscriber(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+
+	ch, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	defer unsubscribe()
+	for range 2048 {
+		broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)})
+	}
+
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case _, open := <-ch:
+			if !open {
+				return
+			}
+		case <-timeout:
+			t.Fatal("slow subscriber was not closed")
+		}
+	}
+}
+
+func TestBrokerClose(t *testing.T) {
+	broker := NewBroker()
+	ch, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	broker.Close()
+	if _, open := <-ch; open {
+		t.Fatal("channel still open after Close")
+	}
+	broker.Publish(Event{Type: server.EventLog, Data: json.RawMessage(`{}`)})
+	unsubscribe()
+	if _, _, ok := broker.Subscribe(); ok {
+		t.Fatal("subscription accepted after Close")
+	}
+}
+
+func TestWriteEventFrame(t *testing.T) {
+	rec := httptest.NewRecorder()
+	err := writeEvent(rec, rec, Event{
+		ID:   7,
+		Type: server.EventMessage,
+		Data: json.RawMessage(`{"id":1}`),
+	})
+	if err != nil {
+		t.Fatalf("writeEvent: %v", err)
+	}
+	want := "id: 7\nevent: message\ndata: {\"id\":1}\n\n"
+	if got := rec.Body.String(); got != want {
+		t.Fatalf("frame = %q, want %q", got, want)
+	}
+
+	rec = httptest.NewRecorder()
+	if err := writeEvent(rec, rec, Event{Type: "heartbeat"}); err != nil {
+		t.Fatalf("writeEvent heartbeat: %v", err)
+	}
+	if got, want := rec.Body.String(), "event: heartbeat\ndata: {}\n\n"; got != want {
+		t.Fatalf("heartbeat = %q, want %q", got, want)
+	}
+}
+
+func TestEventStreamInitialPeersAndMessage(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	peers := &fakePeers{list: []server.PeerInfo{
+		{Address: "127.0.0.1:9999", Name: "bob", Status: server.PeerStatusOnline},
+	}}
+	webServer := newEventWeb(t, broker, peers, false)
+	ts := httptest.NewServer(webServer.Handler)
+	defer ts.Close()
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(ts.URL + "/api/v1/events")
+	if err != nil {
+		t.Fatalf("GET events: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "text/event-stream; charset=utf-8" {
+		t.Fatalf("content-type = %q", got)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("cache-control = %q", got)
+	}
+	if got := resp.Header.Get("X-Accel-Buffering"); got != "no" {
+		t.Fatalf("x-accel-buffering = %q", got)
+	}
+
+	reader := bufio.NewReader(resp.Body)
+	if got := readFrame(t, reader); len(got) != 1 || got[0] != "retry: 3000" {
+		t.Fatalf("retry frame = %q", got)
+	}
+	frame := readFrame(t, reader)
+	if len(frame) != 3 || frame[1] != "event: peers" {
+		t.Fatalf("initial frame = %q", frame)
+	}
+	if !strings.Contains(frame[2], `"address":"127.0.0.1:9999"`) {
+		t.Fatalf("initial peers data = %q", frame[2])
+	}
+
+	broker.Publish(Event{
+		Type: server.EventMessage,
+		Data: json.RawMessage(`{"id":2,"message":"hi"}`),
+	})
+	frame = readFrame(t, reader)
+	if len(frame) != 3 || frame[1] != "event: message" ||
+		frame[2] != `data: {"id":2,"message":"hi"}` {
+		t.Fatalf("message frame = %q", frame)
+	}
+}
+
+func TestEventStreamRefusesFifthClient(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	peers := &fakePeers{}
+	webServer := newEventWeb(t, broker, peers, false)
+
+	closes := make([]func(), 0, maxEventClients)
+	for i := range maxEventClients {
+		_, unsubscribe, ok := broker.Subscribe()
+		if !ok {
+			t.Fatalf("subscription %d refused", i+1)
+		}
+		closes = append(closes, unsubscribe)
+	}
+	defer func() {
+		for _, unsubscribe := range closes {
+			unsubscribe()
+		}
+	}()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+}
+
+func TestEventStreamMethodRejected(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	webServer := newEventWeb(t, broker, &fakePeers{}, false)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/events", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+func TestEventStreamAvailableInAPIMode(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	webServer := newEventWeb(t, broker, &fakePeers{}, true)
+	ts := httptest.NewServer(webServer.Handler)
+	defer ts.Close()
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(ts.URL + "/api/v1/events")
+	if err != nil {
+		t.Fatalf("GET events: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	reader := bufio.NewReader(resp.Body)
+	if got := readFrame(t, reader); len(got) != 1 || got[0] != "retry: 3000" {
+		t.Fatalf("retry frame = %q", got)
+	}
+}
+
+func TestEventStreamUnavailableWithoutBroker(t *testing.T) {
+	webServer := newEventWeb(t, nil, &fakePeers{}, false)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+}
+
+func TestBrokerHandlesPeerBurst(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+
+	ch, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	defer unsubscribe()
+
+	const peers = 200
+	for i := range peers {
+		data := json.RawMessage(fmt.Sprintf(
+			`{"address":"127.0.0.1:%d","status":"online"}`, 20000+i))
+		broker.Publish(Event{Type: server.EventPeer, Data: data})
+	}
+
+	seen := make(map[string]bool, peers)
+	timeout := time.After(2 * time.Second)
+	for len(seen) < peers {
+		select {
+		case event := <-ch:
+			if event.Type != server.EventPeer {
+				continue
+			}
+			var info struct {
+				Address string `json:"address"`
+			}
+			if err := json.Unmarshal(event.Data, &info); err != nil {
+				t.Fatalf("unmarshal peer event: %v", err)
+			}
+			seen[info.Address] = true
+		case <-timeout:
+			t.Fatalf("received %d/%d peer events", len(seen), peers)
+		}
+	}
+}
+
+func TestMessagePostPublishesOnce(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	srv, err := server.New(0, st, "alice", server.ModeNode)
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	defer srv.Close()
+
+	broker := NewBroker()
+	defer broker.Close()
+	ch, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	defer unsubscribe()
+
+	const address = "127.0.0.1:59999"
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	srv.SetEventSink(broker)
+
+	webServer := New("", srv, st, srv, fakeLogs{}, broker, "alice", false)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+		strings.NewReader(`{"adresse":"127.0.0.1:59999","message":"hi"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+
+	select {
+	case event := <-ch:
+		if event.Type != server.EventMessage {
+			t.Fatalf("event type = %q, want message", event.Type)
+		}
+		var msg store.Message
+		if err := json.Unmarshal(event.Data, &msg); err != nil {
+			t.Fatalf("unmarshal message: %v", err)
+		}
+		if msg.Message != "hi" || msg.ID == 0 {
+			t.Fatalf("unexpected message event: %+v", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("message event not published")
+	}
+
+	select {
+	case event := <-ch:
+		t.Fatalf("duplicate event published: %+v", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

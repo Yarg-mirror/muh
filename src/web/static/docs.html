@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>uchat — API et modes</title>
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <h1>uchat</h1>
+    </div>
+    <p class="tagline">Documentation statique de l'API HTTP et des modes</p>
+  </header>
+
+  <main class="docs">
+    <section class="card">
+      <h2>Vue d'ensemble</h2>
+      <p>
+        uchat est un chat pair-à-pair sur UDP. Chaque nœud stocke les messages
+        dans SQLite et, hors mode <code>-headless</code>, expose une API HTTP
+        et une interface web embarquée.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Mode</th><th>HTTP</th><th>Interface web</th><th>Documentation</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>normal</td>
+            <td>UI + API</td>
+            <td><code>/</code>, <code>/logs.html</code></td>
+            <td><code>/docs.html</code></td>
+          </tr>
+          <tr>
+            <td><code>-api-only</code></td>
+            <td>API + documentation</td>
+            <td>aucune</td>
+            <td><code>/docs.html</code></td>
+          </tr>
+          <tr>
+            <td><code>-headless</code></td>
+            <td>aucun serveur HTTP</td>
+            <td>aucune</td>
+            <td>non servie</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">
+        Cette page est servie en mode normal et en <code>-api-only</code>.
+        En <code>-headless</code>, aucun listener HTTP n'est ouvert : ni l'API,
+        ni cette page ne sont accessibles. <code>-headless</code> et
+        <code>-api-only</code> sont mutuellement exclusifs. Cette page est
+        statique, sans JavaScript et sans Swagger UI.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Contraintes communes</h2>
+      <ul>
+        <li>Les écritures (<code>POST</code>/<code>PUT</code>) exigent
+          <code>Content-Type: application/json</code> et un corps JSON valide.</li>
+        <li>Le corps HTTP est limité à 1 Mio.</li>
+        <li>Aucun en-tête CORS permissif n'est envoyé.</li>
+        <li>La CSP autorise uniquement les scripts et styles servis par le nœud
+          lui-même.</li>
+        <li>Un message texte est limité par la taille de l'enveloppe UDP
+          sérialisée : <code>1252</code> octets.</li>
+        <li>Le nom d'un nœud est limité à 16 octets UTF-8.</li>
+        <li>Un nœud mémorise au plus 200 pairs UDP.</li>
+        <li>Les 80 derniers événements de log sont conservés en mémoire.</li>
+        <li>Au plus 4 flux SSE simultanés sont acceptés ; le cinquième reçoit
+          <code>503</code>.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Routes REST</h2>
+      <table>
+        <thead>
+          <tr><th>Méthode</th><th>Chemin</th><th>Rôle</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/api/v1/messages</code></td>
+            <td>Liste des messages stockés. Paramètres optionnels
+              <code>limit</code> (défaut 50) et <code>offset</code> (défaut 0).
+              Le champ <code>raw_envelope</code> n'est jamais exposé.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/api/v1/peers</code></td>
+            <td>Liste des pairs :
+              <code>[{"address":"127.0.0.1:34569","name":"bob","mode":"node","status":"online"}]</code>.
+              <code>status</code> vaut <code>online</code>,
+              <code>absent</code> ou <code>offline</code>.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/api/v1/logs</code></td>
+            <td>Les 80 derniers événements de log, en JSON, du plus ancien au
+              plus récent.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/api/v1/events</code></td>
+            <td>Flux <code>text/event-stream</code> décrit ci-dessous.</td>
+          </tr>
+          <tr>
+            <td><code>POST</code> / <code>PUT</code></td>
+            <td><code>/api/v1/peer</code></td>
+            <td>Ajoute un pair. Corps :
+              <code>{"adresse":"127.0.0.1:34569"}</code>. Réponse :
+              <code>{"status":"added"}</code>.</td>
+          </tr>
+          <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/message</code></td>
+            <td>Envoie un message à un pair connu. Corps :
+              <code>{"adresse":"127.0.0.1:34569","message":"hello"}</code>.
+              Réponse : <code>{"status":"sent"}</code>.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/docs.html</code> / <code>/docs.css</code></td>
+            <td>Cette documentation statique.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Objet message</h3>
+      <pre><code>{
+  "id": 1,
+  "received_at": "2026-12-05T10:00:00Z",
+  "sent_at": "2026-12-05T09:59:59Z",
+  "sender": "alice",
+  "recipient": "bob",
+  "message": "hello",
+  "checksum": "…",
+  "delivered": true
+}</code></pre>
+
+      <h3>Exemples</h3>
+      <pre><code>curl -X POST http://127.0.0.1:8080/api/v1/peer \
+  -H 'Content-Type: application/json' \
+  -d '{"adresse":"127.0.0.1:34569"}'
+
+curl -X POST http://127.0.0.1:8080/api/v1/message \
+  -H 'Content-Type: application/json' \
+  -d '{"adresse":"127.0.0.1:34569","message":"hello"}'</code></pre>
+    </section>
+
+    <section class="card">
+      <h2>Flux SSE</h2>
+      <p>
+        <code>GET /api/v1/events</code> renvoie d'abord un événement
+        <code>peers</code> complet, puis les changements en temps réel. Le
+        client se reconnecte automatiquement (<code>retry: 3000</code>) et
+        reçoit un nouveau <code>peers</code> complet. Un heartbeat est envoyé
+        toutes les 15 secondes.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Événement</th><th>Charge utile</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>peers</code></td><td>Tableau complet des pairs.</td></tr>
+          <tr><td><code>peer</code></td><td>Un pair ajouté ou dont le nom, le
+            mode ou le statut a changé.</td></tr>
+          <tr><td><code>message</code></td><td>Objet message public, identique
+            à un élément de <code>/api/v1/messages</code>.</td></tr>
+          <tr><td><code>message_ack</code></td><td>
+            <code>{"checksum":"…","delivered":true}</code>.</td></tr>
+          <tr><td><code>log</code></td><td>Entrée de log, identique à
+            <code>/api/v1/logs</code>.</td></tr>
+          <tr><td><code>heartbeat</code></td><td><code>{}</code>.</td></tr>
+        </tbody>
+      </table>
+      <pre><code>retry: 3000
+
+id: 1
+event: peers
+data: [{"address":"127.0.0.1:34569","name":"bob","mode":"node","status":"online"}]
+
+id: 2
+event: message
+data: {"id":1,"received_at":"2026-12-05T10:00:00Z","sent_at":"2026-12-05T09:59:59Z","sender":"alice","recipient":"bob","message":"hello","checksum":"…","delivered":false}
+
+event: heartbeat
+data: {}</code></pre>
+    </section>
+
+    <section class="card">
+      <h2>Limites utiles</h2>
+      <table>
+        <thead>
+          <tr><th>Élément</th><th>Valeur</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Enveloppe UDP sérialisée</td><td>1252 octets</td></tr>
+          <tr><td>Nom de nœud</td><td>16 octets UTF-8</td></tr>
+          <tr><td>Pairs mémorisés</td><td>200</td></tr>
+          <tr><td>Flux SSE simultanés</td><td>4</td></tr>
+          <tr><td>Corps HTTP</td><td>1 Mio</td></tr>
+          <tr><td>Logs conservés</td><td>80</td></tr>
+          <tr><td>Heartbeat SSE</td><td>15 s</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="footer">uchat · documentation statique</footer>
+</body>
+</html>

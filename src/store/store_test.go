@@ -44,7 +44,7 @@ func TestStoreRecordAndMessages(t *testing.T) {
 
 	const sentAt = "2026-01-02T03:04:05Z"
 	raw := []byte(`{"type":"MSG","payload":"hello"}`)
-	if err := st.Record("alice", "bob", "hello", "abc123", sentAt, raw); err != nil {
+	if _, _, err := st.Record("alice", "bob", "hello", "abc123", sentAt, raw); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 
@@ -81,7 +81,7 @@ func TestStoreRecordsUniqueChecksums(t *testing.T) {
 
 	for i := range 5 {
 		checksum := fmt.Sprintf("sum-%d", i)
-		if err := st.Record("alice", "bob", "message", checksum, "", nil); err != nil {
+		if _, _, err := st.Record("alice", "bob", "message", checksum, "", nil); err != nil {
 			t.Fatalf("record failed: %v", err)
 		}
 	}
@@ -103,16 +103,23 @@ func TestStoreDeduplicatesChecksums(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("alice", "bob", "duplicate", "same", "", nil); err != nil {
+	stored, inserted, err := st.Record("alice", "bob", "duplicate", "same", "", nil)
+	if err != nil {
 		t.Fatalf("first record failed: %v", err)
 	}
-	if err := st.Record("alice", "bob", "duplicate", "same", "", nil); err != nil {
+	if !inserted || stored.ID == 0 || stored.ReceivedAt == "" {
+		t.Fatalf("first record not returned: %+v inserted=%v", stored, inserted)
+	}
+	if _, inserted, err = st.Record("alice", "bob", "duplicate", "same", "", nil); err != nil {
 		t.Fatalf("duplicate record failed: %v", err)
 	}
-	if err := st.Record("alice", "bob", "raw one", "", "", nil); err != nil {
+	if inserted {
+		t.Fatal("duplicate checksum reported as inserted")
+	}
+	if _, _, err := st.Record("alice", "bob", "raw one", "", "", nil); err != nil {
 		t.Fatalf("empty checksum record failed: %v", err)
 	}
-	if err := st.Record("alice", "bob", "raw two", "", "", nil); err != nil {
+	if _, _, err := st.Record("alice", "bob", "raw two", "", "", nil); err != nil {
 		t.Fatalf("second empty checksum record failed: %v", err)
 	}
 
@@ -133,19 +140,19 @@ func TestStorePending(t *testing.T) {
 	defer st.Close()
 
 	raw := []byte(`{"type":"MSG"}`)
-	if err := st.Record("alice", "bob", "first", "sum1", "2026-01-01T00:00:00Z", raw); err != nil {
+	if _, _, err := st.Record("alice", "bob", "first", "sum1", "2026-01-01T00:00:00Z", raw); err != nil {
 		t.Fatalf("record first failed: %v", err)
 	}
-	if err := st.Record("alice", "127.0.0.1:9999", "second", "sum2", "", raw); err != nil {
+	if _, _, err := st.Record("alice", "127.0.0.1:9999", "second", "sum2", "", raw); err != nil {
 		t.Fatalf("record second failed: %v", err)
 	}
-	if err := st.Record("alice", "bob", "delivered", "sum3", "", raw); err != nil {
+	if _, _, err := st.Record("alice", "bob", "delivered", "sum3", "", raw); err != nil {
 		t.Fatalf("record delivered failed: %v", err)
 	}
 	if err := st.Deliver("sum3"); err != nil {
 		t.Fatalf("deliver failed: %v", err)
 	}
-	if err := st.Record("alice", "carol", "other", "sum4", "", raw); err != nil {
+	if _, _, err := st.Record("alice", "carol", "other", "sum4", "", raw); err != nil {
 		t.Fatalf("record other failed: %v", err)
 	}
 
@@ -172,7 +179,7 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("alice", "bob", "hello", "abc123", "", nil); err != nil {
+	if _, _, err := st.Record("alice", "bob", "hello", "abc123", "", nil); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)
@@ -227,7 +234,7 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.Record("bob", "alice", "hi", "def456", "2026-01-02T03:04:05Z", nil); err != nil {
+	if _, _, err := st.Record("bob", "alice", "hi", "def456", "2026-01-02T03:04:05Z", nil); err != nil {
 		t.Fatalf("record on migrated store: %v", err)
 	}
 	msgs, err := st.Messages(0, 0)

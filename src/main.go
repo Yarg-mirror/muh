@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
@@ -70,6 +71,9 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer st.Close()
 
+	broker := web.NewBroker()
+	defer broker.Close()
+
 	mode := server.ModeNode
 	if cfg.headless {
 		mode = server.ModeHeadless
@@ -82,7 +86,11 @@ func run(cfg config, logStore *log.Store) error {
 
 	var webServer *http.Server
 	if !cfg.headless {
-		webServer = startWeb(cfg, srv, st, logStore)
+		srv.SetEventSink(broker)
+		logStore.SetObserver(func(record json.RawMessage) {
+			broker.Publish(web.Event{Type: server.EventLog, Data: record})
+		})
+		webServer = startWeb(cfg, srv, st, logStore, broker)
 	}
 
 	srv.StartPing(cfg.pingInterval)
@@ -102,8 +110,9 @@ func run(cfg config, logStore *log.Store) error {
 	return nil
 }
 
-func startWeb(cfg config, srv *server.Server, st *store.Store, logs *log.Store) *http.Server {
-	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, cfg.name, cfg.apiOnly)
+func startWeb(cfg config, srv *server.Server, st *store.Store, logs *log.Store, broker *web.Broker) *http.Server {
+	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, broker, cfg.name, cfg.apiOnly)
+	ws.RegisterOnShutdown(broker.Close)
 	go func() {
 		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)

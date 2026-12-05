@@ -63,6 +63,12 @@ var logsJS []byte
 //go:embed static/logs.html
 var logsHTML []byte
 
+//go:embed static/docs.html
+var docsHTML []byte
+
+//go:embed static/docs.css
+var docsCSS []byte
+
 // inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
 // so the client form's byte limit and the server-side limit never drift together,
 // and the {{NODE_NAME}} placeholder with the node name.
@@ -116,15 +122,18 @@ type messageRequest struct {
 //   - GET /i18n.js           embedded UI translations
 //   - GET /logs.js           embedded log viewer script
 //   - GET /logs.html         embedded log viewer
+//   - GET /docs.html         embedded static API documentation
+//   - GET /docs.css          stylesheet for the documentation
 //   - GET /api/v1/messages   all stored messages as JSON
 //   - GET /api/v1/peers      known peer addresses as JSON
 //   - GET /api/v1/logs       the last log events as JSON
+//   - GET /api/v1/events     server-sent events for messages, peers and logs
 //   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
 //   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
 //
 // When apiOnly is true every path outside /api/ returns 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, name string, apiOnly bool) *http.Server {
+	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
 	indexHTML := inject(indexHTMLRaw, name)
 	uchatJS := inject(uchatJSRaw, name)
 
@@ -158,6 +167,14 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(logsHTML)
+	})
+	mux.HandleFunc("/docs.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(docsHTML)
+	})
+	mux.HandleFunc("/docs.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(docsCSS)
 	})
 	mux.HandleFunc("/api/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -197,6 +214,9 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			return
 		}
 		writeJSON(w, logs.Recent(log.HistorySize))
+	})
+	mux.HandleFunc("/api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		broker.handleEvents(w, r, peers)
 	})
 	mux.HandleFunc("/api/v1/peer", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost && r.Method != http.MethodPut {
@@ -271,10 +291,12 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	}
 }
 
-// apiOnlyHandler refuses every path outside /api/.
+// apiOnlyHandler refuses every path outside /api/, except the static
+// documentation page and its stylesheet.
 func apiOnlyHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.URL.Path != "/docs.html" && r.URL.Path != "/docs.css" &&
+			!strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
 			return
 		}

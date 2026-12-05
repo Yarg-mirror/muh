@@ -85,33 +85,40 @@ async function loadJSON(path) {
   return await res.json();
 }
 
+let peerList = [];
+let peerRenderTimer = 0;
+
 function renderPeers(peers) {
   const peerSelect = document.getElementById('peer');
   const status = document.getElementById('status');
+  const selected = peerSelect.value;
   peerSelect.textContent = '';
   const placeholder = document.createElement('option');
   placeholder.value = '';
   placeholder.disabled = true;
-  placeholder.selected = true;
   placeholder.textContent = t('chat.choose_peer', 'Choose a peer…');
   peerSelect.appendChild(placeholder);
   for (const p of peers) {
-    const status = p.status || 'online';
+    const state = p.status || 'online';
     const label = p.name || p.address;
-    const statusLabel = t(
-      'chat.status_' + status,
-      status
-    );
+    const statusLabel = t('chat.status_' + state, state);
     const opt = document.createElement('option');
     opt.value = p.address;
     opt.dataset.label = label;
-    opt.dataset.status = status;
+    opt.dataset.status = state;
     opt.textContent = label + ' — ' + statusLabel;
     opt.title = p.address + ' · ' + statusLabel;
     if (p.mode) {
       opt.title += ' · ' + p.mode;
     }
     peerSelect.appendChild(opt);
+  }
+  const selectedOption = Array.from(peerSelect.options)
+    .find(option => option.value === selected);
+  if (selectedOption) {
+    peerSelect.value = selected;
+  } else {
+    placeholder.selected = true;
   }
   const noPeers = t('chat.no_peers', 'No known peers yet.');
   if (!peers.length) {
@@ -121,28 +128,123 @@ function renderPeers(peers) {
     status.textContent = '';
     status.className = 'status';
   }
+  peerSelect.dispatchEvent(new Event('change'));
+}
+
+// schedulePeerRender coalesces peer bursts into one DOM update per 250 ms.
+function schedulePeerRender() {
+  if (peerRenderTimer) return;
+  peerRenderTimer = setTimeout(function () {
+    peerRenderTimer = 0;
+    renderPeers(peerList);
+  }, 250);
+}
+
+function replacePeers(peers) {
+  peerList = Array.isArray(peers) ? peers : [];
+  schedulePeerRender();
+}
+
+function peerPort(peer) {
+  const colon = peer.address.lastIndexOf(':');
+  return colon >= 0 ? Number(peer.address.slice(colon + 1)) : 0;
+}
+
+function upsertPeer(peer) {
+  if (!peer || !peer.address) return;
+  const index = peerList.findIndex(p => p.address === peer.address);
+  if (index >= 0) {
+    peerList[index] = peer;
+  } else {
+    peerList.push(peer);
+  }
+  peerList.sort((a, b) =>
+    peerPort(a) - peerPort(b) || a.address.localeCompare(b.address)
+  );
+  schedulePeerRender();
 }
 
 async function refreshPeers() {
-  const peerSelect = document.getElementById('peer');
-  const selected = peerSelect.value;
   try {
-    renderPeers(await loadJSON('/api/v1/peers'));
+    peerList = await loadJSON('/api/v1/peers');
+    renderPeers(peerList);
   } catch (err) {
-    return;
+    // keep the last known list
   }
-  if (selected) {
-    const option = Array.from(peerSelect.options).find(o => o.value === selected);
-    if (option) peerSelect.value = selected;
+}
+
+const messageIndex = new Map();
+
+function messageKey(m) {
+  if (m.checksum) return m.checksum;
+  if (m.id) return 'id:' + m.id;
+  return m.sender + '\n' + m.received_at + '\n' + m.message;
+}
+
+function deliveryText(delivered) {
+  return delivered
+    ? t('chat.delivered', 'delivered')
+    : t('chat.pending_ack', 'pending MSG_ACK');
+}
+
+function setDelivery(delivery, delivered, checksum) {
+  delivery.className = 'delivery ' + (delivered ? 'ok' : 'pending');
+  delivery.textContent = deliveryText(delivered);
+  if (checksum) {
+    delivery.title = t('chat.checksum', 'checksum: {checksum}', {
+      checksum,
+    });
   }
-  peerSelect.dispatchEvent(new Event('change'));
+}
+
+function createMessageElement(m) {
+  const li = document.createElement('li');
+  li.className = 'msg';
+
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+
+  const sender = document.createElement('span');
+  sender.className = 'sender';
+  sender.textContent = m.sender;
+
+  const delivery = document.createElement('span');
+  setDelivery(delivery, Boolean(m.delivered), m.checksum);
+
+  const right = document.createElement('span');
+  right.className = 'meta-right';
+  right.append(delivery);
+
+  meta.append(sender, right);
+
+  const times = document.createElement('div');
+  times.className = 'times';
+  const sent = m.sent_at
+    ? t('chat.sent_at', 'sent: {time}', { time: m.sent_at })
+    : t('chat.sent_unknown', 'sent: unknown');
+  const received = t('chat.received_at', 'received: {time}', {
+    time: m.received_at,
+  });
+  times.textContent = sent + ' · ' + received;
+
+  const body = document.createElement('p');
+  body.className = 'body';
+  body.textContent = m.message;
+
+  li.append(meta, times, body);
+  return { li, delivery };
+}
+
+function atBottom(list) {
+  return list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
 }
 
 function render(items) {
   const list = document.getElementById('messages');
   const scrollTop = list.scrollTop;
-  const atBottom = scrollTop + list.clientHeight >= list.scrollHeight - 1;
+  const stick = atBottom(list);
   list.textContent = '';
+  messageIndex.clear();
   if (!items.length) {
     const li = document.createElement('li');
     li.className = 'empty';
@@ -151,55 +253,38 @@ function render(items) {
     return;
   }
   for (const m of items) {
-    const li = document.createElement('li');
-    li.className = 'msg';
-
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-
-    const sender = document.createElement('span');
-    sender.className = 'sender';
-    sender.textContent = m.sender;
-
-    const delivery = document.createElement('span');
-    delivery.className = 'delivery ' + (m.delivered ? 'ok' : 'pending');
-    delivery.textContent = m.delivered
-      ? t('chat.delivered', 'delivered')
-      : t('chat.pending_ack', 'pending MSG_ACK');
-    if (m.checksum) {
-      delivery.title = t('chat.checksum', 'checksum: {checksum}', {
-        checksum: m.checksum,
-      });
-    }
-
-    const right = document.createElement('span');
-    right.className = 'meta-right';
-    right.append(delivery);
-
-    meta.append(sender, right);
-
-    const times = document.createElement('div');
-    times.className = 'times';
-    const sent = m.sent_at
-      ? t('chat.sent_at', 'sent: {time}', { time: m.sent_at })
-      : t('chat.sent_unknown', 'sent: unknown');
-    const received = t('chat.received_at', 'received: {time}', {
-      time: m.received_at,
-    });
-    times.textContent = sent + ' · ' + received;
-
-    const body = document.createElement('p');
-    body.className = 'body';
-    body.textContent = m.message;
-
-    li.append(meta, times, body);
-    list.appendChild(li);
+    const entry = createMessageElement(m);
+    list.appendChild(entry.li);
+    messageIndex.set(messageKey(m), entry);
   }
-  list.scrollTop = atBottom ? list.scrollHeight : scrollTop;
+  list.scrollTop = stick ? list.scrollHeight : scrollTop;
 }
 
-// refreshMessages re-renders the feed only, leaving the peer select and
-// status line untouched, so delivery flags update as ACKs arrive.
+// appendMessage adds one live message and deduplicates by checksum.
+function appendMessage(m) {
+  const list = document.getElementById('messages');
+  const key = messageKey(m);
+  const existing = messageIndex.get(key);
+  if (existing) {
+    setDelivery(existing.delivery, Boolean(m.delivered), m.checksum);
+    return;
+  }
+  const empty = list.querySelector('.empty');
+  if (empty) empty.remove();
+  const stick = atBottom(list);
+  const entry = createMessageElement(m);
+  list.appendChild(entry.li);
+  messageIndex.set(key, entry);
+  if (stick) list.scrollTop = list.scrollHeight;
+}
+
+function updateDelivered(checksum, delivered) {
+  const entry = messageIndex.get(checksum);
+  if (entry) {
+    setDelivery(entry.delivery, Boolean(delivered), checksum);
+  }
+}
+
 async function refreshMessages() {
   try {
     render(await loadJSON('/api/v1/messages'));
@@ -208,22 +293,95 @@ async function refreshMessages() {
   }
 }
 
-async function load(messageEl, counterEl) {
-  const status = document.getElementById('status');
-  try {
-    const [msgs, peers] = await Promise.all([
-      loadJSON('/api/v1/messages'),
-      loadJSON('/api/v1/peers'),
-    ]);
-    render(msgs);
-    renderPeers(peers);
-    updateCounter(messageEl, counterEl);
-  } catch (err) {
-    status.textContent = t('chat.load_failed', 'Failed to load: {error}', {
-      error: err.message,
-    });
-    status.className = 'status error';
+async function refreshAll() {
+  await refreshMessages();
+  await refreshPeers();
+}
+
+let eventSource = null;
+let fallbackTimer = 0;
+let openedOnce = false;
+
+function streamOpen() {
+  return eventSource && eventSource.readyState === EventSource.OPEN;
+}
+
+function setStreamStatus(text, cls) {
+  const status = document.getElementById('stream-status');
+  if (!status) return;
+  status.textContent = text;
+  status.className = 'status ' + cls;
+}
+
+function startFallback() {
+  const button = document.getElementById('refresh');
+  if (button) button.hidden = false;
+  if (!fallbackTimer) {
+    refreshAll();
+    fallbackTimer = setInterval(refreshAll, 60000);
   }
+}
+
+function stopFallback() {
+  const button = document.getElementById('refresh');
+  if (button) button.hidden = true;
+  if (fallbackTimer) {
+    clearInterval(fallbackTimer);
+    fallbackTimer = 0;
+  }
+}
+
+function parseEvent(event) {
+  try {
+    return JSON.parse(event.data);
+  } catch (err) {
+    return null;
+  }
+}
+
+function startStream() {
+  if (typeof EventSource === 'undefined') {
+    setStreamStatus(
+      t('chat.stream_unsupported', 'Live updates are not supported by this browser.'),
+      'error'
+    );
+    startFallback();
+    return;
+  }
+  eventSource = new EventSource('/api/v1/events');
+  eventSource.onopen = function () {
+    stopFallback();
+    setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
+    if (openedOnce) {
+      refreshMessages();
+    }
+    openedOnce = true;
+  };
+  eventSource.onerror = function () {
+    setStreamStatus(
+      t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
+      'error'
+    );
+    startFallback();
+  };
+  eventSource.addEventListener('message', function (event) {
+    const message = parseEvent(event);
+    if (message) appendMessage(message);
+  });
+  eventSource.addEventListener('message_ack', function (event) {
+    const ack = parseEvent(event);
+    if (ack && ack.checksum) {
+      updateDelivered(ack.checksum, ack.delivered);
+    }
+  });
+  eventSource.addEventListener('peer', function (event) {
+    const peer = parseEvent(event);
+    if (peer) upsertPeer(peer);
+  });
+  eventSource.addEventListener('peers', function (event) {
+    const peers = parseEvent(event);
+    if (peers) replacePeers(peers);
+  });
 }
 
 function init() {
@@ -235,6 +393,7 @@ function init() {
   const status = document.getElementById('status');
   const messageEl = document.getElementById('message');
   const counterEl = document.getElementById('counter');
+  const refresh = document.getElementById('refresh');
   const sendBtn = form.querySelector('button[type="submit"]');
 
   function updateSendButton() {
@@ -257,6 +416,10 @@ function init() {
     updateSendButton();
   });
 
+  if (refresh) {
+    refresh.addEventListener('click', refreshAll);
+  }
+
   peerForm.addEventListener('submit', async function (e) {
     e.preventDefault();
     const address = peerAddress.value.trim();
@@ -273,7 +436,9 @@ function init() {
         peer: address,
       });
       peerStatus.className = 'status ok';
-      await refreshPeers();
+      if (!streamOpen()) {
+        await refreshPeers();
+      }
     } catch (err) {
       peerStatus.textContent = t(
         'chat.peer_add_failed',
@@ -321,7 +486,9 @@ function init() {
         peer: peerLabel,
       });
       status.className = 'status ok';
-      await load(messageEl, counterEl);
+      if (!streamOpen()) {
+        await refreshMessages();
+      }
     } catch (err) {
       status.textContent = t('chat.send_failed', 'Send failed: {error}', {
         error: err.message,
@@ -332,9 +499,8 @@ function init() {
 
   updateCounter(messageEl, counterEl);
   updateSendButton();
-  load(messageEl, counterEl);
-  setInterval(refreshMessages, 3000);
-  setInterval(refreshPeers, 3000);
+  refreshMessages();
+  startStream();
 }
 
 init();
