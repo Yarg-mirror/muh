@@ -393,6 +393,25 @@ func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
 	}
 }
 
+func TestWebAPIPeerInvalidAddress(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"address":"not-a-peer"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid peer status = %d, want 400", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "missing port") || strings.Contains(body, "resolve") {
+		t.Fatalf("invalid peer leaks resolver detail: %q", body)
+	}
+}
+
 func TestWebAPIPeers(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()

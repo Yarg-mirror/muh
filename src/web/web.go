@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"mime"
 	"net/http"
 	"strconv"
@@ -229,6 +230,10 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 		}
 		if err := peers.Connect(req.Address); err != nil {
 			log.Error("web api peer add error", "address", req.Address, "error", err)
+			if errors.Is(err, server.ErrInvalidPeerAddress) {
+				http.Error(w, "invalid peer address", http.StatusBadRequest)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

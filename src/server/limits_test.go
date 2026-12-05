@@ -205,6 +205,24 @@ func TestConnectRejectsSelf(t *testing.T) {
 	}
 }
 
+func TestConnectRejectsInvalidAddress(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	if err := srv.Connect("not-a-peer"); !errors.Is(err, ErrInvalidPeerAddress) {
+		t.Fatalf("Connect(invalid) = %v, want ErrInvalidPeerAddress", err)
+	}
+	srv.mu.RLock()
+	count := len(srv.peers)
+	srv.mu.RUnlock()
+	if count != 0 {
+		t.Fatalf("invalid address created %d peer entries", count)
+	}
+}
+
 func TestRejectFullDropsPendingPeer(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

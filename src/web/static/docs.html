@@ -118,7 +118,8 @@
             <td><code>/api/v1/peer</code></td>
             <td>Ajoute un pair. Corps :
               <code>{"address":"127.0.0.1:34569"}</code>. Réponse :
-              <code>{"status":"added"}</code>.</td>
+              <code>{"status":"added"}</code>. Une adresse invalide ou
+              l'endpoint du nœud lui-même renvoie <code>400</code>.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>
