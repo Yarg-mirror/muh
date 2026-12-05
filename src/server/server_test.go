@@ -55,6 +55,22 @@ func TestServerConnectAndPeers(t *testing.T) {
 	}
 }
 
+func TestServerClampsHelloPeerCount(t *testing.T) {
+	srv, err := server.New(0, nil, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	handshakePeer(t, srv, "bob", 65535)
+	waitPeerInfo(t, srv, "bob", server.ModeNode)
+	peers := srv.PeerInfos()
+	if len(peers) != 1 || peers[0].PeerCount != 200 {
+		t.Fatalf("peer count not clamped: %+v", peers)
+	}
+}
+
 func TestServerPeersSorted(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {

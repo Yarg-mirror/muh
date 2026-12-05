@@ -74,6 +74,21 @@ func TestPingJitterBounds(t *testing.T) {
 	}
 }
 
+func TestClampPeerCount(t *testing.T) {
+	tests := map[int]int{
+		-5:    0,
+		0:     0,
+		200:   200,
+		201:   200,
+		65535: 200,
+	}
+	for in, want := range tests {
+		if got := clampPeerCount(in); got != want {
+			t.Errorf("clampPeerCount(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
 func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

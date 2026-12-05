@@ -280,6 +280,7 @@ func (s *Server) Serve() {
 					"remote", remote.String(), "error", err)
 				break
 			}
+			peerCount = clampPeerCount(peerCount)
 			rtt := time.Since(t)
 			s.mu.Lock()
 			p, ok := s.peers[remote.String()]
@@ -520,9 +521,21 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 
 // learnPeer records the identity of a known peer, or adds a peer discovered
 // through HELLO when the peer limit allows it.
+// clampPeerCount bounds a peer count advertised by the network.
+func clampPeerCount(count int) int {
+	if count < 0 {
+		return 0
+	}
+	if count > maxPeers {
+		return maxPeers
+	}
+	return count
+}
+
 // setPeerCount stores the peer count advertised by remote and publishes the
 // change when it differs.
 func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
+	count = clampPeerCount(count)
 	var changed PeerInfo
 	s.mu.Lock()
 	if p, ok := s.peers[remote.String()]; ok && p.peerCount != count {
@@ -666,6 +679,7 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 }
 
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) {
+	peerCount = clampPeerCount(peerCount)
 	if name == "" && mode == "" {
 		return
 	}
