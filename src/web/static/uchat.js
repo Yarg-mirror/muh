@@ -642,7 +642,9 @@
   if (!document.getElementById('peers-table')) return;
 
   function formatMode(mode) {
-    return mode === 'headless' ? 'server' : 'personne';
+    if (!mode) return '-';
+    if (mode === 'headless') return t('peers.mode_server', 'server');
+    return t('peers.mode_person', 'person');
   }
 
   function addRow(table, peer) {

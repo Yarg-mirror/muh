@@ -39,6 +39,17 @@ const I18N = {
     "chat.sent_at": "envoyé : {time}",
     "chat.sent_unknown": "envoyé : inconnu",
     "chat.received_at": "reçu : {time}",
+    "peers.page_title": "uchat — pairs",
+    "peers.tagline": "Pairs connus",
+    "peers.title": "Pairs",
+    "peers.address": "Adresse",
+    "peers.name": "Nom",
+    "peers.type": "Type",
+    "peers.count": "Pairs",
+    "peers.latency": "Latence",
+    "peers.mode_server": "serveur",
+    "peers.mode_person": "personne",
+
 
     "logs.page_title": "uchat — journaux",
     "logs.tagline": "Derniers événements journalisés",
