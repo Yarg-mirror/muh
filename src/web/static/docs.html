@@ -115,14 +115,14 @@
             <td><code>POST</code> / <code>PUT</code></td>
             <td><code>/api/v1/peer</code></td>
             <td>Ajoute un pair. Corps :
-              <code>{"adresse":"127.0.0.1:34569"}</code>. Réponse :
+              <code>{"address":"127.0.0.1:34569"}</code>. Réponse :
               <code>{"status":"added"}</code>.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>
             <td><code>/api/v1/message</code></td>
             <td>Envoie un message à un pair connu. Corps :
-              <code>{"adresse":"127.0.0.1:34569","message":"hello"}</code>.
+              <code>{"address":"127.0.0.1:34569","message":"hello"}</code>.
               Réponse : <code>{"status":"sent"}</code>.</td>
           </tr>
           <tr>
@@ -150,11 +150,11 @@
       <h3>Exemples</h3>
       <pre><code>curl -X POST http://127.0.0.1:8080/api/v1/peer \
   -H 'Content-Type: application/json' \
-  -d '{"adresse":"127.0.0.1:34569"}'
+  -d '{"address":"127.0.0.1:34569"}'
 
 curl -X POST http://127.0.0.1:8080/api/v1/message \
   -H 'Content-Type: application/json' \
-  -d '{"adresse":"127.0.0.1:34569","message":"hello"}'</code></pre>
+  -d '{"address":"127.0.0.1:34569","message":"hello"}'</code></pre>
     </section>
 
     <section class="card">

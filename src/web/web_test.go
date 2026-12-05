@@ -238,7 +238,7 @@ func TestWebAPIPeerJSON(t *testing.T) {
 	defer st.Close()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
-		strings.NewReader(`{"adresse":"127.0.0.1:59999"}`))
+		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)

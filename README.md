@@ -57,14 +57,14 @@ Changer le port web et envoyer un message :
 curl http://127.0.0.1:9090/
 curl -X POST http://127.0.0.1:9090/api/v1/message \
   -H 'Content-Type: application/json' \
-  -d '{"adresse":"127.0.0.1:34569","message":"hello peer"}'
+  -d '{"address":"127.0.0.1:34569","message":"hello peer"}'
 ```
 
 Ajouter un peer à chaud, via le formulaire « Add a peer » de la page principale ou via l'API (le message doit ensuite cibler un peer connu) :
 ```bash
 curl -X POST http://127.0.0.1:9090/api/v1/peer \
   -H 'Content-Type: application/json' \
-  -d '{"adresse":"127.0.0.1:34570"}'
+  -d '{"address":"127.0.0.1:34570"}'
 ```
 
 Ne servir que l'API, sans interface web :

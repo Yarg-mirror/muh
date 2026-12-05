@@ -368,7 +368,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 
 	webServer := New("", srv, st, srv, fakeLogs{}, broker, "alice", false)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
-		strings.NewReader(`{"adresse":"127.0.0.1:59999","message":"hi"}`))
+		strings.NewReader(`{"address":"127.0.0.1:59999","message":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)

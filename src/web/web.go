@@ -103,7 +103,7 @@ type LogSource interface {
 }
 
 type messageRequest struct {
-	Adresse string `json:"adresse"`
+	Address string `json:"address"`
 	Message string `json:"message"`
 }
 
@@ -118,8 +118,8 @@ type messageRequest struct {
 //   - GET /api/v1/peers      known peer addresses as JSON
 //   - GET /api/v1/logs       the last log events as JSON
 //   - GET /api/v1/events     server-sent events for messages, peers and logs
-//   - POST /api/v1/message   send a message { "adresse": "...", "message": "..." }
-//   - POST/PUT /api/v1/peer  add a peer { "adresse": "..." }
+//   - POST /api/v1/message   send a message { "address": "...", "message": "..." }
+//   - POST/PUT /api/v1/peer  add a peer { "address": "..." }
 //
 // When apiOnly is true every path outside /api/ returns 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
@@ -221,12 +221,12 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if req.Adresse == "" {
-			http.Error(w, "adresse is required", http.StatusBadRequest)
+		if req.Address == "" {
+			http.Error(w, "address is required", http.StatusBadRequest)
 			return
 		}
-		if err := peers.Connect(req.Adresse); err != nil {
-			log.Error("web api peer add error", "adresse", req.Adresse, "error", err)
+		if err := peers.Connect(req.Address); err != nil {
+			log.Error("web api peer add error", "address", req.Address, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -248,8 +248,8 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if req.Adresse == "" || req.Message == "" {
-			http.Error(w, "adresse and message are required", http.StatusBadRequest)
+		if req.Address == "" || req.Message == "" {
+			http.Error(w, "address and message are required", http.StatusBadRequest)
 			return
 		}
 		if len(req.Message) > server.MaxMessageSize {
@@ -257,8 +257,8 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if err := sender.SendMsg(req.Adresse, req.Message); err != nil {
-			log.Error("web api message send error", "adresse", req.Adresse, "error", err)
+		if err := sender.SendMsg(req.Address, req.Message); err != nil {
+			log.Error("web api message send error", "address", req.Address, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

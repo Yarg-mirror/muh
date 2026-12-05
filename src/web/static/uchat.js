@@ -366,7 +366,7 @@
       const res = await fetch('/api/v1/peer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adresse: address }),
+        body: JSON.stringify({ address }),
       });
       if (!res.ok) throw new Error(await res.text());
       peerAddress.value = '';
@@ -408,7 +408,7 @@
       const res = await fetch('/api/v1/message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adresse: address, message: message })
+        body: JSON.stringify({ address, message })
       });
       if (!res.ok) throw new Error(await res.text());
       messageEl.value = '';
