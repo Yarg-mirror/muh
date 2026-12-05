@@ -18,6 +18,7 @@ func TestEnvelopeTypeString(t *testing.T) {
 		{PEERS, "PEERS"},
 		{HELLO_ACK, "HELLO_ACK"},
 		{REJECT, "REJECT"},
+		{PEERS_ACK, "PEERS_ACK"},
 		{EnvelopeType(99), "UNKNOWN"},
 	}
 	for _, tt := range tests {

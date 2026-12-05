@@ -67,17 +67,24 @@ func TestHelloPayloadErrors(t *testing.T) {
 
 func TestPongPayloadRoundTrip(t *testing.T) {
 	want := time.Date(2026, 12, 5, 20, 40, 49, 431350210, time.UTC)
-	got, err := DecodePong(EncodePong(want))
+	payload, err := EncodePong(want, 42)
+	if err != nil {
+		t.Fatalf("EncodePong: %v", err)
+	}
+	if len(payload) != 10 {
+		t.Fatalf("pong payload = %d bytes, want 10", len(payload))
+	}
+	got, count, err := DecodePong(payload)
 	if err != nil {
 		t.Fatalf("DecodePong: %v", err)
 	}
-	if !got.Equal(want) {
-		t.Fatalf("round trip = %v, want %v", got, want)
+	if !got.Equal(want) || count != 42 {
+		t.Fatalf("round trip = (%v, %d), want (%v, 42)", got, count, want)
 	}
-	if _, err := DecodePong(nil); err == nil {
+	if _, _, err := DecodePong(nil); err == nil {
 		t.Fatal("empty PONG payload must not decode")
 	}
-	if _, err := DecodePong(make([]byte, 7)); err == nil {
+	if _, _, err := DecodePong(make([]byte, 9)); err == nil {
 		t.Fatal("short PONG payload must not decode")
 	}
 }

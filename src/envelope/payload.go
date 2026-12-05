@@ -96,20 +96,29 @@ func modeName(b uint8) (string, error) {
 	return "", fmt.Errorf("invalid hello mode %d", b)
 }
 
-// EncodePong builds a PONG payload carrying the ping timestamp.
-func EncodePong(t time.Time) []byte {
-	out := make([]byte, 8)
+const pongPayloadSize = 10
+
+// EncodePong builds a PONG payload with the ping timestamp and peer count.
+func EncodePong(t time.Time, peerCount int) ([]byte, error) {
+	count, err := peerCountU16(peerCount)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, pongPayloadSize)
 	binary.BigEndian.PutUint64(out, uint64(t.UTC().UnixNano()))
-	return out
+	binary.BigEndian.PutUint16(out[8:], count)
+	return out, nil
 }
 
 // DecodePong parses a PONG payload.
-func DecodePong(payload []byte) (time.Time, error) {
-	if len(payload) != 8 {
-		return time.Time{}, fmt.Errorf("pong payload must be 8 bytes, got %d",
-			len(payload))
+func DecodePong(payload []byte) (time.Time, int, error) {
+	if len(payload) != pongPayloadSize {
+		return time.Time{}, 0, fmt.Errorf(
+			"pong payload must be %d bytes, got %d",
+			pongPayloadSize, len(payload))
 	}
-	return time.Unix(0, int64(binary.BigEndian.Uint64(payload))).UTC(), nil
+	t := time.Unix(0, int64(binary.BigEndian.Uint64(payload))).UTC()
+	return t, int(binary.BigEndian.Uint16(payload[8:])), nil
 }
 
 func peerCountU16(peerCount int) (uint16, error) {

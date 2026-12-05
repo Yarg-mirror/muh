@@ -14,6 +14,7 @@ const (
 	PEERS                         // peer list exchange
 	HELLO_ACK                     // handshake response
 	REJECT                        // rejected unknown peer or envelope
+	PEERS_ACK                     // peer list response
 )
 const InvalidType EnvelopeType = -1
 
@@ -36,6 +37,8 @@ func (t EnvelopeType) String() string {
 		return "HELLO_ACK"
 	case REJECT:
 		return "REJECT"
+	case PEERS_ACK:
+		return "PEERS_ACK"
 	default:
 		return "UNKNOWN"
 	}
