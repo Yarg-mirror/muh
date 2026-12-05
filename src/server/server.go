@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"sort"
 	"sync"
@@ -55,6 +56,9 @@ const (
 	// maxHelloRetries is the number of HELLO attempts before a pending peer
 	// is dropped.
 	maxHelloRetries = 3
+	// defaultPingJitterMax spreads the first PING of a silence cycle so both
+	// peers do not race to ping each other at the same tick.
+	defaultPingJitterMax = 5 * time.Second
 )
 
 // Node modes advertised in the HELLO payload.
@@ -108,22 +112,24 @@ type peer struct {
 	lastActivity time.Time
 	lastHello    time.Time
 	helloRetries int
+	pingJitter   time.Duration
 	missed       int
 	rtt          time.Duration
 }
 
 type Server struct {
-	Port     int
-	Conn     *net.UDPConn
-	peers    map[string]*peer
-	recorder Recorder
-	mu       sync.RWMutex
-	sinkMu   sync.RWMutex
-	sink     EventSink
-	stopCh   chan struct{}
-	once     sync.Once
-	name     string
-	mode     string
+	Port      int
+	Conn      *net.UDPConn
+	peers     map[string]*peer
+	recorder  Recorder
+	mu        sync.RWMutex
+	sinkMu    sync.RWMutex
+	sink      EventSink
+	stopCh    chan struct{}
+	once      sync.Once
+	name      string
+	mode      string
+	jitterMax time.Duration
 }
 
 type Recorder interface {
@@ -149,13 +155,14 @@ func New(port int, recorder Recorder, name, mode string) (*Server, error) {
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
 	s := &Server{
-		Port:     port,
-		Conn:     conn,
-		peers:    make(map[string]*peer),
-		recorder: recorder,
-		stopCh:   make(chan struct{}),
-		name:     name,
-		mode:     mode,
+		Port:      port,
+		Conn:      conn,
+		peers:     make(map[string]*peer),
+		recorder:  recorder,
+		stopCh:    make(chan struct{}),
+		name:      name,
+		mode:      mode,
+		jitterMax: defaultPingJitterMax,
 	}
 	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
 	return s, nil
@@ -689,6 +696,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 			p.helloRetries = 0
 			p.lastActivity = now
 			p.missed = 0
+			p.pingJitter = s.newPingJitter()
 			key, found = k, true
 			if oldName != p.name || oldMode != p.mode ||
 				oldCount != p.peerCount || !wasConnected {
@@ -715,6 +723,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 			peerCount:    peerCount,
 			connected:    true,
 			lastActivity: now,
+			pingJitter:   s.newPingJitter(),
 		}
 		key, found, added = addr.String(), true, true
 		changed = PeerInfo{
@@ -785,12 +794,20 @@ func (s *Server) SendMsg(server string, msg string) error {
 	return nil
 }
 
+func (s *Server) newPingJitter() time.Duration {
+	if s.jitterMax <= 0 {
+		return 0
+	}
+	return time.Duration(rand.Int64N(int64(s.jitterMax) + 1))
+}
+
 func (s *Server) StartPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
 		"check_interval", PingCheckInterval.String(),
 		"max_idle", maxIdleIntervals,
 		"hello_retry", helloRetryInterval.String(),
-		"hello_retries", maxHelloRetries)
+		"hello_retries", maxHelloRetries,
+		"ping_jitter", s.jitterMax.String())
 	go func() {
 		ticker := time.NewTicker(PingCheckInterval)
 		defer ticker.Stop()
@@ -855,6 +872,9 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			continue
 		}
 		if missed > p.missed {
+			if now.Before(p.lastActivity.Add(interval + p.pingJitter)) {
+				continue
+			}
 			p.missed = missed
 			recipient := p.name
 			if recipient == "" {
@@ -983,6 +1003,7 @@ func (s *Server) Connect(server string) error {
 		now := time.Now()
 		p.lastActivity = now
 		p.missed = 0
+		p.pingJitter = s.newPingJitter()
 		if !p.connected {
 			p.helloRetries = 1
 		}
@@ -1028,6 +1049,7 @@ func (s *Server) touchPeer(addr *net.UDPAddr) bool {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
 			p.lastActivity = now
 			p.missed = 0
+			p.pingJitter = s.newPingJitter()
 			return true
 		}
 	}

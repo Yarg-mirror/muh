@@ -55,6 +55,25 @@ func TestConnectWaitsForHandshake(t *testing.T) {
 	}
 }
 
+func TestPingJitterBounds(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	for range 100 {
+		j := srv.newPingJitter()
+		if j < 0 || j > srv.jitterMax {
+			t.Fatalf("jitter %v outside [0, %v]", j, srv.jitterMax)
+		}
+	}
+	srv.jitterMax = 0
+	if got := srv.newPingJitter(); got != 0 {
+		t.Fatalf("disabled jitter = %v, want 0", got)
+	}
+}
+
 func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {
@@ -119,6 +138,7 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 	defer srv.Close()
+	srv.jitterMax = 0
 
 	sink := &eventSink{}
 	srv.SetEventSink(sink)
