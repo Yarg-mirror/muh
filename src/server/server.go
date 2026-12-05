@@ -73,6 +73,7 @@ type PeerInfo struct {
 	Name    string `json:"name,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Status  string `json:"status"`
+	Latency string `json:"latency,omitempty"`
 }
 
 // UI event types published by the server.
@@ -109,6 +110,7 @@ type peer struct {
 	lastActivity time.Time
 	lastHello    time.Time
 	missed       int
+	rtt          time.Duration
 }
 
 type helloPayload struct {
@@ -278,11 +280,35 @@ func (s *Server) Serve() {
 			s.handleHelloAck(remote, env)
 		case envelope.PING:
 			log.Debug("PING received", "remote", remote.String())
-			if err := s.send(remote, envelope.New(envelope.PONG)); err != nil {
+			pong := envelope.New(envelope.PONG)
+			pong.Payload = []byte(env.Timestamp.Format(time.RFC3339Nano))
+			if err := s.send(remote, pong); err != nil {
 				log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 			}
 		case envelope.PONG:
 			log.Debug("PONG received", "remote", remote.String())
+			if tsStr := string(env.Payload); tsStr != "" {
+				if t, err := time.Parse(time.RFC3339Nano, tsStr); err == nil {
+					rtt := time.Since(t)
+					s.mu.Lock()
+					p, ok := s.peers[remote.String()]
+					if ok {
+						p.rtt = rtt
+						changed := PeerInfo{
+							Address: remote.String(),
+							Name:    p.name,
+							Mode:    p.mode,
+							Status:  peerStatus(p.missed),
+							Latency: formatDuration(p.rtt),
+						}
+						s.publish(EventPeer, changed)
+					}
+					s.mu.Unlock()
+					log.Debug("RTT measured", "remote", remote.String(), "rtt", formatDuration(rtt))
+				} else {
+					log.Warn("PONG timestamp invalid, ignored", "remote", remote.String())
+				}
+			}
 		case envelope.MSG:
 			if env.Payload != nil && env.Sender != "" {
 				recipient := env.Recipient
@@ -328,6 +354,11 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
 	s.resendPending(remote, name)
+
+	// Envoi d'un PING initial pour mesurer le RTT de ce pair.
+	if err := s.sendPing(remote); err != nil {
+		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
+	}
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
@@ -635,6 +666,9 @@ func peerStatus(missed int) string {
 		return PeerStatusOffline
 	}
 }
+func formatDuration(d time.Duration) string {
+	return fmt.Sprintf("%d ms", int(d/time.Millisecond))
+}
 
 // checkPeers pings peers that missed a full interval and marks peers offline
 // once they exceeded maxMissedPing intervals without any activity. Offline
@@ -702,6 +736,7 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 	for _, target := range targets {
 		env := envelope.New(envelope.PING)
+		env.Timestamp = time.Now().UTC()
 		env.Sender = s.name
 		env.Recipient = target.recipient
 		data, err := s.encodeEnvelope(target.addr, env)
@@ -792,6 +827,13 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 		return fmt.Errorf("envelope exceeds max size %d", MaxMessageSize)
 	}
 	return s.Respond(remote, data)
+}
+
+// sendPing sends a PING envelope with the current timestamp to the remote peer.
+func (s *Server) sendPing(remote *net.UDPAddr) error {
+	env := envelope.New(envelope.PING)
+	env.Timestamp = time.Now().UTC()
+	return s.send(remote, env)
 }
 
 func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
@@ -916,6 +958,7 @@ func (s *Server) PeerInfos() []PeerInfo {
 				Name:    p.name,
 				Mode:    p.mode,
 				Status:  peerStatus(p.missed),
+				Latency: formatDuration(p.rtt),
 			},
 			port: p.addr.Port,
 		})
