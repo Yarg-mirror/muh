@@ -265,20 +265,20 @@ func TestWebLogsScript(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/logs.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("logs.js status: got %d, want 200", rec.Code)
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
-		t.Fatalf("logs.js content-type: got %q", ct)
+		t.Fatalf("uchat.js content-type: got %q", ct)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `t('logs.count'`) ||
 		!strings.Contains(body, `getElementById('refresh')`) {
-		t.Fatalf("logs.js missing expected client code")
+		t.Fatalf("uchat.js missing expected logs client code")
 	}
 }
 
@@ -331,7 +331,7 @@ func TestWebLogsPage(t *testing.T) {
 		}
 	}
 	i18nIndex := strings.Index(body, `src="/i18n.js"`)
-	logsIndex := strings.Index(body, `src="/logs.js"`)
+	logsIndex := strings.Index(body, `src="/uchat.js"`)
 	if i18nIndex < 0 || logsIndex < 0 || i18nIndex > logsIndex {
 		t.Fatalf("logs page scripts missing or out of order")
 	}
@@ -449,16 +449,16 @@ func TestWebLogsScriptUsesEventStream(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/logs.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("logs.js status: got %d, want 200", rec.Code)
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
 		!strings.Contains(body, "addEventListener('log'") {
-		t.Fatalf("logs.js missing SSE client code")
+		t.Fatalf("uchat.js missing logs SSE client code")
 	}
 }

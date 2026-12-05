@@ -57,9 +57,6 @@ var uchatJSRaw []byte
 //go:embed static/i18n.js
 var i18nJS []byte
 
-//go:embed static/logs.js
-var logsJS []byte
-
 //go:embed static/logs.html
 var logsHTML []byte
 
@@ -68,9 +65,6 @@ var docsHTML []byte
 
 //go:embed static/peers.html
 var peersHTMLRaw []byte
-
-//go:embed static/peers.js
-var peersJSRaw []byte
 
 // inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
 // so the client form's byte limit and the server-side limit never drift together,
@@ -123,7 +117,6 @@ type messageRequest struct {
 //   - GET /uchat.css         shared embedded stylesheet
 //   - GET /uchat.js          embedded client script
 //   - GET /i18n.js           embedded UI translations
-//   - GET /logs.js           embedded log viewer script
 //   - GET /logs.html         embedded log viewer
 //   - GET /docs.html         embedded static API documentation
 //   - GET /api/v1/messages   all stored messages as JSON
@@ -163,10 +156,6 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Write(i18nJS)
 	})
-	mux.HandleFunc("/logs.js", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Write(logsJS)
-	})
 	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(logsHTML)
@@ -179,11 +168,6 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux.HandleFunc("/peers.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(peersHTMLRaw)
-	})
-
-	mux.HandleFunc("/peers.js", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Write(peersJSRaw)
 	})
 	mux.HandleFunc("/api/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -305,7 +289,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 func apiOnlyHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/docs.html" && r.URL.Path != "/uchat.css" &&
-			r.URL.Path != "/peers.html" && r.URL.Path != "/peers.js" &&
+			r.URL.Path != "/peers.html" &&
 			!strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
 			return
