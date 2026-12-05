@@ -10,5 +10,6 @@ Les pages de documentation sont capturées en pleine hauteur.
 | `logs-live.png` | Page de logs alimentée par SSE. |
 | `docs-normal.png` | `/docs.html` en mode normal. |
 | `docs-api-only.png` | `/docs.html` en mode `-api-only`. |
+| `peers-live.png` | `/peers.html` avec un pair en ligne (type, statut, latence). |
 
 Ces captures ne sont pas encore référencées dans la documentation utilisateur.

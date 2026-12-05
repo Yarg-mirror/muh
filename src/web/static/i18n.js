@@ -3,6 +3,7 @@
 const I18N = {
   fr: {
     "common.logs": "Journaux",
+    "common.peers": "Pairs",
     "common.docs": "Documentation",
     "common.back_to_chat": "← Retour au chat",
 

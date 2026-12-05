@@ -124,7 +124,7 @@ func TestWebAPIOnly(t *testing.T) {
 	defer st.Close()
 
 	for _, path := range []string{
-		"/", "/style.css", "/uchat.js", "/i18n.js", "/logs.js",
+		"/", "/uchat.js", "/i18n.js", "/logs.js",
 		"/logs.html", "/api", "/api/v1/unknown",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -137,7 +137,7 @@ func TestWebAPIOnly(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/messages", "/api/v1/peers", "/api/v1/logs",
-		"/docs.html", "/docs.css",
+		"/docs.html", "/uchat.css",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
@@ -165,7 +165,7 @@ func TestWebDocsPage(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`/api/v1/messages`, `/api/v1/peers`, `/api/v1/logs`,
-		`/api/v1/events`, `text/event-stream`, `/docs.css`,
+		`/api/v1/events`, `text/event-stream`, `/uchat.css`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("docs page missing %q", want)
@@ -176,19 +176,19 @@ func TestWebDocsPage(t *testing.T) {
 	}
 }
 
-func TestWebDocsCSS(t *testing.T) {
+func TestWebSharedCSS(t *testing.T) {
 	webServer, st, _ := newTestServer(t)
 	defer st.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/docs.css", nil)
+	req := httptest.NewRequest(http.MethodGet, "/uchat.css", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("docs.css status: got %d, want 200", rec.Code)
+		t.Fatalf("uchat.css status: got %d, want 200", rec.Code)
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
-		t.Fatalf("docs.css content-type: got %q", ct)
+		t.Fatalf("uchat.css content-type: got %q", ct)
 	}
 }
 

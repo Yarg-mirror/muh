@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>uchat — peers</title>
+    <link rel="stylesheet" href="/uchat.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="logo">◈</span>
+            <h1>uchat</h1>
+        </div>
+        <p class="tagline">Known peers</p>
+        <a class="nav-link" href="/">← Back to chat</a>
+        <a class="nav-link" href="/logs.html">Logs</a>
+        <a class="nav-link" href="/docs.html">Docs</a>
+    </header>
+
+    <main class="docs">
+        <section class="card">
+            <h2>Peers</h2>
+            <table id="peers-table">
+                <thead>
+                    <tr>
+                        <th>Address</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Latency</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </section>
+    </main>
+
+    <footer class="footer">uchat · vanilla · go:embed</footer>
+
+    <script src="/peers.js"></script>
+</body>
+</html>
