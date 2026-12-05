@@ -224,6 +224,23 @@ data: {}</code></pre>
         </tbody>
       </table>
     </section>
+
+    <section class="card">
+      <h2>Déploiement et limites</h2>
+      <ul>
+        <li>UDP direct uniquement : pas de STUN, NAT traversal, hole punching
+          ni relais. Le fingerprint local doit correspondre à l'adresse source
+          observée.</li>
+        <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
+        <li>Pas de chiffrement ni d'authentification ; le checksum protège
+          seulement l'intégrité.</li>
+        <li>Messages et logs non purgés : prévoir rétention, disque et
+          sauvegardes.</li>
+        <li><code>-headless</code> n'expose ni HTTP ni endpoint de santé.</li>
+        <li>Pas de rate limiting ni de liste d'accès : filtrer le port UDP au
+          pare-feu.</li>
+      </ul>
+    </section>
   </main>
 
   <footer class="footer">uchat · documentation statique</footer>

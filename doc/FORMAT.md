@@ -136,6 +136,11 @@ pas encore connu, notamment pour un premier `HELLO`.
 Les identifiants ne sont actuellement ni des clés publiques ni des identités
 cryptographiques. Dans une version ultérieure, ils deviendront des fingerprints de clés publiques.
 
+L'émetteur calcule `sender_id` depuis son endpoint local. Le récepteur le
+compare à l'adresse source observée : un NAT, un NAT 1:1 ou un port forwarding
+qui réécrit l'adresse casse donc le handshake. Il n'existe actuellement ni
+découverte d'adresse publique, ni STUN, ni relais.
+
 ## Checksum
 
 Le checksum est calculé sur :

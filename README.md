@@ -116,6 +116,30 @@ Cibles Makefile disponibles :
 - `make build` — compile le binaire dans `bin/uchat`
 - `make run` — compile puis lance le serveur (bloquant)
 - `make vet` — exécute `go vet`
+- `make staticcheck` — exécute `staticcheck`
 - `make test` — exécute `go test`
 - `make clean` — supprime `bin/` (binaire et bases par défaut)
 - `make fmt` — formate le code
+
+## Limites de déploiement
+
+- **Réseau direct uniquement.** `sender_id` est le fingerprint de l'endpoint
+  local (`ip:port`) et le récepteur le compare à l'adresse source observée.
+  Derrière un NAT, un NAT 1:1 ou un port forwarding, ces deux endpoints
+  diffèrent : le handshake est rejeté. Il n'y a ni STUN, ni hole punching, ni
+  relais. Un nœud doit donc avoir une adresse UDP publique directement
+  joignable, ou être sur le même réseau que ses pairs.
+- **Bootstrap tenté une seule fois au démarrage.** Un pair bootstrap absent,
+  plein (`REJECT full`) ou brièvement indisponible est oublié après les
+  tentatives initiales ; aucun re-bootstrap périodique n'est effectué.
+- **Pas de chiffrement ni d'authentification.** Le checksum SHA-256 détecte
+  les altérations et déduplique, mais ne protège ni la confidentialité ni
+  l'identité. Ne pas transmettre de données sensibles.
+- **Croissance non bornée du stockage.** Les messages SQLite et les logs ne
+  sont jamais purgés. Surveiller le disque, prévoir une rétention et des
+  sauvegardes.
+- **Pas de supervision HTTP en `-headless`.** Aucun endpoint de santé ; utiliser
+  systemd ou équivalent, les logs stderr et un contrôle du processus.
+- **Exposition UDP non protégée.** Pas de rate limiting applicatif, de liste
+  d'accès ou de protection anti-DoS ; restreindre l'accès au port UDP avec le
+  pare-feu.
