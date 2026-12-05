@@ -666,7 +666,7 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 		if s.peerSlotsFull() {
 			break
 		}
-		if err := s.Connect(key); err != nil {
+		if err := s.connect(key, true); err != nil {
 			log.Debug("gossip connect failed", "remote", remote.String(),
 				"peer", key, "error", err)
 			continue
@@ -1020,6 +1020,10 @@ func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
 }
 
 func (s *Server) Connect(server string) error {
+	return s.connect(server, false)
+}
+
+func (s *Server) connect(server string, fromGossip bool) error {
 	s.mu.Lock()
 	if p, ok := s.peers[server]; ok {
 		now := time.Now()
@@ -1055,7 +1059,11 @@ func (s *Server) Connect(server string) error {
 	}
 	s.mu.Unlock()
 
-	log.Info("peer pending handshake", "peer", server)
+	if fromGossip {
+		log.Debug("gossip peer pending handshake", "peer", server)
+	} else {
+		log.Info("peer pending handshake", "peer", server)
+	}
 	if err := s.sendHello(addr, envelope.HELLO); err != nil {
 		log.Error("failed to send HELLO", "peer", server, "error", err)
 	}
