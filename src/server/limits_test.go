@@ -185,6 +185,30 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	}
 }
 
+func TestConnectRejectsUnusableTargets(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	for _, target := range []string{
+		"127.0.0.1:0",
+		"0.0.0.0:34568",
+		"[::]:34568",
+	} {
+		if err := srv.Connect(target); !errors.Is(err, ErrInvalidPeerAddress) {
+			t.Fatalf("Connect(%q) = %v, want ErrInvalidPeerAddress", target, err)
+		}
+	}
+	srv.mu.RLock()
+	count := len(srv.peers)
+	srv.mu.RUnlock()
+	if count != 0 {
+		t.Fatalf("invalid targets created %d peer entries", count)
+	}
+}
+
 func TestConnectRejectsSelf(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

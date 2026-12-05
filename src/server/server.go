@@ -1106,6 +1106,11 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 	}
+	if addr.Port == 0 || addr.IP == nil || addr.IP.IsUnspecified() {
+		log.Warn("refusing invalid peer address", "peer", server,
+			"resolved", addr.String())
+		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
+	}
 	key := addr.String()
 	if s.isSelf(addr) {
 		log.Warn("refusing to connect to self", "peer", key)
