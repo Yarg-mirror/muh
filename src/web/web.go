@@ -282,13 +282,10 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	}
 }
 
-// apiOnlyHandler refuses every path outside /api/, except the static
-// documentation page and its stylesheet.
+// apiOnlyHandler refuses every path outside /api/.
 func apiOnlyHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/docs.html" && r.URL.Path != "/uchat.css" &&
-			r.URL.Path != "/peers.html" &&
-			!strings.HasPrefix(r.URL.Path, "/api/") {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
 			return
 		}

@@ -128,7 +128,8 @@ func TestWebAPIOnly(t *testing.T) {
 
 	for _, path := range []string{
 		"/", "/uchat.js", "/i18n.js", "/logs.js",
-		"/logs.html", "/api", "/api/v1/unknown",
+		"/logs.html", "/docs.html", "/uchat.css", "/peers.html",
+		"/api", "/api/v1/unknown",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
@@ -140,7 +141,6 @@ func TestWebAPIOnly(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/messages", "/api/v1/peers", "/api/v1/logs",
-		"/docs.html", "/uchat.css",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
