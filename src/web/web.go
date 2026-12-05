@@ -152,6 +152,7 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	})
 	mux.HandleFunc("/uchat.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Write(uchatCSS)
 	})
 	mux.HandleFunc("/uchat.js", func(w http.ResponseWriter, _ *http.Request) {
