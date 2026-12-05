@@ -44,12 +44,13 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 |---:|---|---|
 | 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name]` |
 | 1 | `PING` | vide |
-| 2 | `PONG` | `int64` UnixNano |
+| 2 | `PONG` | `[timestamp int64][peer_count u16]` |
 | 3 | `MSG` | texte UTF-8 brut |
 | 4 | `MSG_ACK` | checksum binaire 32 octets |
-| 5 | `PEERS` | vide pour l'instant |
+| 5 | `PEERS` | `[total u16][listed u8][records]` |
 | 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name]` |
 | 7 | `REJECT` | code `u8` |
+| 8 | `PEERS_ACK` | `[total u16][listed u8][records]` |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -64,7 +65,7 @@ Payload binaire :
 
 `name_len` vaut au maximum **16**. `peer_count` est le nombre de pairs
 connectés que le nœud possède au moment de l'envoi ; c'est une information
-d'observation, pas une garantie.
+d'observation, pas une garantie. Il est réactualisé à chaque `PING`/`PONG`.
 Un payload dont `name_len` ne correspond pas à la longueur reçue, dont le mode
 est inconnu ou dont le nom n'est pas de l'UTF-8 valide est rejeté.
 
@@ -79,9 +80,10 @@ octet donne donc un paquet de 103 octets, et 1150 octets de texte donnent
 
 ### `PONG`
 
-Le payload est l'horodatage du `PING` correspondant, en `int64` UnixNano
-big-endian : **8 octets**. Le nœud qui reçoit le `PONG` calcule le RTT avec cet
-horodatage, sans parsing de chaîne.
+Le payload contient l'horodatage du `PING` correspondant (`int64` UnixNano
+big-endian) suivi du `peer_count` du répondeur (`uint16` big-endian) :
+**10 octets**. Le nœud qui reçoit le `PONG` calcule le RTT et met à jour le
+compteur du pair, sans parsing de chaîne.
 
 ### `REJECT`
 
@@ -91,9 +93,25 @@ Le payload est un code `u8` :
 |---:|---|
 | 0 | `unknown_peer` |
 
-### `PEERS`
+### `PEERS` et `PEERS_ACK`
 
-Payload vide pour l'instant.
+Payload : `[total u16][listed u8][records...]`.
+
+| Offset | Taille | Champ |
+|---:|---:|---|
+| 0 | 2 | `total` : nombre de pairs connectés de l'émetteur |
+| 2 | 1 | `listed` : nombre d'enregistrements, **50 maximum** |
+| 3 | … | records |
+
+Chaque record : `[family u8][port u16][ip 4 ou 16 octets]`, soit **7 octets
+IPv4** et **19 octets IPv6**.
+
+`PEERS` est envoyé à la réception d'un `PONG` : liste triée par `peer_count`
+**décroissant**. `PEERS_ACK` répond à un `PEERS` : liste triée **croissant**.
+Les deux listes excluent les pairs pending (non handshakés), le destinataire et
+le nœud lui-même, et sont tronquées à 50 entrées ; `total` reste le compte
+complet. Un `PEERS_ACK` ne déclenche aucune réponse. Si le pair annonce
+`total == 200` (plein), on n'envoie ni `PEERS` ni `PEERS_ACK`.
 
 ## Identifiants
 
@@ -162,11 +180,12 @@ entraîne le drop du paquet.
 | Payload maximal | 1150 |
 | Enveloppe maximale | 1252 |
 | `PING` | 102 |
-| `PONG` | 110 |
+| `PONG` | 112 |
 | `MSG_ACK` | 134 |
 | `HELLO` vide | 106 |
 | `MSG` minimal | 103 |
 | `MSG` maximal | 1252 |
+| `PEERS`/`PEERS_ACK` max (50 IPv6) | 1055 |
 | Paquet IPv6 sur wire | 1300 |
 | Paquet IPv4 sur wire | 1280 |
 
