@@ -229,11 +229,13 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			return
 		}
 		if err := peers.Connect(req.Address); err != nil {
-			log.Error("web api peer add error", "address", req.Address, "error", err)
 			if errors.Is(err, server.ErrInvalidPeerAddress) {
+				log.Warn("web api peer add rejected", "address", req.Address,
+					"error", err)
 				http.Error(w, "invalid peer address", http.StatusBadRequest)
 				return
 			}
+			log.Error("web api peer add error", "address", req.Address, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

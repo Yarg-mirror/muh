@@ -1103,7 +1103,7 @@ func (s *Server) Connect(server string) error {
 func (s *Server) connect(server string, fromGossip bool) error {
 	addr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
-		log.Error("failed to resolve peer", "peer", server, "error", err)
+		log.Warn("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
 	}
 	if addr.Port == 0 || addr.IP == nil || addr.IP.IsUnspecified() {
