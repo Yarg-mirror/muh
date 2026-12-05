@@ -8,37 +8,45 @@ import (
 
 func TestHelloPayloadRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
-		mode string
-		name string
+		mode      string
+		name      string
+		peerCount int
 	}{
-		{"node", "alice"},
-		{"headless", strings.Repeat("a", MaxNameSize)},
-		{"node", ""},
+		{"node", "alice", 0},
+		{"headless", strings.Repeat("a", MaxNameSize), 200},
+		{"node", "", 65535},
 	} {
-		payload, err := EncodeHello(tc.mode, tc.name)
+		payload, err := EncodeHello(tc.mode, tc.name, tc.peerCount)
 		if err != nil {
-			t.Fatalf("EncodeHello(%q, %q): %v", tc.mode, tc.name, err)
+			t.Fatalf("EncodeHello(%q, %q, %d): %v",
+				tc.mode, tc.name, tc.peerCount, err)
 		}
-		mode, name, err := DecodeHello(payload)
+		mode, name, peerCount, err := DecodeHello(payload)
 		if err != nil {
 			t.Fatalf("DecodeHello: %v", err)
 		}
-		if mode != tc.mode || name != tc.name {
-			t.Fatalf("round trip = (%q, %q), want (%q, %q)",
-				mode, name, tc.mode, tc.name)
+		if mode != tc.mode || name != tc.name || peerCount != tc.peerCount {
+			t.Fatalf("round trip = (%q, %q, %d), want (%q, %q, %d)",
+				mode, name, peerCount, tc.mode, tc.name, tc.peerCount)
 		}
 	}
 }
 
 func TestHelloPayloadErrors(t *testing.T) {
-	if _, err := EncodeHello("node", strings.Repeat("a", MaxNameSize+1)); err == nil {
+	if _, err := EncodeHello("node", strings.Repeat("a", MaxNameSize+1), 0); err == nil {
 		t.Fatal("name above limit must not encode")
 	}
-	if _, err := EncodeHello("bogus", "alice"); err == nil {
+	if _, err := EncodeHello("bogus", "alice", 0); err == nil {
 		t.Fatal("unknown mode must not encode")
 	}
+	if _, err := EncodeHello("node", "alice", -1); err == nil {
+		t.Fatal("negative peer count must not encode")
+	}
+	if _, err := EncodeHello("node", "alice", 65536); err == nil {
+		t.Fatal("peer count above u16 must not encode")
+	}
 
-	valid, err := EncodeHello("node", "alice")
+	valid, err := EncodeHello("node", "alice", 1)
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}
@@ -46,12 +54,12 @@ func TestHelloPayloadErrors(t *testing.T) {
 		"short":         {},
 		"truncated":     valid[:len(valid)-1],
 		"extra":         append(append([]byte{}, valid...), 'x'),
-		"bad mode":      append([]byte{9, 5}, []byte("alice")...),
-		"oversized len": {ModeNode, MaxNameSize + 1},
-		"invalid utf8":  {ModeNode, 1, 0xff},
+		"bad mode":      append([]byte{9, 5, 0, 0}, []byte("alice")...),
+		"oversized len": {ModeNode, MaxNameSize + 1, 0, 0},
+		"invalid utf8":  {ModeNode, 1, 0, 0, 0xff},
 	}
 	for name, payload := range cases {
-		if _, _, err := DecodeHello(payload); err == nil {
+		if _, _, _, err := DecodeHello(payload); err == nil {
 			t.Fatalf("%s: DecodeHello should fail", name)
 		}
 	}

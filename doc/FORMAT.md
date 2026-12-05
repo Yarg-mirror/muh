@@ -42,13 +42,13 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 
 | Valeur | Type | Payload |
 |---:|---|---|
-| 0 | `HELLO` | `[mode u8][name_len u8][name]` |
+| 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name]` |
 | 1 | `PING` | vide |
 | 2 | `PONG` | `int64` UnixNano |
 | 3 | `MSG` | texte UTF-8 brut |
 | 4 | `MSG_ACK` | checksum binaire 32 octets |
 | 5 | `PEERS` | vide pour l'instant |
-| 6 | `HELLO_ACK` | `[mode u8][name_len u8][name]` |
+| 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name]` |
 | 7 | `REJECT` | code `u8` |
 
 ### `HELLO` et `HELLO_ACK`
@@ -59,11 +59,14 @@ Payload binaire :
 |---:|---:|---|
 | 0 | 1 | `mode` : `0` = `node`, `1` = `headless` |
 | 1 | 1 | `name_len` |
-| 2 | … | `name` UTF-8, `name_len` octets |
+| 2 | 2 | `peer_count` : nombre de pairs connectés, `uint16` big-endian |
+| 4 | … | `name` UTF-8, `name_len` octets |
 
-`name_len` vaut au maximum **16**. Un payload dont `name_len` ne correspond pas
-à la longueur reçue, dont le mode est inconnu ou dont le nom n'est pas de
-l'UTF-8 valide est rejeté.
+`name_len` vaut au maximum **16**. `peer_count` est le nombre de pairs
+connectés que le nœud possède au moment de l'envoi ; c'est une information
+d'observation, pas une garantie.
+Un payload dont `name_len` ne correspond pas à la longueur reçue, dont le mode
+est inconnu ou dont le nom n'est pas de l'UTF-8 valide est rejeté.
 
 Les noms ne sont pas répétés dans le header. Les identifiants du header sont
 des fingerprints du endpoint.
@@ -161,7 +164,7 @@ entraîne le drop du paquet.
 | `PING` | 102 |
 | `PONG` | 110 |
 | `MSG_ACK` | 134 |
-| `HELLO` vide | 104 |
+| `HELLO` vide | 106 |
 | `MSG` minimal | 103 |
 | `MSG` maximal | 1252 |
 | Paquet IPv6 sur wire | 1300 |

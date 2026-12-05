@@ -77,12 +77,12 @@ func TestLearnPeerRejectsInvalidName(t *testing.T) {
 	defer srv.Close()
 
 	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59999}
-	srv.learnPeer(addr, strings.Repeat("x", MaxNameSize+1), ModeNode)
+	srv.learnPeer(addr, strings.Repeat("x", MaxNameSize+1), ModeNode, 0)
 	if peers := srv.PeerInfos(); len(peers) != 0 {
 		t.Fatalf("invalid name must not be learned: %+v", peers)
 	}
 
-	srv.learnPeer(addr, strings.Repeat("x", MaxNameSize), ModeNode)
+	srv.learnPeer(addr, strings.Repeat("x", MaxNameSize), ModeNode, 0)
 	peers := srv.PeerInfos()
 	if len(peers) != 1 || peers[0].Name != strings.Repeat("x", MaxNameSize) {
 		t.Fatalf("valid name not learned: %+v", peers)

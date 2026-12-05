@@ -23,11 +23,11 @@ const (
 	RejectUnknownPeer uint8 = iota
 )
 
-// HELLO payload: [mode u8][name_len u8][name bytes].
-const helloHeaderSize = 2
+// HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes].
+const helloHeaderSize = 4
 
 // EncodeHello builds a HELLO or HELLO_ACK payload.
-func EncodeHello(mode, name string) ([]byte, error) {
+func EncodeHello(mode, name string, peerCount int) ([]byte, error) {
 	b, err := modeByte(mode)
 	if err != nil {
 		return nil, err
@@ -38,35 +38,42 @@ func EncodeHello(mode, name string) ([]byte, error) {
 	if !utf8.ValidString(name) {
 		return nil, errors.New("name must be valid UTF-8")
 	}
+	count, err := peerCountU16(peerCount)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]byte, helloHeaderSize+len(name))
 	out[0] = b
 	out[1] = byte(len(name))
+	binary.BigEndian.PutUint16(out[2:4], count)
 	copy(out[helloHeaderSize:], name)
 	return out, nil
 }
 
 // DecodeHello parses a HELLO or HELLO_ACK payload.
-func DecodeHello(payload []byte) (mode, name string, err error) {
+func DecodeHello(payload []byte) (mode, name string, peerCount int, err error) {
 	if len(payload) < helloHeaderSize {
-		return "", "", fmt.Errorf("hello payload too short: %d bytes", len(payload))
+		return "", "", 0, fmt.Errorf("hello payload too short: %d bytes",
+			len(payload))
 	}
 	nameLen := int(payload[1])
 	if nameLen > MaxNameSize {
-		return "", "", fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
+		return "", "", 0, fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
 	}
 	if len(payload) != helloHeaderSize+nameLen {
-		return "", "", fmt.Errorf("hello length %d does not match name %d",
+		return "", "", 0, fmt.Errorf("hello length %d does not match name %d",
 			len(payload), nameLen)
 	}
 	mode, err = modeName(payload[0])
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
+	peerCount = int(binary.BigEndian.Uint16(payload[2:4]))
 	name = string(payload[helloHeaderSize:])
 	if !utf8.ValidString(name) {
-		return "", "", errors.New("hello name must be valid UTF-8")
+		return "", "", 0, errors.New("hello name must be valid UTF-8")
 	}
-	return mode, name, nil
+	return mode, name, peerCount, nil
 }
 
 func modeByte(mode string) (uint8, error) {
@@ -103,6 +110,13 @@ func DecodePong(payload []byte) (time.Time, error) {
 			len(payload))
 	}
 	return time.Unix(0, int64(binary.BigEndian.Uint64(payload))).UTC(), nil
+}
+
+func peerCountU16(peerCount int) (uint16, error) {
+	if peerCount < 0 || peerCount > 0xffff {
+		return 0, fmt.Errorf("invalid peer count %d", peerCount)
+	}
+	return uint16(peerCount), nil
 }
 
 // EncodeAck builds a MSG_ACK payload from a hex checksum.

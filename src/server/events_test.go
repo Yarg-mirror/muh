@@ -71,13 +71,13 @@ func TestLearnPeerPublishesIdentityChanges(t *testing.T) {
 	srv.SetEventSink(sink)
 	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59998}
 
-	srv.learnPeer(addr, "bob", ModeNode)
-	srv.learnPeer(addr, "bob", ModeNode)
+	srv.learnPeer(addr, "bob", ModeNode, 0)
+	srv.learnPeer(addr, "bob", ModeNode, 0)
 	if got := len(sink.snapshot()); got != 1 {
 		t.Fatalf("unchanged identity published: %d events", got)
 	}
 
-	srv.learnPeer(addr, "carol", ModeNode)
+	srv.learnPeer(addr, "carol", ModeNode, 3)
 	events := sink.snapshot()
 	if len(events) != 2 {
 		t.Fatalf("identity change not published: %d events", len(events))
@@ -215,7 +215,7 @@ func TestLearnPeerPublishesBurst(t *testing.T) {
 	const peers = 200
 	for i := range peers {
 		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 20000 + i}
-		srv.learnPeer(addr, fmt.Sprintf("p%d", i), ModeNode)
+		srv.learnPeer(addr, fmt.Sprintf("p%d", i), ModeNode, 0)
 	}
 	events := sink.snapshot()
 	if len(events) != peers {

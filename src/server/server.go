@@ -60,10 +60,11 @@ const (
 
 // PeerInfo is a live peer address with the identity reported by HELLO.
 type PeerInfo struct {
-	Address string `json:"address"`
-	Name    string `json:"name,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Latency string `json:"latency,omitempty"`
+	Address   string `json:"address"`
+	Name      string `json:"name,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	PeerCount int    `json:"peer_count"`
+	Latency   string `json:"latency,omitempty"`
 }
 
 // UI event types published by the server.
@@ -97,6 +98,7 @@ type peer struct {
 	addr         *net.UDPAddr
 	name         string
 	mode         string
+	peerCount    int
 	connected    bool
 	lastActivity time.Time
 	lastHello    time.Time
@@ -252,7 +254,6 @@ func (s *Server) Serve() {
 				log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 			}
 		case envelope.PONG:
-			log.Debug("PONG received", "remote", remote.String())
 			t, err := envelope.DecodePong(env.Payload)
 			if err != nil {
 				log.Warn("invalid PONG payload, ignored",
@@ -265,10 +266,11 @@ func (s *Server) Serve() {
 			if ok {
 				p.rtt = rtt
 				changed := PeerInfo{
-					Address: remote.String(),
-					Name:    p.name,
-					Mode:    p.mode,
-					Latency: formatDuration(p.rtt),
+					Address:   remote.String(),
+					Name:      p.name,
+					Mode:      p.mode,
+					PeerCount: p.peerCount,
+					Latency:   formatDuration(p.rtt),
 				}
 				s.publish(EventPeer, changed)
 			}
@@ -327,8 +329,9 @@ func (s *Server) Serve() {
 }
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode := s.learnFromHello(remote, env)
-	log.Debug("HELLO received", "remote", remote.String(), "name", name, "mode", mode)
+	name, mode, peerCount := s.learnFromHello(remote, env)
+	log.Debug("HELLO received", "remote", remote.String(), "name", name,
+		"mode", mode, "peers", peerCount)
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
@@ -341,9 +344,9 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode := s.learnFromHello(remote, env)
+	name, mode, peerCount := s.learnFromHello(remote, env)
 	log.Debug("HELLO_ACK received", "remote", remote.String(),
-		"name", name, "mode", mode)
+		"name", name, "mode", mode, "peers", peerCount)
 	s.resendPending(remote, name)
 }
 
@@ -435,22 +438,45 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 	}
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string) {
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string, int) {
 	name := env.Sender
-	helloMode, helloName, err := envelope.DecodeHello(env.Payload)
+	helloMode, helloName, peerCount, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
-		return name, ""
+		return name, "", 0
 	}
 	if helloName != "" {
 		name = helloName
 	}
-	s.learnPeer(remote, name, helloMode)
-	return name, helloMode
+	s.learnPeer(remote, name, helloMode, peerCount)
+	return name, helloMode, peerCount
+}
+
+// advertisedPeerCount reports how many peers this node has for a HELLO or
+// HELLO_ACK sent to remote. A target that is still waiting for its handshake
+// counts as one peer, so the advertised number matches the result of the
+// exchange.
+func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	count := 0
+	targetConnected := false
+	for _, p := range s.peers {
+		if p.connected {
+			count++
+			if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
+				targetConnected = true
+			}
+		}
+	}
+	if !targetConnected {
+		count++
+	}
+	return count
 }
 
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
-	payload, err := envelope.EncodeHello(s.mode, s.name)
+	payload, err := envelope.EncodeHello(s.mode, s.name, s.advertisedPeerCount(remote))
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}
@@ -461,7 +487,7 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 
 // learnPeer records the identity of a known peer, or adds a peer discovered
 // through HELLO when the peer limit allows it.
-func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
+func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) {
 	if name == "" && mode == "" {
 		return
 	}
@@ -480,7 +506,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 	var changed PeerInfo
 	for k, p := range s.peers {
 		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
-			oldName, oldMode := p.name, p.mode
+			oldName, oldMode, oldCount := p.name, p.mode, p.peerCount
 			wasConnected := p.connected
 			if name != "" {
 				p.name = name
@@ -488,15 +514,18 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			if mode != "" {
 				p.mode = mode
 			}
+			p.peerCount = peerCount
 			p.connected = true
 			p.lastActivity = now
 			p.missed = 0
 			key, found = k, true
-			if oldName != p.name || oldMode != p.mode || !wasConnected {
+			if oldName != p.name || oldMode != p.mode ||
+				oldCount != p.peerCount || !wasConnected {
 				changed = PeerInfo{
-					Address: key,
-					Name:    p.name,
-					Mode:    p.mode,
+					Address:   key,
+					Name:      p.name,
+					Mode:      p.mode,
+					PeerCount: p.peerCount,
 				}
 			}
 			break
@@ -512,26 +541,31 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string) {
 			addr:         copied,
 			name:         name,
 			mode:         mode,
+			peerCount:    peerCount,
 			connected:    true,
 			lastActivity: now,
 		}
 		key, found, added = addr.String(), true, true
 		changed = PeerInfo{
-			Address: key,
-			Name:    name,
-			Mode:    mode,
+			Address:   key,
+			Name:      name,
+			Mode:      mode,
+			PeerCount: peerCount,
 		}
 	}
 	s.mu.Unlock()
 
 	switch {
 	case added:
-		log.Info("peer discovered by HELLO", "peer", key, "name", name, "mode", mode)
+		log.Info("peer discovered by HELLO", "peer", key, "name", name,
+			"mode", mode, "peers", peerCount)
 	case found:
-		log.Debug("peer identified", "peer", key, "name", name, "mode", mode)
+		log.Debug("peer identified", "peer", key, "name", name,
+			"mode", mode, "peers", peerCount)
 	default:
 		log.Warn("HELLO from unknown peer ignored: peer limit reached",
-			"remote", addr.String(), "name", name, "mode", mode)
+			"remote", addr.String(), "name", name, "mode", mode,
+			"peers", peerCount)
 	}
 	if found && (added || changed.Address != "") {
 		s.publish(EventPeer, changed)
@@ -744,7 +778,7 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	return s.Respond(remote, data)
 }
 
-// sendPing sends a PING envelope with the current timestamp to the remote peer.
+// sendPing sends a PING envelope with the current timestamp.
 func (s *Server) sendPing(remote *net.UDPAddr) error {
 	env := envelope.New(envelope.PING)
 	env.Timestamp = time.Now().UTC()
@@ -854,10 +888,11 @@ func (s *Server) PeerInfos() []PeerInfo {
 		}
 		entries = append(entries, peerEntry{
 			info: PeerInfo{
-				Address: addr,
-				Name:    p.name,
-				Mode:    p.mode,
-				Latency: formatDuration(p.rtt),
+				Address:   addr,
+				Name:      p.name,
+				Mode:      p.mode,
+				PeerCount: p.peerCount,
+				Latency:   formatDuration(p.rtt),
 			},
 			port: p.addr.Port,
 		})

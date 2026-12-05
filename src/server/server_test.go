@@ -40,7 +40,7 @@ func TestServerConnectAndPeers(t *testing.T) {
 		t.Fatalf("expected 0 peers initially, got %d", len(peers))
 	}
 
-	address := handshakePeer(t, srv, "bob")
+	address := handshakePeer(t, srv, "bob", 5)
 	waitPeerInfo(t, srv, "bob", server.ModeNode)
 
 	peers := srv.PeerInfos()
@@ -49,6 +49,9 @@ func TestServerConnectAndPeers(t *testing.T) {
 	}
 	if peers[0].Address != address {
 		t.Fatalf("unexpected peer address: %s", peers[0].Address)
+	}
+	if peers[0].PeerCount != 5 {
+		t.Fatalf("peer count = %d, want 5", peers[0].PeerCount)
 	}
 }
 
@@ -61,7 +64,7 @@ func TestServerPeersSorted(t *testing.T) {
 	go srv.Serve()
 
 	for _, name := range []string{"p1", "p2", "p3"} {
-		handshakePeer(t, srv, name)
+		handshakePeer(t, srv, name, 0)
 		waitPeerInfo(t, srv, name, server.ModeNode)
 	}
 
@@ -209,7 +212,7 @@ func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
 }
 
 // handshakePeer connects srv to a fresh UDP peer and completes the HELLO.
-func handshakePeer(t *testing.T, srv *server.Server, name string) string {
+func handshakePeer(t *testing.T, srv *server.Server, name string, peerCount int) string {
 	t.Helper()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -221,7 +224,7 @@ func handshakePeer(t *testing.T, srv *server.Server, name string) string {
 	if err := srv.Connect(address); err != nil {
 		t.Fatalf("Connect(%s): %v", address, err)
 	}
-	payload, err := envelope.EncodeHello(server.ModeNode, name)
+	payload, err := envelope.EncodeHello(server.ModeNode, name, peerCount)
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}

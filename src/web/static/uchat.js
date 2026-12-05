@@ -648,7 +648,7 @@
   function addRow(table, peer) {
     const row = table.insertRow();
     const values = [peer.address, peer.name, formatMode(peer.mode),
-                    peer.latency || '-'];
+                    peer.peer_count ?? '-', peer.latency || '-'];
     values.forEach(text => {
       const cell = row.insertCell();
       cell.textContent = text;
@@ -669,7 +669,8 @@
       if (addrCell && addrCell.textContent === peerInfo.address) {
         row.cells[1].textContent = peerInfo.name;
         row.cells[2].textContent = formatMode(peerInfo.mode);
-        row.cells[3].textContent = peerInfo.latency || '-';
+        row.cells[3].textContent = peerInfo.peer_count ?? '-';
+        row.cells[4].textContent = peerInfo.latency || '-';
         return;
       }
     }

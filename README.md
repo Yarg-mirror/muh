@@ -2,7 +2,7 @@
 
 Application minimale fonctionnelle : peers configurés statiquement, protocole UDP à enveloppes binaires typées (`HELLO`, `HELLO_ACK`, `PING`, `PONG`, `MSG`, `MSG_ACK`, `PEERS`, `REJECT`) avec checksum SHA-256 vérifié à la réception, page web embarquée (`go:embed`), serveur HTTP avec les routes `GET /`, `GET /uchat.css`, `GET /uchat.js`, `GET /i18n.js`, `GET /logs.html`, `GET /docs.html`, `GET /peers.html`, `GET /api/v1/messages`, `GET /api/v1/peers`, `GET /api/v1/logs`, `GET /api/v1/events`, `POST /api/v1/message` et `POST/PUT /api/v1/peer`, arrêt gracieux sur signal, et stockage persistant des messages dans une base SQLite (`uchat_<port>.db` par défaut, à côté du binaire, un fichier par instance). Les peers sont configurés statiquement (`-bootstrap` ou `/api/v1/peer`), mais un nœud qui se présente avec un `HELLO` valide est ajouté automatiquement. Aucun routage de messages entre nodes non connectés directement.
 
-À la connexion d'un peer, le nœud envoie un `HELLO` dont le payload binaire est `[mode u8][longueur u8][nom]` ; le destinataire répond `HELLO_ACK` avec le même format. Le mode vaut `headless` pour un nœud lancé avec `-headless`, `node` sinon. Chaque nœud apprend ainsi le nom et le mode de l'autre. Le header binaire porte les fingerprints `sender_id`/`recipient_id` ; le checksum couvre le header et le payload.
+À la connexion d'un peer, le nœud envoie un `HELLO` dont le payload binaire est `[mode u8][longueur u8][nombre de pairs u16][nom]` ; le destinataire répond `HELLO_ACK` avec le même format. Le mode vaut `headless` pour un nœud lancé avec `-headless`, `node` sinon. Chaque nœud apprend ainsi le nom, le mode et le nombre de pairs de l'autre. Le header binaire porte les fingerprints `sender_id`/`recipient_id` ; le checksum couvre le header et le payload.
 
 Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` portant le code `unknown_peer`. Quand un nœud reçoit un `REJECT` d'un pair connu, il renvoie automatiquement un `HELLO` pour rétablir le handshake, avec au plus une tentative par seconde et par pair.
 
@@ -20,7 +20,7 @@ La liveness est vérifiée toutes les secondes. Un pair qui n'a envoyé aucune e
 
 `GET /api/v1/peers` renvoie uniquement les pairs connectés :
 ```json
-[{"address":"127.0.0.1:34569","name":"bob","mode":"node","latency":"0 ms"}]
+[{"address":"127.0.0.1:34569","name":"bob","mode":"node","peer_count":1,"latency":"0 ms"}]
 ```
 Un pair retiré disparaît de la réponse et de l'interface ; l'interface web conserve l'adresse comme valeur du formulaire et affiche le nom dès qu'il est connu.
 
