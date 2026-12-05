@@ -149,3 +149,61 @@ func TestReconnectResendsPendingMessage(t *testing.T) {
 	}
 	waitDelivered(t, alphaStore, stored.Checksum)
 }
+
+// TestRejectImmediatelyAfterConnectReconnects verifies that a lost initial
+// HELLO does not put the new peer in reconnect cooldown. A message rejected
+// before any HELLO exchange must trigger HELLO and resend immediately.
+func TestRejectImmediatelyAfterConnectReconnects(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+
+	alpha, err := New(0, alphaStore, "alpha", ModeNode)
+	if err != nil {
+		t.Fatalf("New alpha failed: %v", err)
+	}
+	defer alpha.Close()
+	bravo, err := New(0, bravoStore, "bravo", ModeNode)
+	if err != nil {
+		t.Fatalf("New bravo failed: %v", err)
+	}
+	defer bravo.Close()
+
+	port := bravo.Conn.LocalAddr().(*net.UDPAddr).Port
+	addr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatalf("resolve bravo: %v", err)
+	}
+
+	// Simulate a lost initial HELLO: bravo is bound but not serving yet.
+	if err := alpha.Connect(addr.String()); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	bravo.Conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	drain := make([]byte, MaxMessageSize)
+	for {
+		if _, _, err := bravo.Conn.ReadFromUDP(drain); err != nil {
+			break
+		}
+	}
+	bravo.Conn.SetReadDeadline(time.Time{})
+
+	go alpha.Serve()
+	go bravo.Serve()
+
+	const text = "immediate reconnect"
+	if err := alpha.SendMsg(addr.String(), text); err != nil {
+		t.Fatalf("SendMsg failed: %v", err)
+	}
+
+	waitPeerName(t, bravo, "alpha")
+	stored := waitStoredMessage(t, bravoStore, text)
+	waitDelivered(t, alphaStore, stored.Checksum)
+}

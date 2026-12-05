@@ -74,13 +74,17 @@ func parseEnvelopeType(name string) (EnvelopeType, bool) {
 
 // Envelope wraps a message payload with its type and metadata.
 type Envelope struct {
-	Type      EnvelopeType `json:"type"`
-	Payload   []byte       `json:"payload"`
-	Sender    string       `json:"sender"`
-	Recipient string       `json:"recipient"`
-	Timestamp time.Time    `json:"timestamp"`
-	Seq       uint64       `json:"seq"`
-	Checksum  string       `json:"checksum"`
+	Type        EnvelopeType `json:"type"`
+	Payload     []byte       `json:"payload"`
+	Sender      string       `json:"sender"`
+	Recipient   string       `json:"recipient"`
+	Timestamp   time.Time    `json:"timestamp"`
+	Seq         uint64       `json:"seq"`
+	Checksum    string       `json:"checksum"`
+	SenderID    [16]byte     `json:"-"`
+	RecipientID [16]byte     `json:"-"`
+	Nonce       [12]byte     `json:"-"`
+	Flags       uint8        `json:"-"`
 }
 
 // New creates a new Envelope of the given type with a zero timestamp,

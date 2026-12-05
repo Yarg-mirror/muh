@@ -147,14 +147,25 @@ func TestServerRejectsUnknownEnvelope(t *testing.T) {
 		t.Fatalf("read reject: %v", err)
 	}
 	var rejection envelope.Envelope
-	if err := rejection.UnmarshalJSON(buf[:n]); err != nil {
-		t.Fatalf("unmarshal reject: %v", err)
+	isBinary := len(buf) >= len(envelope.BinaryMagic) &&
+		string(buf[:len(envelope.BinaryMagic)]) == envelope.BinaryMagic
+	if isBinary {
+		if err := rejection.UnmarshalBinary(buf[:n]); err != nil {
+			t.Fatalf("unmarshal binary reject: %v", err)
+		}
+		if err := rejection.ValidateBinary(); err != nil {
+			t.Fatalf("invalid binary REJECT checksum: %v", err)
+		}
+	} else {
+		if err := rejection.UnmarshalJSON(buf[:n]); err != nil {
+			t.Fatalf("unmarshal reject: %v", err)
+		}
+		if err := rejection.Validate(); err != nil {
+			t.Fatalf("invalid REJECT checksum: %v", err)
+		}
 	}
 	if rejection.Type != envelope.REJECT {
 		t.Fatalf("response type = %s, want REJECT", rejection.Type.String())
-	}
-	if err := rejection.Validate(); err != nil {
-		t.Fatalf("invalid REJECT checksum: %v", err)
 	}
 	if peers := srv.PeerInfos(); len(peers) != 0 {
 		t.Fatalf("unknown peer must not be added: %+v", peers)

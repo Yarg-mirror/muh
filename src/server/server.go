@@ -22,6 +22,9 @@ const MaxMessageSize = 1252
 // MaxNameSize is the maximum node-name size in bytes.
 const MaxNameSize = 16
 
+// BinaryFormat mirrors the wire-format switch for the web client.
+const BinaryFormat = envelope.BinaryFormat
+
 const maxUDPPayload = 65535
 
 // ValidateName checks the local or advertised node name.
@@ -155,9 +158,13 @@ func (s *Server) Serve() {
 			continue
 		}
 
-		env := &envelope.Envelope{}
-		err = env.UnmarshalJSON(buf[:n])
+		env, isBinary, err := decodeEnvelope(buf[:n])
 		if err != nil {
+			if isBinary {
+				log.Warn("invalid binary envelope, dropping message",
+					"remote", remote.String(), "error", err)
+				continue
+			}
 			if !s.touchPeer(remote) {
 				log.Warn("rejected non-envelope message from unknown peer",
 					"remote", remote.String(), "bytes", n)
@@ -169,7 +176,26 @@ func (s *Server) Serve() {
 			continue
 		}
 
-		if err := env.Validate(); err != nil {
+		if isBinary {
+			if err := env.ValidateBinary(); err != nil {
+				log.Warn("invalid binary envelope checksum, dropping message",
+					"remote", remote.String(), "error", err)
+				continue
+			}
+			env.Sender = s.peerLabel(remote.String())
+			env.Recipient = s.name
+			if env.SenderID != envelope.Fingerprint(remote.String()) {
+				log.Warn("sender fingerprint mismatch, dropping message",
+					"remote", remote.String())
+				continue
+			}
+			localID := envelope.Fingerprint(s.localAddressFor(remote).String())
+			if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
+				log.Warn("recipient fingerprint mismatch, dropping message",
+					"remote", remote.String())
+				continue
+			}
+		} else if err := env.Validate(); err != nil {
 			log.Warn("invalid envelope checksum, dropping message", "remote", remote.String(), "error", err)
 			continue
 		}
@@ -275,8 +301,8 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 				"remote", remote.String(), "checksum", msg.Checksum)
 			continue
 		}
-		var env envelope.Envelope
-		if err := env.UnmarshalJSON(msg.RawEnvelope); err != nil {
+		env, isBinary, err := decodeEnvelope(msg.RawEnvelope)
+		if err != nil {
 			log.Warn("cannot parse pending envelope", "remote", remote.String(),
 				"checksum", msg.Checksum, "error", err)
 			continue
@@ -286,7 +312,13 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 				"remote", remote.String(), "checksum", msg.Checksum)
 			continue
 		}
-		if err := env.Validate(); err != nil {
+		if isBinary {
+			if err := env.ValidateBinary(); err != nil {
+				log.Warn("pending binary checksum is invalid",
+					"remote", remote.String(), "checksum", msg.Checksum, "error", err)
+				continue
+			}
+		} else if err := env.Validate(); err != nil {
 			log.Warn("pending envelope checksum is invalid",
 				"remote", remote.String(), "checksum", msg.Checksum, "error", err)
 			continue
@@ -470,8 +502,7 @@ func (s *Server) SendMsg(server string, msg string) error {
 		Timestamp: time.Now().UTC(),
 		Seq:       0,
 	}
-	env.SetChecksum()
-	data, err := env.MarshalJSON()
+	data, err := s.encodeEnvelope(peer.addr, env)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
@@ -574,8 +605,15 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 		env := envelope.New(envelope.PING)
 		env.Sender = s.name
 		env.Recipient = target.recipient
-		env.SetChecksum()
-		data, _ := env.MarshalJSON()
+		data, err := s.encodeEnvelope(target.addr, env)
+		if err != nil {
+			log.Error("failed to encode ping", "peer", target.key, "error", err)
+			continue
+		}
+		if len(data) > MaxMessageSize {
+			log.Error("ping envelope exceeds max size", "peer", target.key)
+			continue
+		}
 		if _, err := s.Conn.WriteToUDP(data, target.addr); err != nil {
 			log.Error("failed to send ping", "peer", target.key, "error", err)
 		} else {
@@ -584,14 +622,70 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 }
 
+// endpointID fingerprints the local endpoint as seen by remote.
+func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
+	return envelope.Fingerprint(s.localAddressFor(remote).String())
+}
+
+// localAddressFor returns the local address used to reach remote. When the
+// listener is bound to a wildcard address, it asks the routing table.
+func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
+	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return remote
+	}
+	if local.IP != nil && !local.IP.IsUnspecified() {
+		return local
+	}
+	conn, err := net.DialUDP("udp", nil, remote)
+	if err != nil {
+		return local
+	}
+	defer conn.Close()
+	src, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return local
+	}
+	return &net.UDPAddr{
+		IP:   src.IP,
+		Port: local.Port,
+		Zone: local.Zone,
+	}
+}
+
+func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
+	if envelope.BinaryFormat {
+		env.SenderID = s.endpointID(remote)
+		env.RecipientID = envelope.Fingerprint(remote.String())
+		return env.MarshalBinary()
+	}
+	env.SetChecksum()
+	return env.MarshalJSON()
+}
+
+// decodeEnvelope accepts both wire formats during the comparison phase.
+func decodeEnvelope(data []byte) (*envelope.Envelope, bool, error) {
+	env := &envelope.Envelope{}
+	if len(data) >= len(envelope.BinaryMagic) &&
+		string(data[:len(envelope.BinaryMagic)]) == envelope.BinaryMagic {
+		if err := env.UnmarshalBinary(data); err != nil {
+			return nil, true, err
+		}
+		return env, true, nil
+	}
+	if err := env.UnmarshalJSON(data); err != nil {
+		return nil, false, err
+	}
+	return env, false, nil
+}
+
 // send fills the envelope sender, recipient and checksum, then writes it.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name
 	if env.Recipient == "" {
 		env.Recipient = s.peerLabel(remote.String())
 	}
-	env.SetChecksum()
-	data, err := env.MarshalJSON()
+	data, err := s.encodeEnvelope(remote, env)
 	if err != nil {
 		return fmt.Errorf("marshal envelope: %w", err)
 	}
@@ -615,7 +709,6 @@ func (s *Server) Connect(server string) error {
 	if p, ok := s.peers[server]; ok {
 		now := time.Now()
 		p.lastActivity = now
-		p.lastHello = now
 		p.missed = 0
 		addr := p.addr
 		s.mu.Unlock()
@@ -636,7 +729,7 @@ func (s *Server) Connect(server string) error {
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	now := time.Now()
-	s.peers[server] = &peer{addr: addr, lastActivity: now, lastHello: now}
+	s.peers[server] = &peer{addr: addr, lastActivity: now}
 	s.mu.Unlock()
 
 	log.Info("peer added", "peer", server)

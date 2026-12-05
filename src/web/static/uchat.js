@@ -1,4 +1,10 @@
 const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
+const BINARY_FORMAT = {{BINARY_FORMAT}};
+const BINARY_HEADER_SIZE = 102;
+
+function byteLength(s) {
+  return new TextEncoder().encode(s).length;
+}
 
 // goJSONStringLength mirrors encoding/json with HTML escaping enabled.
 function goJSONStringLength(value) {
@@ -37,6 +43,9 @@ const ENVELOPE_SEQ = '","seq":0,"checksum":"';
 const ENVELOPE_SUFFIX = '"}';
 
 function envelopeBytes(message, sender, recipient) {
+  if (BINARY_FORMAT) {
+    return BINARY_HEADER_SIZE + byteLength(message);
+  }
   return ENVELOPE_PREFIX.length + goJSONStringLength(message) +
     ENVELOPE_SENDER.length + goJSONStringLength(sender) +
     ENVELOPE_RECIPIENT.length + goJSONStringLength(recipient) +

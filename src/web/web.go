@@ -72,6 +72,11 @@ func inject(raw []byte, name string) []byte {
 		[]byte("{{MAX_MESSAGE_SIZE}}"),
 		[]byte(strconv.Itoa(server.MaxMessageSize)),
 	)
+	out = bytes.ReplaceAll(
+		out,
+		[]byte("{{BINARY_FORMAT}}"),
+		[]byte(strconv.FormatBool(server.BinaryFormat)),
+	)
 	if name == "" {
 		return out
 	}

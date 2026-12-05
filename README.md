@@ -6,7 +6,13 @@ Application minimale fonctionnelle : peers configurés statiquement, protocole U
 
 Seul un `HELLO` peut ajouter un pair inconnu. Toute autre enveloppe d'un émetteur inconnu reçoit un `REJECT` avec `{"reason":"unknown_peer"}`. Quand un nœud reçoit un `REJECT` d'un pair connu, il renvoie automatiquement un `HELLO` pour rétablir le handshake, avec au plus une tentative par seconde et par pair.
 
-`MaxMessageSize` vaut `1252` et limite l'enveloppe JSON **sérialisée**, pas seulement le texte. C'est la limite compatible avec un MTU de 1300 en IPv4 et IPv6 : `1252 + 8 UDP + 40 IPv6 = 1300`. Les enveloppes plus grosses sont refusées à l'envoi et ignorées à la réception.
+Deux formats de transport UDP coexistent, choisis par `envelope.BinaryFormat` :
+- `true` (format binaire par défaut) : header fixe de 102 octets, payload brut jusqu'à 1150 octets ;
+- `false` : ancien format JSON.
+
+Le récepteur accepte les deux formats pendant la phase de comparaison. Le format binaire utilise `magic = "UCHT"`, version `0`, big-endian, un checksum SHA-256 sur tout le header (checksum remis à zéro) et le payload. Les identifiants `sender_id`/`recipient_id` sont des fingerprints de 16 octets du endpoint `ip:port` ; les noms restent dans `HELLO` et sont utilisés pour l'affichage. Dans le format binaire, le checksum couvre aussi le type, les flags, le nonce, la longueur et les IDs. Le détail complet, offsets, validation et exemple de référence sont dans [`doc/FORMAT.md`](doc/FORMAT.md).
+
+`MaxMessageSize` vaut `1252` et limite l'enveloppe **sérialisée**, pas seulement le texte. C'est la limite compatible avec un MTU de 1300 en IPv4 et IPv6 : `1252 + 8 UDP + 40 IPv6 = 1300`. Les enveloppes plus grosses sont refusées à l'envoi et ignorées à la réception.
 
 Le nom du node est limité à **16 octets UTF-8** (`MaxNameSize`) : 16 caractères ASCII, mais moins de caractères si certains sont encodés sur 2 à 4 octets. Le nom local est validé au démarrage, et les noms appris par `HELLO` sont ignorés s'ils dépassent cette limite.
 
