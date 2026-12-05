@@ -1,6 +1,8 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -180,6 +182,26 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	srv.mu.RUnlock()
 	if count != maxPeers || known {
 		t.Fatalf("peer list changed: count=%d known=%v", count, known)
+	}
+}
+
+func TestConnectRejectsSelf(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	port := srv.Conn.LocalAddr().(*net.UDPAddr).Port
+	target := fmt.Sprintf("127.0.0.1:%d", port)
+	if err := srv.Connect(target); !errors.Is(err, ErrInvalidPeerAddress) {
+		t.Fatalf("Connect(self) = %v, want ErrInvalidPeerAddress", err)
+	}
+	srv.mu.RLock()
+	count := len(srv.peers)
+	srv.mu.RUnlock()
+	if count != 0 {
+		t.Fatalf("self connection created %d peer entries", count)
 	}
 }
 

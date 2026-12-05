@@ -16,6 +16,10 @@ import (
 	"github.com/kane/uchat/src/store"
 )
 
+// ErrInvalidPeerAddress marks a peer address that cannot be resolved or
+// that points back to this node.
+var ErrInvalidPeerAddress = errors.New("invalid peer address")
+
 // MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
 // IPv6 packet inside a 1300-byte MTU: 1252 + 40 + 8 = 1300.
 const MaxMessageSize = 1252
@@ -1006,6 +1010,22 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 	return envelope.Fingerprint(s.localAddressFor(remote).String())
 }
 
+// isSelf reports whether addr is this node's own UDP endpoint.
+func (s *Server) isSelf(addr *net.UDPAddr) bool {
+	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.Port != local.Port {
+		return false
+	}
+	if local.IP != nil && !local.IP.IsUnspecified() {
+		return local.IP.Equal(addr.IP)
+	}
+	if addr.IP.IsLoopback() {
+		return true
+	}
+	src := s.localAddressFor(addr)
+	return src != nil && src.IP.Equal(addr.IP) && src.Port == addr.Port
+}
+
 // localAddressFor returns the local address used to reach remote. When the
 // listener is bound to a wildcard address, it asks the routing table.
 func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
@@ -1087,6 +1107,10 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	key := addr.String()
+	if s.isSelf(addr) {
+		log.Warn("refusing to connect to self", "peer", key)
+		return fmt.Errorf("%w: cannot connect to self", ErrInvalidPeerAddress)
+	}
 
 	s.mu.Lock()
 	if p, ok := s.peers[key]; ok {
