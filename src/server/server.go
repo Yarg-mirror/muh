@@ -831,6 +831,8 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	}
 }
 
+// SendMsg sends a message to a known peer, pending or connected. A message
+// sent to a pending peer is stored and replayed after its handshake.
 func (s *Server) SendMsg(server string, msg string) error {
 	if msg == "" {
 		return fmt.Errorf("message must not be empty")

@@ -129,7 +129,10 @@
             <td>Envoie un message à un pair connu. Corps :
               <code>{"address":"127.0.0.1:34569","message":"hello"}</code>.
               Réponse : <code>{"status":"sent"}</code>. Une adresse invalide
-              renvoie <code>400</code>, un pair inconnu <code>404</code>.</td>
+              renvoie <code>400</code>, un pair inconnu <code>404</code>.
+              Envoyer à un pair encore <em>pending</em> renvoie aussi
+              <code>200</code> : le message est stocké et renvoyé après le
+              handshake.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
