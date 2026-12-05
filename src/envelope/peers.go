@@ -42,6 +42,9 @@ func EncodePeerList(total int, addrs []*net.UDPAddr) ([]byte, error) {
 	binary.BigEndian.PutUint16(out[0:2], count)
 	out[2] = byte(len(addrs))
 	for _, addr := range addrs {
+		if err := validatePeerPort(addr); err != nil {
+			return nil, err
+		}
 		family, ip, err := peerIP(addr)
 		if err != nil {
 			return nil, err
@@ -94,6 +97,13 @@ func DecodePeerList(payload []byte) (int, []*net.UDPAddr, error) {
 		return 0, nil, fmt.Errorf("peer list has %d trailing bytes", len(rest))
 	}
 	return total, addrs, nil
+}
+
+func validatePeerPort(addr *net.UDPAddr) error {
+	if addr == nil || addr.Port <= 0 || addr.Port > 65535 {
+		return fmt.Errorf("invalid peer port %v", addr)
+	}
+	return nil
 }
 
 func peerIP(addr *net.UDPAddr) (byte, []byte, error) {

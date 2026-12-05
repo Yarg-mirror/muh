@@ -61,6 +61,12 @@ func TestPeerListLimit(t *testing.T) {
 	if _, err := EncodePeerList(1, []*net.UDPAddr{{Port: 1}}); err == nil {
 		t.Fatal("address without IP must not encode")
 	}
+	for _, port := range []int{-1, 0, 65536} {
+		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+		if _, err := EncodePeerList(1, []*net.UDPAddr{addr}); err == nil {
+			t.Fatalf("port %d must not encode", port)
+		}
+	}
 
 	payload := []byte{0, 1, MaxSharedPeers + 1}
 	if _, _, err := DecodePeerList(payload); err == nil {
