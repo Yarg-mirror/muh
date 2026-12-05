@@ -12,6 +12,9 @@ run: build
 vet:
 	go vet ./src/...
 
+staticcheck:
+	staticcheck ./src/...
+
 test:
 	go test ./src/...
 
