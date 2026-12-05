@@ -46,6 +46,14 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("enable WAL mode: %w", err)
 	}
+	// WAL with NORMAL avoids a full fsync on every committed message while
+	// keeping the database crash-safe at process level. A power loss can lose
+	// the most recent transactions.
+	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
+		log.Error("failed to set synchronous mode", "error", err)
+		db.Close()
+		return nil, fmt.Errorf("set synchronous mode: %w", err)
+	}
 	if _, err := db.Exec("PRAGMA busy_timeout=30000"); err != nil {
 		log.Error("failed to set busy_timeout", "error", err)
 		db.Close()
