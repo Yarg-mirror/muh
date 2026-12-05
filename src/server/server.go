@@ -292,21 +292,24 @@ func (s *Server) Serve() {
 			}
 			peerCount = clampPeerCount(peerCount)
 			rtt := time.Since(t)
+			var changed PeerInfo
 			s.mu.Lock()
 			p, ok := s.peers[remote.String()]
 			if ok {
 				p.rtt = rtt
 				p.peerCount = peerCount
-				changed := PeerInfo{
+				changed = PeerInfo{
 					Address:   remote.String(),
 					Name:      p.name,
 					Mode:      p.mode,
 					PeerCount: p.peerCount,
 					Latency:   formatDuration(p.rtt),
 				}
-				s.publish(EventPeer, changed)
 			}
 			s.mu.Unlock()
+			if changed.Address != "" {
+				s.publish(EventPeer, changed)
+			}
 			log.Debug("RTT measured", "remote", remote.String(),
 				"rtt", formatDuration(rtt), "peers", peerCount)
 			// Share our list only with peers that have strictly fewer
@@ -828,14 +831,23 @@ func (s *Server) SendMsg(server string, msg string) error {
 			envelope.BinaryMaxPayload)
 	}
 
+	key := server
 	s.mu.RLock()
-	peer, ok := s.peers[server]
+	peer, ok := s.peers[key]
 	s.mu.RUnlock()
+	if !ok {
+		if addr, err := net.ResolveUDPAddr("udp", server); err == nil {
+			key = addr.String()
+			s.mu.RLock()
+			peer, ok = s.peers[key]
+			s.mu.RUnlock()
+		}
+	}
 	if !ok {
 		return fmt.Errorf("server not connected to %s", server)
 	}
 
-	recipient := s.peerLabel(server)
+	recipient := s.peerLabel(key)
 	env := &envelope.Envelope{
 		Type:      envelope.MSG,
 		Payload:   []byte(msg),
@@ -1074,9 +1086,10 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		log.Error("failed to resolve peer", "peer", server, "error", err)
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
+	key := addr.String()
 
 	s.mu.Lock()
-	if p, ok := s.peers[server]; ok {
+	if p, ok := s.peers[key]; ok {
 		now := time.Now()
 		p.lastActivity = now
 		p.missed = 0
@@ -1086,7 +1099,7 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		}
 		addr := p.addr
 		s.mu.Unlock()
-		log.Debug("peer already known, re-announcing", "peer", server)
+		log.Debug("peer already known, re-announcing", "peer", key)
 		if err := s.sendHello(addr, envelope.HELLO); err != nil {
 			log.Error("failed to send HELLO", "peer", server, "error", err)
 		}
@@ -1097,7 +1110,7 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		return fmt.Errorf("maximum number of peers (%d) reached", maxPeers)
 	}
 	now := time.Now()
-	s.peers[server] = &peer{
+	s.peers[key] = &peer{
 		addr:         addr,
 		lastActivity: now,
 		helloRetries: 1,
@@ -1105,9 +1118,9 @@ func (s *Server) connect(server string, fromGossip bool) error {
 	s.mu.Unlock()
 
 	if fromGossip {
-		log.Debug("gossip peer pending handshake", "peer", server)
+		log.Debug("gossip peer pending handshake", "peer", key)
 	} else {
-		log.Info("peer pending handshake", "peer", server)
+		log.Info("peer pending handshake", "peer", key)
 	}
 	if err := s.sendHello(addr, envelope.HELLO); err != nil {
 		log.Error("failed to send HELLO", "peer", server, "error", err)

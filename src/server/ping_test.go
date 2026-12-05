@@ -1,10 +1,70 @@
 package server
 
 import (
+	"fmt"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/kane/uchat/src/envelope"
 )
+
+func TestConnectNormalizesAddress(t *testing.T) {
+	listener, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer listener.Close()
+
+	alias := fmt.Sprintf("localhost:%d", listener.LocalAddr().(*net.UDPAddr).Port)
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	if err := srv.Connect(alias); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	expected, err := net.ResolveUDPAddr("udp", alias)
+	if err != nil {
+		t.Fatalf("resolve alias: %v", err)
+	}
+	srv.mu.RLock()
+	_, canonical := srv.peers[expected.String()]
+	_, rawAlias := srv.peers[alias]
+	srv.mu.RUnlock()
+	if !canonical || rawAlias {
+		t.Fatalf("peer key not normalized: canonical=%v alias=%v",
+			canonical, rawAlias)
+	}
+
+	if err := srv.SendMsg(alias, "hello"); err != nil {
+		t.Fatalf("SendMsg via alias failed: %v", err)
+	}
+	if err := listener.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	buf := make([]byte, MaxMessageSize)
+	for {
+		n, _, err := listener.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("read message: %v", err)
+		}
+		env := &envelope.Envelope{}
+		if err := env.UnmarshalBinary(buf[:n]); err != nil {
+			t.Fatalf("decode datagram: %v", err)
+		}
+		if env.Type == envelope.HELLO {
+			continue
+		}
+		if env.Type != envelope.MSG || string(env.Payload) != "hello" {
+			t.Fatalf("unexpected datagram type=%v payload=%q",
+				env.Type, env.Payload)
+		}
+		return
+	}
+}
 
 // connectLive registers a peer and completes its handshake.
 func connectLive(t *testing.T, srv *Server, address string) *peer {
