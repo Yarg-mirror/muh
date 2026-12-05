@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
@@ -252,8 +253,9 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 			http.Error(w, "address and message are required", http.StatusBadRequest)
 			return
 		}
-		if len(req.Message) > server.MaxMessageSize {
-			log.Warn("web api message too large", "bytes", len(req.Message), "max", server.MaxMessageSize)
+		if len(req.Message) > envelope.BinaryMaxPayload {
+			log.Warn("web api message too large", "bytes", len(req.Message),
+				"max", envelope.BinaryMaxPayload)
 			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
 			return
 		}

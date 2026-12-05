@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
@@ -400,6 +401,24 @@ func TestWebAPILogsMethodRejected(t *testing.T) {
 
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("logs method status: got %d, want 405", rec.Code)
+	}
+}
+
+func TestWebAPIMessageTooLarge(t *testing.T) {
+	webServer, st, _ := newTestServer(t)
+	defer st.Close()
+
+	body := `{"address":"127.0.0.1:1","message":"` +
+		strings.Repeat("a", envelope.BinaryMaxPayload+1) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", rec.Code,
+			http.StatusRequestEntityTooLarge)
 	}
 }
 
