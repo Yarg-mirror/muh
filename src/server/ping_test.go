@@ -55,6 +55,64 @@ func TestConnectWaitsForHandshake(t *testing.T) {
 	}
 }
 
+func TestPendingPeerRetriesThenRemoves(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	const address = "127.0.0.1:59999"
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+
+	srv.mu.Lock()
+	p := srv.peers[address]
+	base := p.lastActivity
+	retries := p.helloRetries
+	srv.mu.Unlock()
+	if retries != 1 {
+		t.Fatalf("initial hello retries = %d, want 1", retries)
+	}
+
+	interval := 100 * time.Millisecond
+	srv.checkPeers(base.Add(time.Second), interval)
+	srv.mu.RLock()
+	retries = p.helloRetries
+	srv.mu.RUnlock()
+	if retries != 1 {
+		t.Fatalf("peer retried before the interval: %d", retries)
+	}
+
+	srv.checkPeers(base.Add(2*time.Second), interval)
+	srv.mu.RLock()
+	retries = p.helloRetries
+	srv.mu.RUnlock()
+	if retries != 2 {
+		t.Fatalf("second HELLO not sent: retries=%d", retries)
+	}
+
+	srv.checkPeers(base.Add(4*time.Second), interval)
+	srv.mu.RLock()
+	retries = p.helloRetries
+	srv.mu.RUnlock()
+	if retries != maxHelloRetries {
+		t.Fatalf("third HELLO not sent: retries=%d", retries)
+	}
+
+	srv.checkPeers(base.Add(6*time.Second), interval)
+	srv.mu.RLock()
+	_, exists := srv.peers[address]
+	srv.mu.RUnlock()
+	if exists {
+		t.Fatal("pending peer must be removed after the last retry")
+	}
+	if got := len(srv.PeerInfos()); got != 0 {
+		t.Fatalf("removed pending peer still listed: %d", got)
+	}
+}
+
 func TestCheckPeersPingsThenRemoves(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

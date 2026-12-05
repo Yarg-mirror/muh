@@ -50,6 +50,11 @@ const (
 	// maxIdleIntervals is the number of missed intervals before a peer is
 	// removed from the peer list.
 	maxIdleIntervals = 3
+	// helloRetryInterval is how often a pending peer gets a new HELLO.
+	helloRetryInterval = 2 * time.Second
+	// maxHelloRetries is the number of HELLO attempts before a pending peer
+	// is dropped.
+	maxHelloRetries = 3
 )
 
 // Node modes advertised in the HELLO payload.
@@ -102,6 +107,7 @@ type peer struct {
 	connected    bool
 	lastActivity time.Time
 	lastHello    time.Time
+	helloRetries int
 	missed       int
 	rtt          time.Duration
 }
@@ -516,6 +522,7 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 			}
 			p.peerCount = peerCount
 			p.connected = true
+			p.helloRetries = 0
 			p.lastActivity = now
 			p.missed = 0
 			key, found = k, true
@@ -617,7 +624,9 @@ func (s *Server) SendMsg(server string, msg string) error {
 func (s *Server) StartPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
 		"check_interval", PingCheckInterval.String(),
-		"max_idle", maxIdleIntervals)
+		"max_idle", maxIdleIntervals,
+		"hello_retry", helloRetryInterval.String(),
+		"hello_retries", maxHelloRetries)
 	go func() {
 		ticker := time.NewTicker(PingCheckInterval)
 		defer ticker.Stop()
@@ -654,28 +663,35 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	var pings []pingTarget
 	var hellos []*net.UDPAddr
 	var removed []string
-	var removedLive bool
+	var removedPending []string
 	s.mu.Lock()
 	for key, p := range s.peers {
+		if !p.connected {
+			if now.Sub(p.lastActivity) < helloRetryInterval {
+				continue
+			}
+			if p.helloRetries >= maxHelloRetries {
+				delete(s.peers, key)
+				removedPending = append(removedPending, key)
+				continue
+			}
+			p.helloRetries++
+			p.lastActivity = now
+			hellos = append(hellos, p.addr)
+			continue
+		}
 		missed := int(now.Sub(p.lastActivity) / interval)
 		if missed <= 0 {
 			p.missed = 0
 			continue
 		}
 		if missed > maxIdleIntervals {
-			if p.connected {
-				removedLive = true
-			}
 			delete(s.peers, key)
 			removed = append(removed, key)
 			continue
 		}
 		if missed > p.missed {
 			p.missed = missed
-			if !p.connected {
-				hellos = append(hellos, p.addr)
-				continue
-			}
 			recipient := p.name
 			if recipient == "" {
 				recipient = key
@@ -690,10 +706,13 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 	s.mu.Unlock()
 
+	for _, key := range removedPending {
+		log.Info("pending peer removed", "peer", key)
+	}
 	for _, key := range removed {
 		log.Info("peer removed", "peer", key)
 	}
-	if removedLive {
+	if len(removed) > 0 {
 		s.publish(EventPeers, s.PeerInfos())
 	}
 	for _, addr := range hellos {
@@ -800,6 +819,9 @@ func (s *Server) Connect(server string) error {
 		now := time.Now()
 		p.lastActivity = now
 		p.missed = 0
+		if !p.connected {
+			p.helloRetries = 1
+		}
 		addr := p.addr
 		s.mu.Unlock()
 		log.Debug("peer already known, re-announcing", "peer", server)
@@ -819,7 +841,11 @@ func (s *Server) Connect(server string) error {
 		return fmt.Errorf("resolve %s: %w", server, err)
 	}
 	now := time.Now()
-	s.peers[server] = &peer{addr: addr, lastActivity: now}
+	s.peers[server] = &peer{
+		addr:         addr,
+		lastActivity: now,
+		helloRetries: 1,
+	}
 	s.mu.Unlock()
 
 	log.Info("peer pending handshake", "peer", server)
