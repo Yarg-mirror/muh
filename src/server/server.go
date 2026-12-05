@@ -373,9 +373,20 @@ func (s *Server) Serve() {
 }
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode, peerCount := s.learnFromHello(remote, env)
+	name, mode, peerCount, accepted := s.learnFromHello(remote, env)
 	log.Debug("HELLO received", "remote", remote.String(), "name", name,
 		"mode", mode, "peers", peerCount)
+	if !accepted {
+		if s.peerSlotsFull() {
+			log.Info("HELLO rejected, peer list full",
+				"remote", remote.String(), "name", name, "mode", mode)
+			s.sendReject(remote, envelope.RejectFull)
+		} else {
+			log.Warn("HELLO rejected", "remote", remote.String(),
+				"name", name, "mode", mode)
+		}
+		return
+	}
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
@@ -388,9 +399,12 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode, peerCount := s.learnFromHello(remote, env)
+	name, mode, peerCount, accepted := s.learnFromHello(remote, env)
 	log.Debug("HELLO_ACK received", "remote", remote.String(),
 		"name", name, "mode", mode, "peers", peerCount)
+	if !accepted {
+		return
+	}
 	s.resendPending(remote, name)
 }
 
@@ -451,6 +465,10 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 // handleReject re-announces this node after a known peer rejected it. The
 // cooldown avoids a HELLO burst when several messages are rejected together.
 func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
+	if reason == envelope.RejectReasonName(envelope.RejectFull) {
+		s.dropPeer(remote, reason)
+		return
+	}
 	now := time.Now()
 	s.mu.Lock()
 	var p *peer
@@ -482,18 +500,18 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 	}
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string, int) {
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string, int, bool) {
 	name := env.Sender
 	helloMode, helloName, peerCount, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
-		return name, "", 0
+		return name, "", 0, false
 	}
 	if helloName != "" {
 		name = helloName
 	}
-	s.learnPeer(remote, name, helloMode, peerCount)
-	return name, helloMode, peerCount
+	accepted := s.learnPeer(remote, name, helloMode, peerCount)
+	return name, helloMode, peerCount, accepted
 }
 
 // advertisedPeerCount reports how many peers this node has for a HELLO or
@@ -688,15 +706,15 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 	}
 }
 
-func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) {
+func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
 	peerCount = clampPeerCount(peerCount)
 	if name == "" && mode == "" {
-		return
+		return false
 	}
 	if name != "" {
 		if err := ValidateName(name); err != nil {
 			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
-			return
+			return false
 		}
 	}
 
@@ -774,6 +792,30 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 	}
 	if found && (added || changed.Address != "") {
 		s.publish(EventPeer, changed)
+	}
+	return found
+}
+
+// dropPeer removes a peer and publishes the remaining list when it was
+// connected. Pending peers are invisible and only stop being retried.
+func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
+	s.mu.Lock()
+	key := ""
+	connected := false
+	for k, p := range s.peers {
+		if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
+			key, connected = k, p.connected
+			delete(s.peers, k)
+			break
+		}
+	}
+	s.mu.Unlock()
+	if key == "" {
+		return
+	}
+	log.Info("peer dropped", "peer", key, "reason", reason)
+	if connected {
+		s.publish(EventPeers, s.PeerInfos())
 	}
 }
 

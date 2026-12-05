@@ -21,6 +21,8 @@ const (
 // Reject reasons carried by REJECT payloads.
 const (
 	RejectUnknownPeer uint8 = iota
+	// RejectFull means the receiver already has maxPeers connected peers.
+	RejectFull
 )
 
 // HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes].
@@ -151,7 +153,7 @@ func DecodeAck(payload []byte) (string, error) {
 
 // EncodeReject builds a REJECT payload.
 func EncodeReject(reason uint8) ([]byte, error) {
-	if reason > RejectUnknownPeer {
+	if reason > RejectFull {
 		return nil, fmt.Errorf("invalid reject reason %d", reason)
 	}
 	return []byte{reason}, nil
@@ -163,7 +165,7 @@ func DecodeReject(payload []byte) (uint8, error) {
 		return 0, fmt.Errorf("reject payload must be 1 byte, got %d",
 			len(payload))
 	}
-	if payload[0] > RejectUnknownPeer {
+	if payload[0] > RejectFull {
 		return 0, fmt.Errorf("invalid reject reason %d", payload[0])
 	}
 	return payload[0], nil
@@ -171,8 +173,12 @@ func DecodeReject(payload []byte) (uint8, error) {
 
 // RejectReasonName returns the log name of a reject reason.
 func RejectReasonName(reason uint8) string {
-	if reason == RejectUnknownPeer {
+	switch reason {
+	case RejectUnknownPeer:
 		return "unknown_peer"
+	case RejectFull:
+		return "full"
+	default:
+		return "unknown"
 	}
-	return "unknown"
 }

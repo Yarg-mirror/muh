@@ -4,6 +4,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/store"
@@ -108,6 +109,102 @@ func (r *limitRecorder) Deliver(string) error { return nil }
 
 func (r *limitRecorder) snapshot() []string {
 	return append([]string(nil), r.msgs...)
+}
+
+func TestServerRejectsHelloWhenFull(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	srv.mu.Lock()
+	for i := 0; i < maxPeers; i++ {
+		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000 + i}
+		srv.peers[addr.String()] = &peer{addr: addr, connected: true}
+	}
+	srv.mu.Unlock()
+
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer conn.Close()
+
+	payload, err := envelope.EncodeHello(ModeNode, "bob", 0)
+	if err != nil {
+		t.Fatalf("encode HELLO: %v", err)
+	}
+	env := envelope.New(envelope.HELLO)
+	env.Payload = payload
+	env.SenderID = envelope.Fingerprint(conn.LocalAddr().String())
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal HELLO: %v", err)
+	}
+	dst := &net.UDPAddr{
+		IP:   net.IPv4(127, 0, 0, 1),
+		Port: srv.Conn.LocalAddr().(*net.UDPAddr).Port,
+	}
+	if _, err := conn.WriteToUDP(data, dst); err != nil {
+		t.Fatalf("write HELLO: %v", err)
+	}
+
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	buf := make([]byte, MaxMessageSize)
+	n, _, err := conn.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("read REJECT: %v", err)
+	}
+	reply := &envelope.Envelope{}
+	if err := reply.UnmarshalBinary(buf[:n]); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if err := reply.ValidateBinary(); err != nil {
+		t.Fatalf("validate reply: %v", err)
+	}
+	if reply.Type != envelope.REJECT {
+		t.Fatalf("reply type = %v, want REJECT", reply.Type)
+	}
+	reason, err := envelope.DecodeReject(reply.Payload)
+	if err != nil || reason != envelope.RejectFull {
+		t.Fatalf("reject reason = %d, %v, want full", reason, err)
+	}
+
+	srv.mu.RLock()
+	count := len(srv.peers)
+	_, known := srv.peers[conn.LocalAddr().String()]
+	srv.mu.RUnlock()
+	if count != maxPeers || known {
+		t.Fatalf("peer list changed: count=%d known=%v", count, known)
+	}
+}
+
+func TestRejectFullDropsPendingPeer(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	const address = "127.0.0.1:59997"
+	if err := srv.Connect(address); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	srv.mu.RLock()
+	addr := srv.peers[address].addr
+	srv.mu.RUnlock()
+
+	srv.handleReject(addr, envelope.RejectReasonName(envelope.RejectFull))
+	srv.mu.RLock()
+	_, still := srv.peers[address]
+	srv.mu.RUnlock()
+	if still {
+		t.Fatal("pending peer survived a full REJECT")
+	}
 }
 
 func TestSendMsgRejectsEnvelopeTooLarge(t *testing.T) {

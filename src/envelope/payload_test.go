@@ -120,23 +120,28 @@ func TestAckPayloadErrors(t *testing.T) {
 }
 
 func TestRejectPayloadRoundTrip(t *testing.T) {
-	payload, err := EncodeReject(RejectUnknownPeer)
-	if err != nil {
-		t.Fatalf("EncodeReject: %v", err)
+	cases := map[uint8]string{
+		RejectUnknownPeer: "unknown_peer",
+		RejectFull:        "full",
 	}
-	reason, err := DecodeReject(payload)
-	if err != nil {
-		t.Fatalf("DecodeReject: %v", err)
-	}
-	if reason != RejectUnknownPeer ||
-		RejectReasonName(reason) != "unknown_peer" {
-		t.Fatalf("round trip reason = %d (%q)", reason,
-			RejectReasonName(reason))
+	for want, name := range cases {
+		payload, err := EncodeReject(want)
+		if err != nil {
+			t.Fatalf("EncodeReject(%d): %v", want, err)
+		}
+		reason, err := DecodeReject(payload)
+		if err != nil {
+			t.Fatalf("DecodeReject(%d): %v", want, err)
+		}
+		if reason != want || RejectReasonName(reason) != name {
+			t.Fatalf("round trip reason = %d (%q), want %d (%q)",
+				reason, RejectReasonName(reason), want, name)
+		}
 	}
 }
 
 func TestRejectPayloadErrors(t *testing.T) {
-	if _, err := EncodeReject(RejectUnknownPeer + 1); err == nil {
+	if _, err := EncodeReject(RejectFull + 1); err == nil {
 		t.Fatal("unknown reject reason must not encode")
 	}
 	if _, err := DecodeReject(nil); err == nil {
