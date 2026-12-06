@@ -64,7 +64,14 @@ func run(cfg config, logStore *log.Store) error {
 		return fmt.Errorf("create server: %w", err)
 	}
 	defer udpServer.Close()
-	setupEndpoint(udpServer, cfg)
+	mapping := setupEndpoint(udpServer, cfg)
+	if mapping != nil {
+		defer func() {
+			if err := mapping.Close(); err != nil {
+				log.Warn("UPnP mapping cleanup failed", "error", err)
+			}
+		}()
+	}
 
 	var webServer *http.Server
 	if !cfg.headless {
@@ -98,16 +105,15 @@ func startWebServer(cfg config, udpServer *server.Server, messageStore *store.St
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
-func setupEndpoint(udpServer *server.Server, cfg config) {
-	endpointSet := false
+func setupEndpoint(udpServer *server.Server, cfg config) *upnp.Mapping {
 	if cfg.advertise != "" {
 		if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
 			log.Error("invalid advertise endpoint", "error", err)
 		} else {
-			endpointSet = true
+			return nil
 		}
 	}
-	if !endpointSet && cfg.upnpEnabled {
+	if cfg.upnpEnabled {
 		localPort := udpServer.Conn.LocalAddr().(*net.UDPAddr).Port
 		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
 			2*time.Second)
@@ -118,21 +124,17 @@ func setupEndpoint(udpServer *server.Server, cfg config) {
 				"endpoint", mapping.ExternalEndpoint(), "error", err)
 			_ = mapping.Close()
 		} else {
-			endpointSet = true
 			log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
-			defer func() {
-				if err := mapping.Close(); err != nil {
-					log.Warn("UPnP mapping cleanup failed", "error", err)
-				}
-			}()
+			return mapping
 		}
 	}
-	if !endpointSet && cfg.stun != "" {
+	if cfg.stun != "" {
 		if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
 			log.Warn("endpoint discovery failed", "observer", cfg.stun,
 				"error", err)
 		}
 	}
+	return nil
 }
 
 func shutdownWeb(webServer *http.Server) {
