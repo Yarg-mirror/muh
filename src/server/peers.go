@@ -89,7 +89,7 @@ s.mu.Lock()
 	found := false
 	added := false
 	var changed PeerInfo
-	for k, peer := range s.peers {
+	for peerAddr, peer := range s.peers {
 		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
 			oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
 			wasConnected := peer.connected
@@ -105,7 +105,7 @@ s.mu.Lock()
 			peer.lastActivity = now
 			peer.missed = 0
 			peer.pingJitter = s.newPingJitter()
-			key, found = k, true
+			key, found = peerAddr, true
 			if oldName != peer.name || oldMode != peer.mode ||
 				oldCount != peer.peerCount || !wasConnected {
 				changed = PeerInfo{
@@ -177,10 +177,10 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	s.mu.Lock()
 	key := ""
 	connected := false
-	for k, peer := range s.peers {
+	for peerAddr, peer := range s.peers {
 		if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
-			key, connected = k, peer.connected
-			delete(s.peers, k)
+			key, connected = peerAddr, peer.connected
+			delete(s.peers, peerAddr)
 			break
 		}
 	}
