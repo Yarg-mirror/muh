@@ -11,24 +11,24 @@ import (
 )
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode, peerCount, accepted := s.learnFromHello(remote, env)
-	log.Debug("HELLO received", "remote", remote.String(), "name", name,
-		"mode", mode, "peers", peerCount)
-	if !accepted {
+	info := s.learnFromHello(remote, env)
+	log.Debug("HELLO received", "remote", remote.String(), "name", info.name,
+		"mode", info.mode, "peers", info.peerCount)
+	if !info.accepted {
 		if s.peerSlotsFull() {
 			log.Info("HELLO rejected, peer list full",
-				"remote", remote.String(), "name", name, "mode", mode)
+				"remote", remote.String(), "name", info.name, "mode", info.mode)
 			s.sendReject(remote, envelope.RejectFull)
 		} else {
 			log.Warn("HELLO rejected", "remote", remote.String(),
-				"name", name, "mode", mode)
+				"name", info.name, "mode", info.mode)
 		}
 		return
 	}
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
-	s.resendPending(remote, name)
+	s.resendPending(remote, info.name)
 
 	// Send an initial PING to measure this peer's RTT.
 	if err := s.sendPing(remote); err != nil {
@@ -37,13 +37,13 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
-	name, mode, peerCount, accepted := s.learnFromHello(remote, env)
+	info := s.learnFromHello(remote, env)
 	log.Debug("HELLO_ACK received", "remote", remote.String(),
-		"name", name, "mode", mode, "peers", peerCount)
-	if !accepted {
+		"name", info.name, "mode", info.mode, "peers", info.peerCount)
+	if !info.accepted {
 		return
 	}
-	s.resendPending(remote, name)
+	s.resendPending(remote, info.name)
 }
 
 // handleReject re-announces this node after a known peer rejected it. The
@@ -84,18 +84,30 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 	}
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (string, string, int, bool) {
+// helloInfo is the identity carried by a HELLO or HELLO_ACK.
+type helloInfo struct {
+	name      string
+	mode      string
+	peerCount int
+	accepted  bool
+}
+
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) helloInfo {
 	name := env.Sender
 	helloMode, helloName, peerCount, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
-		return name, "", 0, false
+		return helloInfo{name: name}
 	}
 	if helloName != "" {
 		name = helloName
 	}
-	accepted := s.learnPeer(remote, name, helloMode, peerCount)
-	return name, helloMode, peerCount, accepted
+	return helloInfo{
+		name:      name,
+		mode:      helloMode,
+		peerCount: peerCount,
+		accepted:  s.learnPeer(remote, name, helloMode, peerCount),
+	}
 }
 
 // advertisedPeerCount reports how many peers this node has for a HELLO or
