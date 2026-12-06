@@ -25,14 +25,14 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	st, err := store.Open(dbPath)
+	messageStore, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("failed to open store: %v", err)
 	}
 
-	srv, err := server.New(0, st, "test", server.ModeNode)
+	srv, err := server.New(0, messageStore, "test", server.ModeNode)
 	if err != nil {
-		st.Close()
+		messageStore.Close()
 		t.Fatalf("failed to create server: %v", err)
 	}
 	t.Cleanup(func() { srv.Close() })
@@ -40,13 +40,13 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
-	webServer := web.New("localhost:8080", srv, st, srv, logs, broker, "test", apiOnly)
-	return webServer, st, logs
+	webServer := web.New("localhost:8080", srv, messageStore, srv, logs, broker, "test", apiOnly)
+	return webServer, messageStore, logs
 }
 
 func TestWebNew(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	if webServer == nil {
 		t.Fatal("expected non-nil web server")
@@ -57,8 +57,8 @@ func TestWebNew(t *testing.T) {
 }
 
 func TestWebHomepage(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
@@ -83,8 +83,8 @@ func TestWebHomepage(t *testing.T) {
 }
 
 func TestWebUnknownPath(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 	rec := httptest.NewRecorder()
@@ -96,8 +96,8 @@ func TestWebUnknownPath(t *testing.T) {
 }
 
 func TestWebSecurityHeaders(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	for _, path := range []string{"/", "/logs.html", "/docs.html", "/api/v1/logs"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -123,8 +123,8 @@ func TestWebSecurityHeaders(t *testing.T) {
 }
 
 func TestWebAPIOnly(t *testing.T) {
-	webServer, st, _ := newTestServerMode(t, true)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServerMode(t, true)
+	defer messageStore.Close()
 
 	for _, path := range []string{
 		"/", "/uchat.js", "/i18n.js", "/logs.js",
@@ -152,8 +152,8 @@ func TestWebAPIOnly(t *testing.T) {
 }
 
 func TestWebDocsPage(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/docs.html", nil)
 	rec := httptest.NewRecorder()
@@ -162,8 +162,8 @@ func TestWebDocsPage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("docs status: got %d, want 200", rec.Code)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Fatalf("docs content-type: got %q", ct)
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
+		t.Fatalf("docs content-type: got %q", contentType)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
@@ -180,8 +180,8 @@ func TestWebDocsPage(t *testing.T) {
 }
 
 func TestWebSharedCSS(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/uchat.css", nil)
 	rec := httptest.NewRecorder()
@@ -190,14 +190,14 @@ func TestWebSharedCSS(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("uchat.css status: got %d, want 200", rec.Code)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
-		t.Fatalf("uchat.css content-type: got %q", ct)
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/css") {
+		t.Fatalf("uchat.css content-type: got %q", contentType)
 	}
 }
 
 func TestWebNoWildcardCORS(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	requests := []struct {
 		method string
@@ -218,8 +218,8 @@ func TestWebNoWildcardCORS(t *testing.T) {
 }
 
 func TestWebAPIRequiresJSON(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	for _, path := range []string{"/api/v1/peer", "/api/v1/message"} {
 		for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
@@ -237,8 +237,8 @@ func TestWebAPIRequiresJSON(t *testing.T) {
 }
 
 func TestWebAPIPeerJSON(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
@@ -262,8 +262,8 @@ func TestWebAPIPeerJSON(t *testing.T) {
 }
 
 func TestWebLogsScript(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
 	rec := httptest.NewRecorder()
@@ -272,8 +272,8 @@ func TestWebLogsScript(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
-		t.Fatalf("uchat.js content-type: got %q", ct)
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/javascript") {
+		t.Fatalf("uchat.js content-type: got %q", contentType)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `t('logs.count'`) ||
@@ -283,8 +283,8 @@ func TestWebLogsScript(t *testing.T) {
 }
 
 func TestWebI18nScript(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/i18n.js", nil)
 	rec := httptest.NewRecorder()
@@ -293,8 +293,8 @@ func TestWebI18nScript(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("i18n status: got %d, want 200", rec.Code)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
-		t.Fatalf("i18n content-type: got %q", ct)
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/javascript") {
+		t.Fatalf("i18n content-type: got %q", contentType)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `"chat.send"`) ||
@@ -304,8 +304,8 @@ func TestWebI18nScript(t *testing.T) {
 }
 
 func TestWebLogsPage(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/logs.html", nil)
 	rec := httptest.NewRecorder()
@@ -314,8 +314,8 @@ func TestWebLogsPage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("logs page status: got %d, want 200", rec.Code)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Fatalf("logs page content-type: got %q", ct)
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
+		t.Fatalf("logs page content-type: got %q", contentType)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `id="refresh"`) {
@@ -341,8 +341,8 @@ func TestWebLogsPage(t *testing.T) {
 }
 
 func TestWebAPIMessages(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/messages", nil)
 	rec := httptest.NewRecorder()
@@ -358,11 +358,11 @@ func TestWebAPIMessages(t *testing.T) {
 }
 
 func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	for i := 0; i < 201; i++ {
-		if _, _, err := st.Record("alice", "bob", fmt.Sprintf("m%d", i),
+		if _, _, err := messageStore.Record("alice", "bob", fmt.Sprintf("m%d", i),
 			fmt.Sprintf("checksum-%d", i), "", nil); err != nil {
 			t.Fatalf("record message: %v", err)
 		}
@@ -394,8 +394,8 @@ func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
 }
 
 func TestWebAPIPeerInvalidAddress(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"not-a-peer"}`))
@@ -418,15 +418,15 @@ func (fullPeers) PeerInfos() []server.PeerInfo { return nil }
 func (fullPeers) Connect(string) error         { return server.ErrPeerLimitReached }
 
 func TestWebAPIPeerLimit(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer st.Close()
+	defer messageStore.Close()
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	defer broker.Close()
-	webServer := web.New("", nil, st, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("", nil, messageStore, fullPeers{}, logs, broker, "test", false)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
@@ -439,8 +439,8 @@ func TestWebAPIPeerLimit(t *testing.T) {
 }
 
 func TestWebAPIMessageErrors(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	cases := []struct {
 		address string
@@ -468,8 +468,8 @@ func TestWebAPIMessageErrors(t *testing.T) {
 }
 
 func TestWebAPIPeers(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/peers", nil)
 	rec := httptest.NewRecorder()
@@ -484,8 +484,8 @@ func TestWebAPIPeers(t *testing.T) {
 }
 
 func TestWebAPILogs(t *testing.T) {
-	webServer, st, logs := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, logs := newTestServer(t)
+	defer messageStore.Close()
 
 	if _, err := logs.Write([]byte(`{"level":"INFO","msg":"hello"}`)); err != nil {
 		t.Fatalf("write log record: %v", err)
@@ -504,8 +504,8 @@ func TestWebAPILogs(t *testing.T) {
 }
 
 func TestWebAPILogsMethodRejected(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/logs", nil)
 	rec := httptest.NewRecorder()
@@ -517,8 +517,8 @@ func TestWebAPILogsMethodRejected(t *testing.T) {
 }
 
 func TestWebAPIMessageTooLarge(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	body := `{"address":"127.0.0.1:1","message":"` +
 		strings.Repeat("a", envelope.BinaryMaxPayload+1) + `"}`
@@ -535,8 +535,8 @@ func TestWebAPIMessageTooLarge(t *testing.T) {
 }
 
 func TestWebAPIMessageMethodRejected(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	// GET on POST-only endpoint must be rejected
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/message", nil)
@@ -549,8 +549,8 @@ func TestWebAPIMessageMethodRejected(t *testing.T) {
 }
 
 func TestWebChatScriptUsesEventStream(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
 	rec := httptest.NewRecorder()
@@ -574,8 +574,8 @@ func TestWebChatScriptUsesEventStream(t *testing.T) {
 }
 
 func TestWebLogsScriptUsesEventStream(t *testing.T) {
-	webServer, st, _ := newTestServer(t)
-	defer st.Close()
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
 
 	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
 	rec := httptest.NewRecorder()

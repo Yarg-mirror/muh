@@ -26,11 +26,11 @@ func waitPeerName(t *testing.T, srv *Server, name string) {
 	}
 }
 
-func waitStoredMessage(t *testing.T, st *store.Store, text string) store.Message {
+func waitStoredMessage(t *testing.T, messageStore *store.Store, text string) store.Message {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		msgs, err := st.Messages(0, 0)
+		msgs, err := messageStore.Messages(0, 0)
 		if err != nil {
 			t.Fatalf("Messages failed: %v", err)
 		}
@@ -46,11 +46,11 @@ func waitStoredMessage(t *testing.T, st *store.Store, text string) store.Message
 	}
 }
 
-func waitDelivered(t *testing.T, st *store.Store, checksum string) {
+func waitDelivered(t *testing.T, messageStore *store.Store, checksum string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		msgs, err := st.Messages(0, 0)
+		msgs, err := messageStore.Messages(0, 0)
 		if err != nil {
 			t.Fatalf("Messages failed: %v", err)
 		}

@@ -65,14 +65,14 @@ func TestBrokerPublishSubscribe(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 
-	ch, unsubscribe, ok := broker.Subscribe()
+	events, unsubscribe, ok := broker.Subscribe()
 	if !ok {
 		t.Fatal("first subscription refused")
 	}
 	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":1}`)})
 
 	select {
-	case event := <-ch:
+	case event := <-events:
 		if event.ID != 1 || event.Type != server.EventMessage ||
 			string(event.Data) != `{"id":1}` {
 			t.Fatalf("unexpected event: %+v", event)
@@ -82,7 +82,7 @@ func TestBrokerPublishSubscribe(t *testing.T) {
 	}
 
 	unsubscribe()
-	if _, open := <-ch; open {
+	if _, open := <-events; open {
 		t.Fatal("channel still open after unsubscribe")
 	}
 	unsubscribe()
@@ -112,7 +112,7 @@ func TestBrokerClosesSlowSubscriber(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 
-	ch, unsubscribe, ok := broker.Subscribe()
+	events, unsubscribe, ok := broker.Subscribe()
 	if !ok {
 		t.Fatal("subscription refused")
 	}
@@ -124,7 +124,7 @@ func TestBrokerClosesSlowSubscriber(t *testing.T) {
 	timeout := time.After(2 * time.Second)
 	for {
 		select {
-		case _, open := <-ch:
+		case _, open := <-events:
 			if !open {
 				return
 			}
@@ -136,12 +136,12 @@ func TestBrokerClosesSlowSubscriber(t *testing.T) {
 
 func TestBrokerClose(t *testing.T) {
 	broker := NewBroker()
-	ch, unsubscribe, ok := broker.Subscribe()
+	events, unsubscribe, ok := broker.Subscribe()
 	if !ok {
 		t.Fatal("subscription refused")
 	}
 	broker.Close()
-	if _, open := <-ch; open {
+	if _, open := <-events; open {
 		t.Fatal("channel still open after Close")
 	}
 	broker.Publish(Event{Type: server.EventLog, Data: json.RawMessage(`{}`)})
@@ -182,11 +182,11 @@ func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 		{Address: "127.0.0.1:9999", Name: "bob"},
 	}}
 	webServer := newEventWeb(t, broker, peers, false)
-	ts := httptest.NewServer(webServer.Handler)
-	defer ts.Close()
+	testServer := httptest.NewServer(webServer.Handler)
+	defer testServer.Close()
 
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(ts.URL + "/api/v1/events")
+	resp, err := client.Get(testServer.URL + "/api/v1/events")
 	if err != nil {
 		t.Fatalf("GET events: %v", err)
 	}
@@ -272,11 +272,11 @@ func TestEventStreamAvailableInAPIMode(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 	webServer := newEventWeb(t, broker, &fakePeers{}, true)
-	ts := httptest.NewServer(webServer.Handler)
-	defer ts.Close()
+	testServer := httptest.NewServer(webServer.Handler)
+	defer testServer.Close()
 
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(ts.URL + "/api/v1/events")
+	resp, err := client.Get(testServer.URL + "/api/v1/events")
 	if err != nil {
 		t.Fatalf("GET events: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestBrokerHandlesPeerBurst(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 
-	ch, unsubscribe, ok := broker.Subscribe()
+	events, unsubscribe, ok := broker.Subscribe()
 	if !ok {
 		t.Fatal("subscription refused")
 	}
@@ -322,7 +322,7 @@ func TestBrokerHandlesPeerBurst(t *testing.T) {
 	timeout := time.After(2 * time.Second)
 	for len(seen) < peers {
 		select {
-		case event := <-ch:
+		case event := <-events:
 			if event.Type != server.EventPeer {
 				continue
 			}
@@ -354,7 +354,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 
 	broker := NewBroker()
 	defer broker.Close()
-	ch, unsubscribe, ok := broker.Subscribe()
+	events, unsubscribe, ok := broker.Subscribe()
 	if !ok {
 		t.Fatal("subscription refused")
 	}
@@ -377,7 +377,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 
 	select {
-	case event := <-ch:
+	case event := <-events:
 		if event.Type != server.EventMessage {
 			t.Fatalf("event type = %q, want message", event.Type)
 		}
@@ -393,7 +393,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 
 	select {
-	case event := <-ch:
+	case event := <-events:
 		t.Fatalf("duplicate event published: %+v", event)
 	case <-time.After(100 * time.Millisecond):
 	}

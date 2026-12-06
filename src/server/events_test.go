@@ -125,13 +125,13 @@ func TestCheckPeersPublishesRemoval(t *testing.T) {
 }
 
 func TestMessageAndAckEvents(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer st.Close()
+	defer messageStore.Close()
 
-	srv, err := New(0, st, "alice", ModeNode)
+	srv, err := New(0, messageStore, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -180,13 +180,13 @@ func TestMessageAndAckEvents(t *testing.T) {
 }
 
 func TestDuplicateRecordDoesNotPublish(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer st.Close()
+	defer messageStore.Close()
 
-	srv, err := New(0, st, "alice", ModeNode)
+	srv, err := New(0, messageStore, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
