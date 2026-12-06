@@ -50,7 +50,6 @@ func parseLevel(level string) slog.Level {
 	}
 }
 
-
 // SetDefault installs l as the logger used by package-level helpers.
 func SetDefault(l *Logger) {
 	slog.SetDefault(l.Logger)

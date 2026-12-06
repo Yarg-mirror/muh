@@ -93,7 +93,6 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 	return m, nil
 }
 
-
 func (m *Mapping) externalAddress() (string, error) {
 	body, err := m.soap("GetExternalIPAddress", nil)
 	if err != nil {
@@ -122,4 +121,3 @@ func (m *Mapping) addMapping() error {
 	}
 	return nil
 }
-

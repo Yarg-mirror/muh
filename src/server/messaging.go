@@ -64,7 +64,6 @@ func (s *Server) SendMsg(server string, msg string) error {
 	return nil
 }
 
-
 // markDelivered flags the stored message identified by checksum as delivered.
 func (s *Server) markDelivered(checksum string) {
 	if checksum == "" || s.recorder == nil {

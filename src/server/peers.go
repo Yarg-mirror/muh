@@ -62,7 +62,6 @@ func (s *Server) peerSlotsFull() bool {
 	return len(s.peers) >= maxPeers
 }
 
-
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
 	peerCount = clampPeerCount(peerCount)
 	if name == "" && mode == "" {

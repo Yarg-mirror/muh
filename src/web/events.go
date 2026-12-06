@@ -212,4 +212,3 @@ func (b *Broker) nextEventID() uint64 {
 	b.nextID++
 	return b.nextID
 }
-

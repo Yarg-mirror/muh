@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-
 )
 
 // runMigrations applies schema migrations for databases created before

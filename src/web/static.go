@@ -1,8 +1,8 @@
 package web
 
 import (
-	_ "embed"
 	"bytes"
+	_ "embed"
 	"strconv"
 
 	"github.com/kane/uchat/src/server"

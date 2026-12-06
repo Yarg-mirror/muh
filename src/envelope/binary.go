@@ -16,7 +16,6 @@ const (
 	BinaryMaxPayload = 1252 - BinaryHeaderSize
 )
 
-
 // peerCountU16 converts a peer count to uint16, erroring on overflow.
 func peerCountU16(peerCount int) (uint16, error) {
 	if peerCount < 0 || peerCount > 65535 {
