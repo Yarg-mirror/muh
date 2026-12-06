@@ -24,6 +24,13 @@ func decodeEnvelope(data []byte) (*envelope.Envelope, error) {
 	return env, nil
 }
 
+// sendPayload builds an envelope of the given type and sends it.
+func (s *Server) sendPayload(remote *net.UDPAddr, typ envelope.EnvelopeType, payload []byte) error {
+	env := envelope.New(typ)
+	env.Payload = payload
+	return s.send(remote, env)
+}
+
 // send fills the envelope sender and recipient, then writes the binary envelope.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name

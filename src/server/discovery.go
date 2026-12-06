@@ -107,9 +107,7 @@ func (s *Server) handleEndpointQuery(remote *net.UDPAddr, env *envelope.Envelope
 		log.Warn("failed to encode endpoint reply", "remote", remote.String(), "error", err)
 		return
 	}
-	reply := envelope.New(envelope.ENDPOINT_REPLY)
-	reply.Payload = payload
-	if err := s.send(remote, reply); err != nil {
+	if err := s.sendPayload(remote, envelope.ENDPOINT_REPLY, payload); err != nil {
 		log.Error("failed to send endpoint reply", "remote", remote.String(), "error", err)
 		return
 	}

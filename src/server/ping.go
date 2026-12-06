@@ -132,9 +132,7 @@ func (s *Server) newPingJitter() time.Duration {
 
 // sendPing sends a PING envelope with the current timestamp.
 func (s *Server) sendPing(remote *net.UDPAddr) error {
-	env := envelope.New(envelope.PING)
-	env.Timestamp = time.Now().UTC()
-	return s.send(remote, env)
+	return s.sendPayload(remote, envelope.PING, nil)
 }
 
 // formatDuration formats a duration as milliseconds string.
@@ -150,9 +148,7 @@ func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 		log.Error("failed to encode PONG payload", "remote", remote.String(), "error", err)
 		return
 	}
-	pong := envelope.New(envelope.PONG)
-	pong.Payload = payload
-	if err := s.send(remote, pong); err != nil {
+	if err := s.sendPayload(remote, envelope.PONG, payload); err != nil {
 		log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
 	}
 }

@@ -20,9 +20,7 @@ func (s *Server) sendPeers(remote *net.UDPAddr, ack bool) error {
 	if ack {
 		typ = envelope.PEERS_ACK
 	}
-	env := envelope.New(typ)
-	env.Payload = payload
-	return s.send(remote, env)
+	return s.sendPayload(remote, typ, payload)
 }
 
 // sharedPeers returns connected peers, excluding remote, sorted by advertised

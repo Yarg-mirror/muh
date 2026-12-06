@@ -128,9 +128,7 @@ func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
 		log.Error("failed to encode REJECT payload", "error", err)
 		return
 	}
-	env := envelope.New(envelope.REJECT)
-	env.Payload = payload
-	if err := s.send(remote, env); err != nil {
+	if err := s.sendPayload(remote, envelope.REJECT, payload); err != nil {
 		log.Error("failed to send REJECT", "remote", remote.String(), "error", err)
 	}
 }
@@ -141,7 +139,5 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}
-	env := envelope.New(typ)
-	env.Payload = payload
-	return s.send(remote, env)
+	return s.sendPayload(remote, typ, payload)
 }

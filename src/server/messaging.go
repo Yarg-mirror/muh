@@ -159,10 +159,7 @@ func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, buf []by
 			log.Error("failed to encode MSG_ACK payload", "remote", remote.String(), "error", err)
 			return
 		}
-		ackEnv := envelope.New(envelope.MSG_ACK)
-		ackEnv.Recipient = env.Sender
-		ackEnv.Payload = ackData
-		if err := s.send(remote, ackEnv); err != nil {
+		if err := s.sendPayload(remote, envelope.MSG_ACK, ackData); err != nil {
 			log.Error("failed to send MSG_ACK", "remote", remote.String(), "error", err)
 		} else {
 			log.Info("MSG_ACK sent", "remote", remote.String(), "checksum", env.Checksum)
