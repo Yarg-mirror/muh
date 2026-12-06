@@ -96,6 +96,11 @@ découverte n'a lieu qu'au démarrage ; elle n'est pas rafraîchie si le NAT cha
 en cours d'exécution. Voir [`doc/STARTUP.md`](doc/STARTUP.md) et
 [`doc/EXAMPLE.md`](doc/EXAMPLE.md).
 
+UPnP ne crée une redirection que sur l'IGD du LAN. Il ne se propage pas à un
+second routeur : derrière deux NAT, il faut une redirection manuelle sur les
+deux équipements. Un IGD qui annonce une IP externe privée, CGNAT ou `0.0.0.0`
+n'est pas utilisable et uchat refuse le mapping.
+
 ## Stockage
 
 Chaque message est enregistré dans une base SQLite (`uchat_<port>.db` par défaut
@@ -226,6 +231,25 @@ UPnP est tenté automatiquement au démarrage ; le port local est mappé sur le
 même port externe, ou sur `-upnp-external-port`. Désactivation :
 `-upnp=false`.
 
+### Être joignable par les autres clients
+
+Pour qu'un pair puisse initier une connexion vers ce nœud, le port UDP
+d'écoute doit être redirigé sur la box. C'est le fonctionnement habituel de la
+plupart des clients P2P.
+
+- rediriger le port UDP `-port` vers l'IP locale de la machine ;
+- avec plusieurs clients sur la même machine, rediriger un port UDP distinct
+  par client ;
+- en cas de double NAT (box + routeur), faire la redirection sur les deux
+  équipements ;
+- déclarer l'endpoint public avec `-advertise` si la redirection est manuelle.
+
+UPnP est implémenté et peut créer ce mapping automatiquement sur un réseau
+simple : un seul IGD, une IP externe publique et UPnP activé. Il ne chaîne pas
+à travers deux routeurs et ne peut rien faire si l'IGD annonce une IP privée,
+CGNAT ou `0.0.0.0`. `-stun` ne fait que découvrir l'endpoint public ; il
+n'ouvre aucun port.
+
 ### API
 
 Envoyer un message :
@@ -278,9 +302,12 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 - **Réseau direct ou endpoint annoncé.** Par défaut, `sender_id` est le
   fingerprint de l'endpoint local et le récepteur le compare à l'adresse source
   observée. Derrière un NAT 1:1 ou un conteneur DNAT, utiliser `-advertise`,
-  UPnP ou `-stun`. CGNAT, double NAT, UPnP désactivé et NAT symmetric restent
-  bloquants ; seul un port forwarding, un NAT full-cone ou un relais garantit la
-  connectivité (le relais n'est pas implémenté).
+  UPnP ou `-stun`. Une redirection manuelle du port UDP, ou une redirection
+  UPnP réussie, est nécessaire pour être joignable ; `-stun` ne fait que
+  découvrir l'endpoint public et n'ouvre aucun port. CGNAT, double NAT, UPnP
+  désactivé et NAT symmetric restent bloquants sans redirection sur chaque
+  équipement ; seul un port forwarding, un NAT full-cone ou un relais garantit
+  la connectivité (le relais n'est pas implémenté).
 - **Découverte effectuée une seule fois au démarrage.** `-stun` ne rafraîchit
   pas l'endpoint si le mapping NAT change. UPnP mappe un port au démarrage, avec
   un bail permanent, et le supprime à l'arrêt.

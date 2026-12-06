@@ -78,6 +78,10 @@ sequenceDiagram
 - UPnP crée une redirection sur la box ; si la box est derrière un CGNAT,
   l'IP externe n'est pas publique et le mapping n'est pas utilisable depuis
   Internet.
+- Pour être joignable par les autres pairs, une redirection manuelle du port
+  UDP sur la box est nécessaire. Avec deux NAT, elle doit être faite sur les
+  deux équipements. UPnP peut la créer automatiquement sur un réseau simple,
+  mais ne se propage pas d'un routeur à l'autre.
 - `-stun` est une découverte native uchat, pas le protocole STUN standard.
   Le VPS répond avec l'adresse source qu'il observe.
 - La découverte est effectuée une seule fois au démarrage ; elle n'est pas
