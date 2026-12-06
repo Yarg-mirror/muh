@@ -14,14 +14,14 @@ func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	const q = `INSERT INTO message
+	const query = `INSERT INTO message
 		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
 		SELECT ?, ?, ?, ?, ?, ?, ?, 0
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
 		RETURNING id, received_at, sent_at, sender, recipient, message,
 			raw_envelope, checksum, delivered`
 	var m Message
-	err := s.db.QueryRow(q, timestamp(), sentAt, sender, recipient, message, raw,
+	err := s.db.QueryRow(query, timestamp(), sentAt, sender, recipient, message, raw,
 		checksum, checksum, checksum).Scan(
 		&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender, &m.Recipient,
 		&m.Message, &m.RawEnvelope, &m.Checksum, &m.Delivered)

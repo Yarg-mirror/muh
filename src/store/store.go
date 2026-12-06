@@ -63,9 +63,9 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{db: db}
+	messageStore := &Store{db: db}
 	log.Info("database opened", "path", path)
-	return s, nil
+	return messageStore, nil
 }
 
 func (s *Store) Close() error {
