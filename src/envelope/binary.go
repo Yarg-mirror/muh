@@ -17,6 +17,13 @@ const (
 )
 
 
+// peerCountU16 converts a peer count to uint16, erroring on overflow.
+func peerCountU16(peerCount int) (uint16, error) {
+	if peerCount < 0 || peerCount > 65535 {
+		return 0, fmt.Errorf("peer count %d out of uint16 range", peerCount)
+	}
+	return uint16(peerCount), nil
+}
 func (e *Envelope) binaryHeader(checksum [32]byte) []byte {
 	header := make([]byte, BinaryHeaderSize)
 	copy(header[0:4], BinaryMagic)
