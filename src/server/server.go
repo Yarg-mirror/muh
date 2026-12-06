@@ -21,7 +21,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		log.Error("failed to listen on UDP port", "port", port, "error", err)
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
-	s := &Server{
+	srv := &Server{
 		Port:      port,
 		Conn:      conn,
 		peers:     make(map[string]*peer),
@@ -32,7 +32,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		jitterMax: defaultPingJitterMax,
 	}
 	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
-	return s, nil
+	return srv, nil
 }
 
 func (s *Server) Connect(server string) error {
@@ -57,18 +57,18 @@ func (s *Server) connect(server string, fromGossip bool) error {
 	}
 
 	s.mu.Lock()
-	if p, ok := s.peers[key]; ok {
+	if knownPeer, ok := s.peers[key]; ok {
 		now := time.Now()
-		p.lastActivity = now
-		p.missed = 0
-		p.pingJitter = s.newPingJitter()
-		if !p.connected {
-			p.helloRetries = 1
+		knownPeer.lastActivity = now
+		knownPeer.missed = 0
+		knownPeer.pingJitter = s.newPingJitter()
+		if !knownPeer.connected {
+			knownPeer.helloRetries = 1
 		}
-		addr := p.addr
+		peerAddr := knownPeer.addr
 		s.mu.Unlock()
 		log.Debug("peer already known, re-announcing", "peer", key)
-		if err := s.sendHello(addr, envelope.HELLO); err != nil {
+		if err := s.sendHello(peerAddr, envelope.HELLO); err != nil {
 			log.Error("failed to send HELLO", "peer", server, "error", err)
 		}
 		return nil

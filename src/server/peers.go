@@ -24,14 +24,14 @@ func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
 	count = clampPeerCount(count)
 	var changed PeerInfo
 	s.mu.Lock()
-	if p, ok := s.peers[remote.String()]; ok && p.peerCount != count {
-		p.peerCount = count
+	if peer, ok := s.peers[remote.String()]; ok && peer.peerCount != count {
+		peer.peerCount = count
 		changed = PeerInfo{
 			Address:   remote.String(),
-			Name:      p.name,
-			Mode:      p.mode,
+			Name:      peer.name,
+			Mode:      peer.mode,
 			PeerCount: count,
-			Latency:   formatDuration(p.rtt),
+			Latency:   formatDuration(peer.rtt),
 		}
 	}
 	s.mu.Unlock()
@@ -250,9 +250,9 @@ func (s *Server) PeerInfos() []PeerInfo {
 	}
 
 	sort.Slice(addrs, func(i, j int) bool {
-		pi, pj := s.peers[addrs[i]], s.peers[addrs[j]]
-		if pi.addr.Port != pj.addr.Port {
-			return pi.addr.Port < pj.addr.Port
+		firstPeer, secondPeer := s.peers[addrs[i]], s.peers[addrs[j]]
+		if firstPeer.addr.Port != secondPeer.addr.Port {
+			return firstPeer.addr.Port < secondPeer.addr.Port
 		}
 		return addrs[i] < addrs[j]
 	})
