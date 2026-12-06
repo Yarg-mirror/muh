@@ -32,6 +32,14 @@ func (s *Server) StartPing(interval time.Duration) {
 	}()
 }
 
+// peerChecks is the work collected by one liveness scan.
+type peerChecks struct {
+	pings          []pingTarget
+	hellos         []*net.UDPAddr
+	removed        []string
+	removedPending []string
+}
+
 // checkPeers retries the handshake for pending peers, pings live peers that
 // missed a full interval, and removes peers idle for more than
 // maxIdleIntervals. Removals are published once as a full peer list.
@@ -39,11 +47,15 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	if interval <= 0 {
 		interval = defaultPingInterval
 	}
+	checks := s.collectPeerChecks(now, interval)
+	s.expirePeers(checks)
+	s.retryHellos(checks.hellos)
+	s.sendLivenessPings(checks.pings)
+}
 
-	var pings []pingTarget
-	var hellos []*net.UDPAddr
-	var removed []string
-	var removedPending []string
+// collectPeerChecks scans peers under one lock and returns the pending work.
+func (s *Server) collectPeerChecks(now time.Time, interval time.Duration) peerChecks {
+	checks := peerChecks{}
 	s.mu.Lock()
 	for key, peer := range s.peers {
 		if !peer.connected {
@@ -52,12 +64,12 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			}
 			if peer.helloRetries >= maxHelloRetries {
 				delete(s.peers, key)
-				removedPending = append(removedPending, key)
+				checks.removedPending = append(checks.removedPending, key)
 				continue
 			}
 			peer.helloRetries++
 			peer.lastActivity = now
-			hellos = append(hellos, peer.addr)
+			checks.hellos = append(checks.hellos, peer.addr)
 			continue
 		}
 		missed := int(now.Sub(peer.lastActivity) / interval)
@@ -68,7 +80,7 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 		if missed > maxIdleIntervals {
 			delete(s.peers, key)
 			s.connectedCount--
-			removed = append(removed, key)
+			checks.removed = append(checks.removed, key)
 			continue
 		}
 		if missed > peer.missed {
@@ -80,7 +92,7 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			if recipient == "" {
 				recipient = key
 			}
-			pings = append(pings, pingTarget{
+			checks.pings = append(checks.pings, pingTarget{
 				key:       key,
 				addr:      peer.addr,
 				recipient: recipient,
@@ -89,22 +101,34 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 		}
 	}
 	s.mu.Unlock()
+	return checks
+}
 
-	for _, key := range removedPending {
+// expirePeers logs removals and publishes the remaining list.
+func (s *Server) expirePeers(checks peerChecks) {
+	for _, key := range checks.removedPending {
 		log.Info("pending peer removed", "peer", key)
 	}
-	for _, key := range removed {
+	for _, key := range checks.removed {
 		log.Info("peer removed", "peer", key)
 	}
-	if len(removed) > 0 {
+	if len(checks.removed) > 0 {
 		s.publish(EventPeers, s.PeerInfos())
 	}
-	for _, addr := range hellos {
-		if err := s.sendHello(addr, envelope.HELLO); err != nil {
-			log.Error("failed to retry HELLO", "peer", addr.String(), "error", err)
+}
+
+// retryHellos re-sends HELLO to pending peers.
+func (s *Server) retryHellos(addresses []*net.UDPAddr) {
+	for _, address := range addresses {
+		if err := s.sendHello(address, envelope.HELLO); err != nil {
+			log.Error("failed to retry HELLO", "peer", address.String(), "error", err)
 		}
 	}
-	for _, target := range pings {
+}
+
+// sendLivenessPings writes one PING per target.
+func (s *Server) sendLivenessPings(targets []pingTarget) {
+	for _, target := range targets {
 		env := envelope.New(envelope.PING)
 		env.Timestamp = time.Now().UTC()
 		env.Sender = s.name
