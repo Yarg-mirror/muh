@@ -68,11 +68,7 @@ func run(cfg config, logStore *log.Store) error {
 
 	var webServer *http.Server
 	if !cfg.headless {
-		udpServer.SetEventSink(broker)
-		logStore.SetObserver(func(record json.RawMessage) {
-			broker.Publish(web.Event{Type: server.EventLog, Data: record})
-		})
-		webServer = web.Start(fmt.Sprintf(":%d", cfg.webPort), udpServer, messageStore, udpServer, logStore, broker, cfg.name, cfg.apiOnly)
+		webServer = startWebServer(cfg, udpServer, messageStore, logStore, broker)
 	}
 
 	udpServer.StartPing(cfg.pingInterval)
@@ -90,6 +86,16 @@ func run(cfg config, logStore *log.Store) error {
 		shutdownWeb(webServer)
 	}
 	return nil
+}
+
+func startWebServer(cfg config, udpServer *server.Server, messageStore *store.Store,
+	logStore *log.Store, broker *web.Broker) *http.Server {
+	udpServer.SetEventSink(broker)
+	logStore.SetObserver(func(record json.RawMessage) {
+		broker.Publish(web.Event{Type: server.EventLog, Data: record})
+	})
+	return web.Start(fmt.Sprintf(":%d", cfg.webPort), udpServer, messageStore,
+		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
 func setupEndpoint(udpServer *server.Server, cfg config) {
