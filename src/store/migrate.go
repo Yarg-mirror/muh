@@ -38,15 +38,8 @@ func runMigrations(db *sql.DB) error {
 		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, migration := range migrations {
-		existed, err := hasColumn(db, migration.column)
-		if err != nil {
+		if err := ensureColumn(db, migration.column, migration.ddl); err != nil {
 			return err
-		}
-		if existed {
-			continue
-		}
-		if _, err := db.Exec(migration.ddl); err != nil {
-			return fmt.Errorf("add column %s: %w", migration.column, err)
 		}
 	}
 
@@ -58,6 +51,21 @@ func runMigrations(db *sql.DB) error {
 		if _, err := db.Exec(index); err != nil {
 			return fmt.Errorf("create index: %w", err)
 		}
+	}
+	return nil
+}
+
+// ensureColumn adds the column when the message table does not have it yet.
+func ensureColumn(db *sql.DB, column, ddl string) error {
+	existed, err := hasColumn(db, column)
+	if err != nil {
+		return err
+	}
+	if existed {
+		return nil
+	}
+	if _, err := db.Exec(ddl); err != nil {
+		return fmt.Errorf("add column %s: %w", column, err)
 	}
 	return nil
 }
