@@ -18,7 +18,7 @@ staticcheck:
 test:
 	go test -race ./src/...
 
-check: fmt vet staticcheck test
+check: vet staticcheck test
 
 clean:
 	rm -rf ./bin

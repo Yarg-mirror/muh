@@ -269,7 +269,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 - `make vet` — exécute `go vet` ;
 - `make staticcheck` — exécute `staticcheck` ;
 - `make test` — exécute `go test -race` ;
-- `make check` — exécute `fmt`, `vet`, `staticcheck` puis `test` ;
+- `make check` — exécute `vet`, `staticcheck` puis `test` ;
 - `make fmt` — formate le code ;
 - `make clean` — supprime `bin/`.
 
