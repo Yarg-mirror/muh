@@ -137,43 +137,64 @@ func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "sent"})
 }
 
+// staticFiles holds the assets that depend on the node name.
+type staticFiles struct {
+	indexHTML []byte
+	uchatJS   []byte
+}
+
 // registerStaticRoutes registers static file and UI routes on the given mux.
 func registerStaticRoutes(mux *http.ServeMux, name string) {
-	indexHTML := inject(indexHTMLRaw, name)
-	uchatJS := inject(uchatJSRaw, name)
+	files := staticFiles{
+		indexHTML: inject(indexHTMLRaw, name),
+		uchatJS:   inject(uchatJSRaw, name),
+	}
+	mux.HandleFunc("/", files.serveIndex)
+	mux.HandleFunc("/uchat.css", serveCSS)
+	mux.HandleFunc("/uchat.js", files.serveJS)
+	mux.HandleFunc("/i18n.js", serveI18n)
+	mux.HandleFunc("/logs.html", serveLogs)
+	mux.HandleFunc("/docs.html", serveDocs)
+	mux.HandleFunc("/peers.html", servePeers)
+}
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			log.Debug("web unknown path", "path", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
-	})
-	mux.HandleFunc("/uchat.css", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Header().Set("Cache-Control", "public, max-age=3600")
-		w.Write(uchatCSS)
-	})
-	mux.HandleFunc("/uchat.js", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Write(uchatJS)
-	})
-	mux.HandleFunc("/i18n.js", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Write(i18nJS)
-	})
-	mux.HandleFunc("/logs.html", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(logsHTML)
-	})
-	mux.HandleFunc("/docs.html", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(docsHTML)
-	})
-	mux.HandleFunc("/peers.html", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(peersHTMLRaw)
-	})
+func (files staticFiles) serveIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		log.Debug("web unknown path", "path", r.URL.Path)
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(files.indexHTML)
+}
+
+func serveCSS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Write(uchatCSS)
+}
+
+func (files staticFiles) serveJS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Write(files.uchatJS)
+}
+
+func serveI18n(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Write(i18nJS)
+}
+
+func serveLogs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(logsHTML)
+}
+
+func serveDocs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(docsHTML)
+}
+
+func servePeers(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(peersHTMLRaw)
 }
