@@ -87,12 +87,12 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 func Start(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
 
-	ws := New(addr, sender, messages, peers, logs, broker, name, apiOnly)
-	ws.RegisterOnShutdown(broker.Close)
+	webServer := New(addr, sender, messages, peers, logs, broker, name, apiOnly)
+	webServer.RegisterOnShutdown(broker.Close)
 	go func() {
-		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := webServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)
 		}
 	}()
-	return ws
+	return webServer
 }

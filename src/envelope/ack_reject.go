@@ -13,14 +13,14 @@ const (
 
 // EncodeAck builds a MSG_ACK payload from a hex checksum.
 func EncodeAck(checksum string) ([]byte, error) {
-	b, err := hex.DecodeString(checksum)
+	checksumBytes, err := hex.DecodeString(checksum)
 	if err != nil {
 		return nil, fmt.Errorf("decode checksum: %w", err)
 	}
-	if len(b) != 32 {
-		return nil, fmt.Errorf("checksum must be 32 bytes, got %d", len(b))
+	if len(checksumBytes) != 32 {
+		return nil, fmt.Errorf("checksum must be 32 bytes, got %d", len(checksumBytes))
 	}
-	return b, nil
+	return checksumBytes, nil
 }
 
 // DecodeAck parses a MSG_ACK payload and returns the hex checksum.

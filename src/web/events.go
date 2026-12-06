@@ -49,17 +49,17 @@ func NewBroker() *Broker {
 
 // Publish assigns an event ID and enqueues it without blocking. A subscriber
 // whose inbox overflows is closed and removed.
-func (b *Broker) Publish(e Event) {
+func (b *Broker) Publish(event Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return
 	}
 	b.nextID++
-	e.ID = b.nextID
+	event.ID = b.nextID
 	for sub := range b.conns {
 		select {
-		case sub.inbox <- e:
+		case sub.inbox <- event:
 		default:
 			b.removeLocked(sub)
 			b.drops++

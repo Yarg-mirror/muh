@@ -26,13 +26,13 @@ func (s *Server) handlePING(remote *net.UDPAddr, env *envelope.Envelope) {
 // handlePONG processes a PONG response: updates RTT and peer count, publishes peer change,
 // and sends our peer list if the peer has fewer peers.
 func (s *Server) handlePONG(remote *net.UDPAddr, env *envelope.Envelope) {
-	t, peerCount, err := envelope.DecodePong(env.Payload)
+	pingTime, peerCount, err := envelope.DecodePong(env.Payload)
 	if err != nil {
 		log.Warn("invalid PONG payload, ignored", "remote", remote.String(), "error", err)
 		return
 	}
 	peerCount = clampPeerCount(peerCount)
-	rtt := time.Since(t)
+	rtt := time.Since(pingTime)
 	var changed PeerInfo
 	s.mu.Lock()
 	peer, ok := s.peers[remote.String()]

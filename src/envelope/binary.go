@@ -63,8 +63,8 @@ func (e *Envelope) binaryChecksum() ([32]byte, error) {
 		return [32]byte{}, err
 	}
 	var zero [32]byte
-	h := e.binaryHeader(zero)
-	sum := sha256.Sum256(append(h, e.Payload...))
+	header := e.binaryHeader(zero)
+	sum := sha256.Sum256(append(header, e.Payload...))
 	return sum, nil
 }
 
@@ -165,12 +165,12 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-func equalBytes(a, b []byte) bool {
-	if len(a) != len(b) {
+func equalBytes(left, right []byte) bool {
+	if len(left) != len(right) {
 		return false
 	}
-	for i := range a {
-		if a[i] != b[i] {
+	for i := range left {
+		if left[i] != right[i] {
 			return false
 		}
 	}

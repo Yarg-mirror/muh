@@ -46,11 +46,11 @@ func run(cfg config, logStore *log.Store) error {
 		return fmt.Errorf("invalid node name: %w", err)
 	}
 
-	st, err := store.Open(cfg.dbPath)
+	messageStore, err := store.Open(cfg.dbPath)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
 	}
-	defer st.Close()
+	defer messageStore.Close()
 
 	broker := web.NewBroker()
 	defer broker.Close()
@@ -59,26 +59,26 @@ func run(cfg config, logStore *log.Store) error {
 	if cfg.headless {
 		mode = server.ModeHeadless
 	}
-	srv, err := server.New(cfg.port, st, cfg.name, mode)
+	udpServer, err := server.New(cfg.port, messageStore, cfg.name, mode)
 	if err != nil {
 		return fmt.Errorf("create server: %w", err)
 	}
-	defer srv.Close()
-	setupEndpoint(srv, cfg)
+	defer udpServer.Close()
+	setupEndpoint(udpServer, cfg)
 
 	var webServer *http.Server
 	if !cfg.headless {
-		srv.SetEventSink(broker)
+		udpServer.SetEventSink(broker)
 		logStore.SetObserver(func(record json.RawMessage) {
 			broker.Publish(web.Event{Type: server.EventLog, Data: record})
 		})
-		webServer = web.Start(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logStore, broker, cfg.name, cfg.apiOnly)
+		webServer = web.Start(fmt.Sprintf(":%d", cfg.webPort), udpServer, messageStore, udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 	}
 
-	srv.StartPing(cfg.pingInterval)
-	connectBootstrap(srv, cfg.bootstrap)
+	udpServer.StartPing(cfg.pingInterval)
+	connectBootstrap(udpServer, cfg.bootstrap)
 
-	go srv.Serve()
+	go udpServer.Serve()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -92,22 +92,22 @@ func run(cfg config, logStore *log.Store) error {
 	return nil
 }
 
-func setupEndpoint(srv *server.Server, cfg config) {
+func setupEndpoint(udpServer *server.Server, cfg config) {
 	endpointSet := false
 	if cfg.advertise != "" {
-		if err := srv.SetAdvertise(cfg.advertise); err != nil {
+		if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
 			log.Error("invalid advertise endpoint", "error", err)
 		} else {
 			endpointSet = true
 		}
 	}
 	if !endpointSet && cfg.upnpEnabled {
-		localPort := srv.Conn.LocalAddr().(*net.UDPAddr).Port
+		localPort := udpServer.Conn.LocalAddr().(*net.UDPAddr).Port
 		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
 			2*time.Second)
 		if err != nil {
 			log.Warn("UPnP mapping unavailable", "error", err)
-		} else if err := srv.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
+		} else if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
 			log.Warn("UPnP endpoint rejected",
 				"endpoint", mapping.ExternalEndpoint(), "error", err)
 			_ = mapping.Close()
@@ -122,7 +122,7 @@ func setupEndpoint(srv *server.Server, cfg config) {
 		}
 	}
 	if !endpointSet && cfg.stun != "" {
-		if err := srv.DiscoverEndpoint(cfg.stun); err != nil {
+		if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
 			log.Warn("endpoint discovery failed", "observer", cfg.stun,
 				"error", err)
 		}
@@ -137,10 +137,10 @@ func shutdownWeb(webServer *http.Server) {
 	}
 }
 
-func connectBootstrap(srv *server.Server, bootstrap string) {
-	for _, p := range strings.Fields(strings.ReplaceAll(bootstrap, ",", " ")) {
-		if err := srv.Connect(p); err != nil {
-			log.Error("failed to connect to peer", "peer", p, "error", err)
+func connectBootstrap(udpServer *server.Server, bootstrap string) {
+	for _, bootstrapPeer := range strings.Fields(strings.ReplaceAll(bootstrap, ",", " ")) {
+		if err := udpServer.Connect(bootstrapPeer); err != nil {
+			log.Error("failed to connect to peer", "peer", bootstrapPeer, "error", err)
 		}
 	}
 }
