@@ -55,8 +55,8 @@ func TestHelloPayloadErrors(t *testing.T) {
 		"truncated":     valid[:len(valid)-1],
 		"extra":         append(append([]byte{}, valid...), 'x'),
 		"bad mode":      append([]byte{9, 5, 0, 0}, []byte("alice")...),
-		"oversized len": {ModeNode, MaxNameSize + 1, 0, 0},
-		"invalid utf8":  {ModeNode, 1, 0, 0, 0xff},
+		"oversized len": {0, MaxNameSize + 1, 0, 0},
+		"invalid utf8":  {0, 1, 0, 0, 0xff},
 	}
 	for name, payload := range cases {
 		if _, _, _, err := DecodeHello(payload); err == nil {
