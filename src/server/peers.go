@@ -5,8 +5,6 @@ import (
 	"net"
 	"sort"
 	"time"
-
-	"github.com/kane/uchat/src/envelope"
 )
 
 // clampPeerCount bounds a peer count advertised by the network.
@@ -64,92 +62,6 @@ func (s *Server) peerSlotsFull() bool {
 	return len(s.peers) >= maxPeers
 }
 
-// sharedPeers returns connected peers, excluding remote, sorted by advertised
-// peer count (descending for PEERS, ascending for PEERS_ACK).
-func (s *Server) sharedPeers(remote *net.UDPAddr, ascending bool) []*net.UDPAddr {
-	type entry struct {
-		addr  *net.UDPAddr
-		count int
-	}
-	s.mu.RLock()
-	list := make([]entry, 0, len(s.peers))
-	for _, p := range s.peers {
-		if !p.connected {
-			continue
-		}
-		if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
-			continue
-		}
-		list = append(list, entry{addr: p.addr, count: p.peerCount})
-	}
-	s.mu.RUnlock()
-
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].count != list[j].count {
-			if ascending {
-				return list[i].count < list[j].count
-			}
-			return list[i].count > list[j].count
-		}
-		return list[i].addr.String() < list[j].addr.String()
-	})
-	if len(list) > envelope.MaxSharedPeers {
-		list = list[:envelope.MaxSharedPeers]
-	}
-	addrs := make([]*net.UDPAddr, len(list))
-	for i := range list {
-		addrs[i] = list[i].addr
-	}
-	return addrs
-}
-
-// handlePeerList learns addresses from PEERS or PEERS_ACK, HELLOs the new
-// ones, and answers PEERS with PEERS_ACK unless the sender is full.
-func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack bool) {
-	total, addrs, err := envelope.DecodePeerList(env.Payload)
-	if err != nil {
-		log.Warn("invalid peer list payload", "remote", remote.String(),
-			"type", env.Type.String(), "error", err)
-		return
-	}
-	s.setPeerCount(remote, total)
-
-	self := s.localAddressFor(remote)
-	seen := make(map[string]struct{}, len(addrs))
-	added := 0
-	for _, addr := range addrs {
-		key := addr.String()
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		if addr.IP.Equal(self.IP) && addr.Port == self.Port {
-			continue
-		}
-		if s.hasPeer(addr) {
-			continue
-		}
-		if s.peerSlotsFull() {
-			break
-		}
-		if err := s.connect(key, true); err != nil {
-			log.Debug("gossip connect failed", "remote", remote.String(),
-				"peer", key, "error", err)
-			continue
-		}
-		added++
-	}
-	log.Debug("peer list received", "remote", remote.String(),
-		"type", env.Type.String(), "peers", total, "listed", len(addrs),
-		"added", added)
-	if ack || total >= maxPeers {
-		return
-	}
-	if err := s.sendPeers(remote, true); err != nil {
-		log.Error("failed to send PEERS_ACK", "remote", remote.String(),
-			"error", err)
-	}
-}
 
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
 	peerCount = clampPeerCount(peerCount)

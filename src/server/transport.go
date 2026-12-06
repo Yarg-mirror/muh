@@ -11,20 +11,6 @@ import (
 )
 
 
-func (s *Server) sendPeers(remote *net.UDPAddr, ack bool) error {
-	payload, err := envelope.EncodePeerList(
-		s.advertisedPeerCount(remote), s.sharedPeers(remote, ack))
-	if err != nil {
-		return fmt.Errorf("encode peer list: %w", err)
-	}
-	typ := envelope.PEERS
-	if ack {
-		typ = envelope.PEERS_ACK
-	}
-	env := envelope.New(typ)
-	env.Payload = payload
-	return s.send(remote, env)
-}
 
 // DiscoverEndpoint asks a public uchat node for the source endpoint it
 // observes and uses it as the advertised endpoint.
