@@ -104,9 +104,9 @@ func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	targetConnected := false
-	for _, p := range s.peers {
-		if p.connected {
-			if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
+	for _, peer := range s.peers {
+		if peer.connected {
+			if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
 				targetConnected = true
 				break
 			}

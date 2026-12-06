@@ -48,8 +48,8 @@ func (s *Server) hasPeer(addr *net.UDPAddr) bool {
 	if _, ok := s.peers[key]; ok {
 		return true
 	}
-	for _, p := range s.peers {
-		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
+	for _, peer := range s.peers {
+		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
 			return true
 		}
 	}
@@ -89,30 +89,30 @@ s.mu.Lock()
 	found := false
 	added := false
 	var changed PeerInfo
-	for k, p := range s.peers {
-		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
-			oldName, oldMode, oldCount := p.name, p.mode, p.peerCount
-			wasConnected := p.connected
+	for k, peer := range s.peers {
+		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
+			oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
+			wasConnected := peer.connected
 			if name != "" {
-				p.name = name
+				peer.name = name
 			}
 			if mode != "" {
-				p.mode = mode
+				peer.mode = mode
 			}
-			p.peerCount = peerCount
-			p.connected = true
-			p.helloRetries = 0
-			p.lastActivity = now
-			p.missed = 0
-			p.pingJitter = s.newPingJitter()
+			peer.peerCount = peerCount
+			peer.connected = true
+			peer.helloRetries = 0
+			peer.lastActivity = now
+			peer.missed = 0
+			peer.pingJitter = s.newPingJitter()
 			key, found = k, true
-			if oldName != p.name || oldMode != p.mode ||
-				oldCount != p.peerCount || !wasConnected {
+			if oldName != peer.name || oldMode != peer.mode ||
+				oldCount != peer.peerCount || !wasConnected {
 				changed = PeerInfo{
 					Address:   key,
-					Name:      p.name,
-					Mode:      p.mode,
-					PeerCount: p.peerCount,
+					Name:      peer.name,
+					Mode:      peer.mode,
+					PeerCount: peer.peerCount,
 				}
 			}
 			if !wasConnected {
@@ -177,9 +177,9 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	s.mu.Lock()
 	key := ""
 	connected := false
-	for k, p := range s.peers {
-		if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
-			key, connected = k, p.connected
+	for k, peer := range s.peers {
+		if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
+			key, connected = k, peer.connected
 			delete(s.peers, k)
 			break
 		}
@@ -204,14 +204,14 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, p := range s.peers {
-		if p.addr.IP.Equal(addr.IP) && p.addr.Port == addr.Port {
-			if !p.connected && !allowPending {
+	for _, peer := range s.peers {
+		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
+			if !peer.connected && !allowPending {
 				return true, false
 			}
-			p.lastActivity = now
-			p.missed = 0
-			p.pingJitter = s.newPingJitter()
+			peer.lastActivity = now
+			peer.missed = 0
+			peer.pingJitter = s.newPingJitter()
 			return true, true
 		}
 	}
@@ -223,12 +223,12 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 func (s *Server) peerLabel(address string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if p, ok := s.peers[address]; ok && p.name != "" {
-		return p.name
+	if peer, ok := s.peers[address]; ok && peer.name != "" {
+		return peer.name
 	}
-	for _, p := range s.peers {
-		if p.name != "" && p.addr.String() == address {
-			return p.name
+	for _, peer := range s.peers {
+		if peer.name != "" && peer.addr.String() == address {
+			return peer.name
 		}
 	}
 	return address
@@ -238,8 +238,8 @@ func (s *Server) peerLabel(address string) string {
 func (s *Server) PeerInfos() []PeerInfo {
 	s.mu.RLock()
 	addrs := make([]string, 0, len(s.peers))
-	for addr, p := range s.peers {
-		if p.connected {
+	for addr, peer := range s.peers {
+		if peer.connected {
 			addrs = append(addrs, addr)
 		}
 	}
@@ -254,19 +254,20 @@ func (s *Server) PeerInfos() []PeerInfo {
 
 	out := make([]PeerInfo, 0, len(addrs))
 	for _, addr := range addrs {
-		p := s.peers[addr]
+		peer := s.peers[addr]
 		out = append(out, PeerInfo{
 			Address:   addr,
-			Name:      p.name,
-			Mode:      p.mode,
-			PeerCount: p.peerCount,
-			Latency:   formatDuration(p.rtt),
+			Name:      peer.name,
+			Mode:      peer.mode,
+			PeerCount: peer.peerCount,
+			Latency:   formatDuration(peer.rtt),
 		})
 	}
-	s.mu.RUnlock()
 	log.Debug("peers listed", "count", len(out))
+	s.mu.RUnlock()
 	return out
 }
+
 
 // isSelf reports whether addr is this node's own UDP endpoint.
 func (s *Server) isSelf(addr *net.UDPAddr) bool {

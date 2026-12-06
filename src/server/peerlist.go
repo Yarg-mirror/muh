@@ -34,14 +34,14 @@ func (s *Server) sharedPeers(remote *net.UDPAddr, ascending bool) []*net.UDPAddr
 	}
 	s.mu.RLock()
 	list := make([]entry, 0, len(s.peers))
-	for _, p := range s.peers {
-		if !p.connected {
+	for _, peer := range s.peers {
+		if !peer.connected {
 			continue
 		}
-		if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
+		if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
 			continue
 		}
-		list = append(list, entry{addr: p.addr, count: p.peerCount})
+		list = append(list, entry{addr: peer.addr, count: peer.peerCount})
 	}
 	s.mu.RUnlock()
 

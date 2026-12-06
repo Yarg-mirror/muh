@@ -35,16 +35,16 @@ func (s *Server) handlePONG(remote *net.UDPAddr, env *envelope.Envelope) {
 	rtt := time.Since(t)
 	var changed PeerInfo
 	s.mu.Lock()
-	p, ok := s.peers[remote.String()]
+	peer, ok := s.peers[remote.String()]
 	if ok {
-		p.rtt = rtt
-		p.peerCount = peerCount
+		peer.rtt = rtt
+		peer.peerCount = peerCount
 		changed = PeerInfo{
 			Address:   remote.String(),
-			Name:      p.name,
-			Mode:      p.mode,
-			PeerCount: p.peerCount,
-			Latency:   formatDuration(p.rtt),
+			Name:      peer.name,
+			Mode:      peer.mode,
+			PeerCount: peer.peerCount,
+			Latency:   formatDuration(peer.rtt),
 		}
 	}
 	s.mu.Unlock()

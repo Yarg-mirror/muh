@@ -45,24 +45,24 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	var removed []string
 	var removedPending []string
 	s.mu.Lock()
-	for key, p := range s.peers {
-		if !p.connected {
-			if now.Sub(p.lastActivity) < helloRetryInterval {
+	for key, peer := range s.peers {
+		if !peer.connected {
+			if now.Sub(peer.lastActivity) < helloRetryInterval {
 				continue
 			}
-			if p.helloRetries >= maxHelloRetries {
+			if peer.helloRetries >= maxHelloRetries {
 				delete(s.peers, key)
 				removedPending = append(removedPending, key)
 				continue
 			}
-			p.helloRetries++
-			p.lastActivity = now
-			hellos = append(hellos, p.addr)
+			peer.helloRetries++
+			peer.lastActivity = now
+			hellos = append(hellos, peer.addr)
 			continue
 		}
-		missed := int(now.Sub(p.lastActivity) / interval)
+		missed := int(now.Sub(peer.lastActivity) / interval)
 		if missed <= 0 {
-			p.missed = 0
+			peer.missed = 0
 			continue
 		}
 		if missed > maxIdleIntervals {
@@ -71,18 +71,18 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 			removed = append(removed, key)
 			continue
 		}
-		if missed > p.missed {
-			if now.Before(p.lastActivity.Add(interval + p.pingJitter)) {
+		if missed > peer.missed {
+			if now.Before(peer.lastActivity.Add(interval + peer.pingJitter)) {
 				continue
 			}
-			p.missed = missed
-			recipient := p.name
+			peer.missed = missed
+			recipient := peer.name
 			if recipient == "" {
 				recipient = key
 			}
 			pings = append(pings, pingTarget{
 				key:       key,
-				addr:      p.addr,
+				addr:      peer.addr,
 				recipient: recipient,
 				missed:    missed,
 			})
