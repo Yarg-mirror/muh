@@ -114,9 +114,9 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 			log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
 			break
 		}
-		reasonName := envelope.RejectReasonName(reason)
-		log.Debug("REJECT received", "remote", remote.String(), "reason", reasonName)
-		s.handleReject(remote, reasonName)
+		log.Debug("REJECT received", "remote", remote.String(),
+			"reason", envelope.RejectReasonName(reason))
+		s.handleReject(remote, reason)
 	default:
 		log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 	}

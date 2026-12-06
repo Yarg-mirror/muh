@@ -48,9 +48,10 @@ func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 
 // handleReject re-announces this node after a known peer rejected it. The
 // cooldown avoids a HELLO burst when several messages are rejected together.
-func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
-	if reason == envelope.RejectReasonName(envelope.RejectFull) {
-		s.dropPeer(remote, reason)
+func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
+	reasonName := envelope.RejectReasonName(reason)
+	if reason == envelope.RejectFull {
+		s.dropPeer(remote, reasonName)
 		return
 	}
 	now := time.Now()
@@ -70,14 +71,14 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 	if !rejectedPeer.lastHello.IsZero() && now.Sub(rejectedPeer.lastHello) < helloCooldown {
 		s.mu.Unlock()
 		log.Debug("reconnect HELLO throttled", "remote", remote.String(),
-			"reason", reason)
+			"reason", reasonName)
 		return
 	}
 	rejectedPeer.lastHello = now
 	s.mu.Unlock()
 
 	log.Info("REJECT received, reconnecting with HELLO",
-		"remote", remote.String(), "reason", reason)
+		"remote", remote.String(), "reason", reasonName)
 	if err := s.sendHello(remote, envelope.HELLO); err != nil {
 		log.Error("failed to send reconnect HELLO",
 			"remote", remote.String(), "error", err)

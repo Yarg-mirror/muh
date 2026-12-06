@@ -335,7 +335,7 @@ func TestRejectFullDropsPendingPeer(t *testing.T) {
 	addr := srv.peers[address].addr
 	srv.mu.RUnlock()
 
-	srv.handleReject(addr, envelope.RejectReasonName(envelope.RejectFull))
+	srv.handleReject(addr, envelope.RejectFull)
 	srv.mu.RLock()
 	_, still := srv.peers[address]
 	srv.mu.RUnlock()
