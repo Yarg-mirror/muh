@@ -13,11 +13,11 @@ import (
 )
 
 func messageEnvelopeLen(text string) int {
-	e := &envelope.Envelope{
+	env := &envelope.Envelope{
 		Type:    envelope.MSG,
 		Payload: []byte(text),
 	}
-	data, err := e.MarshalBinary()
+	data, err := env.MarshalBinary()
 	if err != nil {
 		panic(err)
 	}
@@ -116,7 +116,6 @@ func (r *limitRecorder) Pending(_, _, _ string) ([]store.Message, error) {
 func (r *limitRecorder) snapshot() []string {
 	return append([]string(nil), r.msgs...)
 }
-
 
 func TestServerRejectsHelloWhenFull(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)

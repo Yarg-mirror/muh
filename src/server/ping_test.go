@@ -73,11 +73,11 @@ func connectLive(t *testing.T, srv *Server, address string) *peer {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	srv.mu.Lock()
-	p := srv.peers[address]
-	addr := p.addr
+	peer := srv.peers[address]
+	addr := peer.addr
 	srv.mu.Unlock()
 	srv.learnPeer(addr, "peer", ModeNode, 0)
-	return p
+	return peer
 }
 
 func TestConnectWaitsForHandshake(t *testing.T) {
@@ -123,9 +123,9 @@ func TestPingJitterBounds(t *testing.T) {
 	defer srv.Close()
 
 	for range 100 {
-		j := srv.newPingJitter()
-		if j < 0 || j > srv.jitterMax {
-			t.Fatalf("jitter %v outside [0, %v]", j, srv.jitterMax)
+		jitter := srv.newPingJitter()
+		if jitter < 0 || jitter > srv.jitterMax {
+			t.Fatalf("jitter %v outside [0, %v]", jitter, srv.jitterMax)
 		}
 	}
 	srv.jitterMax = 0
@@ -162,9 +162,9 @@ func TestCheckPeersCleansPendingWithZeroInterval(t *testing.T) {
 	}
 	now := time.Now()
 	srv.mu.Lock()
-	p := srv.peers[address]
-	p.helloRetries = maxHelloRetries
-	p.lastActivity = now.Add(-helloRetryInterval)
+	peer := srv.peers[address]
+	peer.helloRetries = maxHelloRetries
+	peer.lastActivity = now.Add(-helloRetryInterval)
 	srv.mu.Unlock()
 
 	srv.checkPeers(now, 0)
@@ -188,9 +188,9 @@ func TestTouchPeerRejectsPendingUntilHandshake(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	srv.mu.Lock()
-	p := srv.peers[address]
-	addr := p.addr
-	before := p.lastActivity
+	peer := srv.peers[address]
+	addr := peer.addr
+	before := peer.lastActivity
 	srv.mu.Unlock()
 
 	known, accepted := srv.touchPeer(addr, false)
@@ -199,7 +199,7 @@ func TestTouchPeerRejectsPendingUntilHandshake(t *testing.T) {
 			known, accepted)
 	}
 	srv.mu.RLock()
-	unchanged := p.lastActivity.Equal(before)
+	unchanged := peer.lastActivity.Equal(before)
 	srv.mu.RUnlock()
 	if !unchanged {
 		t.Fatal("rejected envelope refreshed pending activity")
@@ -225,9 +225,9 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	}
 
 	srv.mu.Lock()
-	p := srv.peers[address]
-	base := p.lastActivity
-	retries := p.helloRetries
+	peer := srv.peers[address]
+	base := peer.lastActivity
+	retries := peer.helloRetries
 	srv.mu.Unlock()
 	if retries != 1 {
 		t.Fatalf("initial hello retries = %d, want 1", retries)
@@ -236,7 +236,7 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	interval := 100 * time.Millisecond
 	srv.checkPeers(base.Add(time.Second), interval)
 	srv.mu.RLock()
-	retries = p.helloRetries
+	retries = peer.helloRetries
 	srv.mu.RUnlock()
 	if retries != 1 {
 		t.Fatalf("peer retried before the interval: %d", retries)
@@ -244,7 +244,7 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 
 	srv.checkPeers(base.Add(2*time.Second), interval)
 	srv.mu.RLock()
-	retries = p.helloRetries
+	retries = peer.helloRetries
 	srv.mu.RUnlock()
 	if retries != 2 {
 		t.Fatalf("second HELLO not sent: retries=%d", retries)
@@ -252,7 +252,7 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 
 	srv.checkPeers(base.Add(4*time.Second), interval)
 	srv.mu.RLock()
-	retries = p.helloRetries
+	retries = peer.helloRetries
 	srv.mu.RUnlock()
 	if retries != maxHelloRetries {
 		t.Fatalf("third HELLO not sent: retries=%d", retries)
@@ -281,19 +281,19 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 	sink := &eventSink{}
 	srv.SetEventSink(sink)
 	const address = "127.0.0.1:59999"
-	p := connectLive(t, srv, address)
+	peer := connectLive(t, srv, address)
 	sink.reset()
 
 	now := time.Now()
 	interval := 100 * time.Millisecond
 	srv.mu.Lock()
-	p.lastActivity = now.Add(-250 * time.Millisecond)
-	p.missed = 0
+	peer.lastActivity = now.Add(-250 * time.Millisecond)
+	peer.missed = 0
 	srv.mu.Unlock()
 
 	srv.checkPeers(now, interval)
 	srv.mu.RLock()
-	missed := p.missed
+	missed := peer.missed
 	_, exists := srv.peers[address]
 	srv.mu.RUnlock()
 	if !exists || missed != 2 {
@@ -305,7 +305,7 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 
 	srv.checkPeers(now, interval)
 	srv.mu.RLock()
-	missed = p.missed
+	missed = peer.missed
 	_, exists = srv.peers[address]
 	srv.mu.RUnlock()
 	if missed != 2 || !exists {
@@ -338,12 +338,12 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	defer srv.Close()
 
 	const address = "127.0.0.1:59999"
-	p := connectLive(t, srv, address)
-	addr := p.addr
+	peer := connectLive(t, srv, address)
+	addr := peer.addr
 
 	srv.mu.Lock()
-	p.lastActivity = time.Now().Add(-time.Hour)
-	p.missed = 2
+	peer.lastActivity = time.Now().Add(-time.Hour)
+	peer.missed = 2
 	srv.mu.Unlock()
 
 	if known, _ := srv.touchPeer(addr, true); !known {
@@ -351,8 +351,8 @@ func TestTouchPeerResetsLiveness(t *testing.T) {
 	}
 
 	srv.mu.RLock()
-	missed := p.missed
-	active := time.Since(p.lastActivity) < time.Second
+	missed := peer.missed
+	active := time.Since(peer.lastActivity) < time.Second
 	srv.mu.RUnlock()
 	if missed != 0 || !active {
 		t.Fatalf("activity not reset: missed=%d active=%v", missed, active)

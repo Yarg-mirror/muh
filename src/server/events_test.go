@@ -101,13 +101,13 @@ func TestCheckPeersPublishesRemoval(t *testing.T) {
 	sink := &eventSink{}
 	srv.SetEventSink(sink)
 	const address = "127.0.0.1:59999"
-	p := connectLive(t, srv, address)
+	peer := connectLive(t, srv, address)
 	sink.reset()
 
 	now := time.Now()
 	interval := 100 * time.Millisecond
 	srv.mu.Lock()
-	p.lastActivity = now.Add(-time.Duration(maxIdleIntervals+1) * interval)
+	peer.lastActivity = now.Add(-time.Duration(maxIdleIntervals+1) * interval)
 	srv.mu.Unlock()
 
 	srv.checkPeers(now, interval)

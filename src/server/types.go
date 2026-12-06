@@ -51,19 +51,19 @@ type peer struct {
 }
 
 type Server struct {
-	Port          int
-	Conn          *net.UDPConn
-	peers         map[string]*peer
-	store         Store
-	mu            sync.RWMutex
-	sinkMu        sync.RWMutex
-	sink          EventSink
-	stopCh        chan struct{}
-	once          sync.Once
-	name          string
-	mode          string
-	jitterMax     time.Duration
-	advertised    *net.UDPAddr
+	Port           int
+	Conn           *net.UDPConn
+	peers          map[string]*peer
+	store          Store
+	mu             sync.RWMutex
+	sinkMu         sync.RWMutex
+	sink           EventSink
+	stopCh         chan struct{}
+	once           sync.Once
+	name           string
+	mode           string
+	jitterMax      time.Duration
+	advertised     *net.UDPAddr
 	connectedCount int
 }
 type Store interface {

@@ -22,14 +22,14 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
 	s := &Server{
-		Port:          port,
-		Conn:          conn,
-		peers:         make(map[string]*peer),
-		store:         store,
-		stopCh:        make(chan struct{}),
-		name:          name,
-		mode:          mode,
-		jitterMax:     defaultPingJitterMax,
+		Port:      port,
+		Conn:      conn,
+		peers:     make(map[string]*peer),
+		store:     store,
+		stopCh:    make(chan struct{}),
+		name:      name,
+		mode:      mode,
+		jitterMax: defaultPingJitterMax,
 	}
 	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
 	return s, nil

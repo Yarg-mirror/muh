@@ -103,20 +103,20 @@ func TestWebSecurityHeaders(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		webServer.Handler.ServeHTTP(rec, req)
-		h := rec.Header()
+		headers := rec.Header()
 
-		csp := h.Get("Content-Security-Policy")
+		csp := headers.Get("Content-Security-Policy")
 		if !strings.Contains(csp, "script-src 'self'") ||
 			strings.Contains(csp, "unsafe-inline") {
 			t.Fatalf("%s: unsafe CSP %q", path, csp)
 		}
-		if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
+		if got := headers.Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Fatalf("%s: X-Content-Type-Options = %q", path, got)
 		}
-		if got := h.Get("X-Frame-Options"); got != "DENY" {
+		if got := headers.Get("X-Frame-Options"); got != "DENY" {
 			t.Fatalf("%s: X-Frame-Options = %q", path, got)
 		}
-		if got := h.Get("Referrer-Policy"); got != "no-referrer" {
+		if got := headers.Get("Referrer-Policy"); got != "no-referrer" {
 			t.Fatalf("%s: Referrer-Policy = %q", path, got)
 		}
 	}

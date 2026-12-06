@@ -65,7 +65,6 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 	}
 }
 
-
 // SetAdvertise sets the public endpoint used in envelope fingerprints. It is
 // for nodes behind a NAT, a 1:1 NAT or a container port mapping.
 func (s *Server) SetAdvertise(endpoint string) error {

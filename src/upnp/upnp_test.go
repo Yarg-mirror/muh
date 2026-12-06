@@ -16,7 +16,7 @@ func TestParseHeaders(t *testing.T) {
 }
 
 func TestFindService(t *testing.T) {
-	d := device{
+	gatewayDevice := device{
 		Devices: []device{{
 			Services: []service{{
 				ServiceType: "urn:schemas-upnp-org:service:WANIPConnection:1",
@@ -24,7 +24,7 @@ func TestFindService(t *testing.T) {
 			}},
 		}},
 	}
-	serviceType, control := findService(d)
+	serviceType, control := findService(gatewayDevice)
 	if serviceType == "" || control != "/ctl/IPConn" {
 		t.Fatalf("service = %q %q", serviceType, control)
 	}

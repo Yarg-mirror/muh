@@ -6,14 +6,14 @@ import (
 )
 
 func TestStoreKeepsRecent(t *testing.T) {
-	st := NewStore(2)
+	logStore := NewStore(2)
 	for _, line := range []string{`{"msg":"one"}`, `{"msg":"two"}`, `{"msg":"three"}`} {
-		if _, err := st.Write([]byte(line)); err != nil {
+		if _, err := logStore.Write([]byte(line)); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 	}
 
-	got := st.Recent(0)
+	got := logStore.Recent(0)
 	if len(got) != 2 {
 		t.Fatalf("got %d records, want 2", len(got))
 	}
@@ -23,33 +23,33 @@ func TestStoreKeepsRecent(t *testing.T) {
 }
 
 func TestStoreRecentLimitAndInvalid(t *testing.T) {
-	st := NewStore(3)
-	if _, err := st.Write([]byte("not json")); err != nil {
+	logStore := NewStore(3)
+	if _, err := logStore.Write([]byte("not json")); err != nil {
 		t.Fatalf("write invalid: %v", err)
 	}
 	for _, line := range []string{`{"msg":"one"}`, `{"msg":"two"}`} {
-		if _, err := st.Write([]byte(line)); err != nil {
+		if _, err := logStore.Write([]byte(line)); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 	}
 
-	got := st.Recent(1)
+	got := logStore.Recent(1)
 	if len(got) != 1 || string(got[0]) != `{"msg":"two"}` {
 		t.Fatalf("unexpected recent record: %q", got)
 	}
 }
 
 func TestStoreObserver(t *testing.T) {
-	st := NewStore(2)
+	logStore := NewStore(2)
 	var got []string
-	st.SetObserver(func(record json.RawMessage) {
+	logStore.SetObserver(func(record json.RawMessage) {
 		got = append(got, string(record))
 	})
-	if _, err := st.Write([]byte("not json")); err != nil {
+	if _, err := logStore.Write([]byte("not json")); err != nil {
 		t.Fatalf("write invalid: %v", err)
 	}
 	for _, line := range []string{`{"msg":"one"}`, `{"msg":"two"}`, `{"msg":"three"}`} {
-		if _, err := st.Write([]byte(line)); err != nil {
+		if _, err := logStore.Write([]byte(line)); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 	}

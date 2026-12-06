@@ -31,28 +31,28 @@ func TestEnvelopeTypeString(t *testing.T) {
 }
 
 func TestNewEnvelope(t *testing.T) {
-	e := New(MSG)
+	env := New(MSG)
 
-	if e.Type != MSG {
-		t.Errorf("Type = %v, want MSG", e.Type)
+	if env.Type != MSG {
+		t.Errorf("Type = %v, want MSG", env.Type)
 	}
-	if len(e.Payload) != 0 {
-		t.Errorf("Payload len = %d, want 0", len(e.Payload))
+	if len(env.Payload) != 0 {
+		t.Errorf("Payload len = %d, want 0", len(env.Payload))
 	}
-	if e.Sender != "" {
-		t.Errorf("Sender = %q, want empty", e.Sender)
+	if env.Sender != "" {
+		t.Errorf("Sender = %q, want empty", env.Sender)
 	}
-	if e.Seq != 0 {
-		t.Errorf("Seq = %d, want 0", e.Seq)
+	if env.Seq != 0 {
+		t.Errorf("Seq = %d, want 0", env.Seq)
 	}
 	// Timestamp should be non-zero and UTC
-	if e.Timestamp.IsZero() {
+	if env.Timestamp.IsZero() {
 		t.Errorf("Timestamp should be non-zero")
 	}
-	if e.Timestamp.Location() != time.UTC {
-		t.Errorf("Timestamp location should be UTC, got %v", e.Timestamp.Location())
+	if env.Timestamp.Location() != time.UTC {
+		t.Errorf("Timestamp location should be UTC, got %v", env.Timestamp.Location())
 	}
-	if e.Timestamp.After(time.Now().UTC().Add(time.Minute)) {
-		t.Errorf("Timestamp is too far in the future: %v", e.Timestamp)
+	if env.Timestamp.After(time.Now().UTC().Add(time.Minute)) {
+		t.Errorf("Timestamp is too far in the future: %v", env.Timestamp)
 	}
 }

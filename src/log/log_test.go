@@ -34,8 +34,8 @@ func TestLoggerLevels(t *testing.T) {
 
 func TestLoggerWithStore(t *testing.T) {
 	var text bytes.Buffer
-	st := NewStore(HistorySize)
-	logger := NewLoggerWithStore(&text, st, "info")
+	logStore := NewStore(HistorySize)
+	logger := NewLoggerWithStore(&text, logStore, "info")
 
 	logger.Debug("hidden")
 	logger.Info("hello", "peer", "alice")
@@ -47,7 +47,7 @@ func TestLoggerWithStore(t *testing.T) {
 		t.Fatalf("text output missing record: %q", text.String())
 	}
 
-	records := st.Recent(0)
+	records := logStore.Recent(0)
 	if len(records) != 1 {
 		t.Fatalf("got %d stored records, want 1", len(records))
 	}

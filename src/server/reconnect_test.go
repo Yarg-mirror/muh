@@ -14,8 +14,8 @@ func waitPeerName(t *testing.T, srv *Server, name string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		for _, p := range srv.PeerInfos() {
-			if p.Name == name {
+		for _, peer := range srv.PeerInfos() {
+			if peer.Name == name {
 				return
 			}
 		}

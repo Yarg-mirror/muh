@@ -215,8 +215,8 @@ func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		for _, p := range srv.PeerInfos() {
-			if p.Name == name && p.Mode == mode && p.Address != "" {
+		for _, peer := range srv.PeerInfos() {
+			if peer.Name == name && peer.Mode == mode && peer.Address != "" {
 				return
 			}
 		}
@@ -507,7 +507,6 @@ func (r *senderRecorder) getSender() string {
 	defer r.mu.Unlock()
 	return r.sender
 }
-
 
 // recordingRecorder captures recorded messages for assertions.
 type recordingRecorder struct {

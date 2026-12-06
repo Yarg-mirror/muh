@@ -112,10 +112,10 @@ func TestBinaryRejectsMalformedData(t *testing.T) {
 }
 
 func TestFingerprintStable(t *testing.T) {
-	a := Fingerprint("127.0.0.1:34568")
-	b := Fingerprint("127.0.0.1:34568")
-	c := Fingerprint("127.0.0.1:34569")
-	if a != b || a == c {
+	first := Fingerprint("127.0.0.1:34568")
+	second := Fingerprint("127.0.0.1:34568")
+	third := Fingerprint("127.0.0.1:34569")
+	if first != second || first == third {
 		t.Fatal("fingerprint is not stable or not distinct")
 	}
 }
