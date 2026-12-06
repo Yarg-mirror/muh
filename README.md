@@ -53,6 +53,12 @@ Lancer plusieurs nodes connectés entre eux (exemple 3 nodes, ports distincts) :
 ./bin/uchat -port 34570 -bootstrap "127.0.0.1:34568,127.0.0.1:34569" -ping-interval 35s -name carol &
 ```
 
+Déclarer l'endpoint public d'un nœud derrière un NAT 1:1, un conteneur ou un
+port forwarding :
+```bash
+./bin/uchat -port 34568 -advertise 203.0.113.10:34568
+```
+
 Changer le port web et envoyer un message :
 ```bash
 ./bin/uchat -port 34568 -web-port 9090
@@ -107,6 +113,7 @@ Options disponibles :
 | `-ping-interval` | `120s` | intervalle des pings (minimum 25s) |
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-db` | à côté du binaire | chemin de la base SQLite |
+| `-advertise` | vide | endpoint UDP public annoncé (`ip:port`) |
 | `-log-level` | `info` | niveau de log |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul, sans serveur HTTP (incompatible avec `-api-only`) |
@@ -123,12 +130,12 @@ Cibles Makefile disponibles :
 
 ## Limites de déploiement
 
-- **Réseau direct uniquement.** `sender_id` est le fingerprint de l'endpoint
-  local (`ip:port`) et le récepteur le compare à l'adresse source observée.
-  Derrière un NAT, un NAT 1:1 ou un port forwarding, ces deux endpoints
-  diffèrent : le handshake est rejeté. Il n'y a ni STUN, ni hole punching, ni
-  relais. Un nœud doit donc avoir une adresse UDP publique directement
-  joignable, ou être sur le même réseau que ses pairs.
+- **Réseau direct ou endpoint annoncé.** Par défaut, `sender_id` est le
+  fingerprint de l'endpoint local et le récepteur le compare à l'adresse source
+  observée. Derrière un NAT 1:1 ou un conteneur DNAT, utiliser `-advertise`
+  avec l'adresse publique. Cela ne crée pas de redirection entrante : sans
+  port forwarding, UPnP ou NAT full-cone, les autres pairs ne peuvent toujours
+  pas initier la connexion. Il n'y a ni STUN, ni hole punching, ni relais.
 - **Bootstrap tenté une seule fois au démarrage.** Un pair bootstrap absent,
   plein (`REJECT full`) ou brièvement indisponible est oublié après les
   tentatives initiales ; aucun re-bootstrap périodique n'est effectué.

@@ -128,7 +128,8 @@ recipient_id = SHA-256(ip:port du destinataire)[:16]
 Le endpoint est celui observé par le pair : adresse IP source et port source.
 Un nœud écoute sur un port fixe ; lorsque la socket est bindée sur une adresse
 wildcard, l'IP source est obtenue via la table de routage pour la destination
-(`net.DialUDP`), puis combinée avec le port d'écoute.
+(`net.DialUDP`), puis combinée avec le port d'écoute. Si `-advertise` est
+configuré, son endpoint remplace cet endpoint local pour les deux fingerprints.
 
 Un `recipient_id` entièrement nul est autorisé lorsque le destinataire n'est
 pas encore connu, notamment pour un premier `HELLO`.
@@ -136,10 +137,11 @@ pas encore connu, notamment pour un premier `HELLO`.
 Les identifiants ne sont actuellement ni des clés publiques ni des identités
 cryptographiques. Dans une version ultérieure, ils deviendront des fingerprints de clés publiques.
 
-L'émetteur calcule `sender_id` depuis son endpoint local. Le récepteur le
-compare à l'adresse source observée : un NAT, un NAT 1:1 ou un port forwarding
-qui réécrit l'adresse casse donc le handshake. Il n'existe actuellement ni
-découverte d'adresse publique, ni STUN, ni relais.
+Sans `-advertise`, l'émetteur calcule `sender_id` depuis son endpoint local. Le
+récepteur le compare à l'adresse source observée : un NAT, un NAT 1:1 ou un
+port forwarding qui réécrit l'adresse casse alors le handshake. `-advertise`
+permet de déclarer l'endpoint public. Il n'existe actuellement ni découverte
+automatique d'adresse publique, ni relais.
 
 ## Checksum
 
