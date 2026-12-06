@@ -1,3 +1,4 @@
+// Package store persists chat messages in SQLite.
 package store
 
 import (

@@ -1,3 +1,4 @@
+// Package web serves the embedded UI and the HTTP API.
 package web
 
 import (

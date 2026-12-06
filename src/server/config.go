@@ -1,3 +1,5 @@
+// Package server implements the UDP chat node: handshake, peers, liveness,
+// messaging and endpoint discovery.
 package server
 
 import (
