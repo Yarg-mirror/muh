@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -139,5 +140,13 @@ func shutdownWeb(webServer *http.Server) {
 	defer cancel()
 	if err := webServer.Shutdown(ctx); err != nil {
 		log.Error("web server shutdown error", "error", err)
+	}
+}
+
+func connectBootstrap(srv *server.Server, bootstrap string) {
+	for _, p := range strings.Fields(strings.ReplaceAll(bootstrap, ",", " ")) {
+		if err := srv.Connect(p); err != nil {
+			log.Error("failed to connect to peer", "peer", p, "error", err)
+		}
 	}
 }
