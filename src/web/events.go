@@ -8,10 +8,9 @@ import (
 	"github.com/kane/uchat/src/server"
 )
 
-// Event and EventSink are shared with the UDP server. The aliases keep the
-// web-facing API names while avoiding a server -> web import cycle.
+// Event is shared with the UDP server. The alias keeps the web-facing name
+// while avoiding a server -> web import cycle.
 type Event = server.Event
-type EventSink = server.EventSink
 
 const (
 	maxEventClients    = 4
@@ -39,7 +38,6 @@ type Broker struct {
 	nextID uint64
 	conns  map[*subscriber]struct{}
 	closed bool
-	drops  uint64
 }
 
 func NewBroker() *Broker {
@@ -61,7 +59,6 @@ func (b *Broker) Publish(event Event) {
 		case sub.inbox <- event:
 		default:
 			b.removeLocked(sub)
-			b.drops++
 		}
 	}
 }

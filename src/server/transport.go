@@ -41,10 +41,10 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	if err != nil {
 		return fmt.Errorf("marshal envelope: %w", err)
 	}
-	return s.Respond(remote, data)
+	return s.respond(remote, data)
 }
 
-func (s *Server) Respond(remote *net.UDPAddr, data []byte) error {
+func (s *Server) respond(remote *net.UDPAddr, data []byte) error {
 	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
 		log.Error("failed to respond to remote", "remote", remote.String(), "error", err)
 		return err

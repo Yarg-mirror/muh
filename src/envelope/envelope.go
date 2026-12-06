@@ -18,7 +18,6 @@ const (
 	ENDPOINT_QUERY                     // reflexive endpoint discovery request
 	ENDPOINT_REPLY                     // observed source endpoint
 )
-const InvalidType EnvelopeType = -1
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
@@ -71,8 +70,6 @@ func New(envelopeType EnvelopeType) *Envelope {
 	return &Envelope{
 		Type:      envelopeType,
 		Payload:   []byte{},
-		Sender:    "",
 		Timestamp: time.Now().UTC(),
-		Seq:       0,
 	}
 }
