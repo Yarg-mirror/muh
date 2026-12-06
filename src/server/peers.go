@@ -308,12 +308,12 @@ func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
 		return local
 	}
 	defer conn.Close()
-	src, ok := conn.LocalAddr().(*net.UDPAddr)
+	source, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok {
 		return local
 	}
 	return &net.UDPAddr{
-		IP:   src.IP,
+		IP:   source.IP,
 		Port: local.Port,
 		Zone: local.Zone,
 	}
