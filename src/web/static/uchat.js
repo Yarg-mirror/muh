@@ -3,7 +3,7 @@
   if (!document.getElementById('send-form')) return;
 
   const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
-  const BINARY_HEADER_SIZE = 102;
+  const BINARY_HEADER_SIZE = {{BINARY_HEADER_SIZE}};
 
   function byteLength(text) {
     return new TextEncoder().encode(text).length;

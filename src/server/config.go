@@ -21,7 +21,7 @@ var (
 
 // MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
 // IPv6 packet inside a 1300-byte MTU: 1252 + 40 + 8 = 1300.
-const MaxMessageSize = 1252
+const MaxMessageSize = envelope.BinaryMaxSize
 
 // MaxNameSize is the maximum node-name size in bytes.
 const MaxNameSize = envelope.MaxNameSize

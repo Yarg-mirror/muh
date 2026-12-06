@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"strconv"
 
+	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/server"
 )
 
@@ -29,14 +30,18 @@ var docsHTML []byte
 //go:embed static/peers.html
 var peersHTMLRaw []byte
 
-// inject fills the {{MAX_MESSAGE_SIZE}} placeholder from the shared constant
-// so the client form's byte limit and the server-side limit never drift together,
-// and the {{NODE_NAME}} placeholder with the node name.
+// inject fills the {{MAX_MESSAGE_SIZE}} and {{BINARY_HEADER_SIZE}}
+// placeholders from the shared constants, and {{NODE_NAME}} with the node name.
 func inject(raw []byte, name string) []byte {
 	out := bytes.ReplaceAll(
 		raw,
 		[]byte("{{MAX_MESSAGE_SIZE}}"),
 		[]byte(strconv.Itoa(server.MaxMessageSize)),
+	)
+	out = bytes.ReplaceAll(
+		out,
+		[]byte("{{BINARY_HEADER_SIZE}}"),
+		[]byte(strconv.Itoa(envelope.BinaryHeaderSize)),
 	)
 	if name == "" {
 		return out

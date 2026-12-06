@@ -13,8 +13,9 @@ import (
 const (
 	BinaryMagic      = "UCHT"
 	BinaryVersion    = 1
+	BinaryMaxSize    = 1252
 	BinaryHeaderSize = 102
-	BinaryMaxPayload = 1252 - BinaryHeaderSize
+	BinaryMaxPayload = BinaryMaxSize - BinaryHeaderSize
 )
 
 // Fingerprint returns the 16-byte identifier used for endpoints in v0 and
