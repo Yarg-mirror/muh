@@ -12,19 +12,19 @@ func (s *Server) Serve() {
 	log.Info("UDP server listen loop started", "port", s.Port)
 	buf := make([]byte, maxUDPPayload)
 	for {
-		n, remote, err := s.Conn.ReadFromUDP(buf)
+		bytesRead, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) {
 				log.Error("UDP read error", "error", err)
 			}
 			return
 		}
-		if n > MaxMessageSize {
-			log.Debug("packet too large", "size", n, "max", MaxMessageSize, "remote", remote.String())
+		if bytesRead > MaxMessageSize {
+			log.Debug("packet too large", "size", bytesRead, "max", MaxMessageSize, "remote", remote.String())
 			continue
 		}
 
-		env, err := decodeEnvelope(buf[:n])
+		env, err := decodeEnvelope(buf[:bytesRead])
 		if err != nil {
 			log.Debug("decode failed", "remote", remote.String(), "error", err)
 			continue
@@ -85,7 +85,7 @@ func (s *Server) Serve() {
 		case envelope.PONG:
 			s.handlePONG(remote, env)
 		case envelope.MSG:
-			s.handleMSG(remote, env, buf, n)
+			s.handleMSG(remote, env, buf, bytesRead)
 		case envelope.MSG_ACK:
 			s.handleMSGACK(env)
 		case envelope.PEERS:

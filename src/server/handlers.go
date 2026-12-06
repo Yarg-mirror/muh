@@ -62,13 +62,13 @@ func (s *Server) handlePONG(remote *net.UDPAddr, env *envelope.Envelope) {
 }
 
 // handleMSG stores the message, sends MSG_ACK, and marks delivered.
-func (s *Server) handleMSG(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, n int) {
+func (s *Server) handleMSG(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, bytesRead int) {
 	if env.Payload != nil && env.Sender != "" {
 		recipient := env.Recipient
 		if recipient == "" {
 			recipient = s.name
 		}
-		raw := append([]byte(nil), buf[:n]...)
+		raw := append([]byte(nil), buf[:bytesRead]...)
 		s.recordIfChat(env.Sender, recipient, string(env.Payload),
 			env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
 		ackData, err := envelope.EncodeAck(env.Checksum)

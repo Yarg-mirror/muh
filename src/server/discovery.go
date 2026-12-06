@@ -36,12 +36,12 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 
 	buf := make([]byte, MaxMessageSize)
 	for {
-		n, remote, err := s.Conn.ReadFromUDP(buf)
+		bytesRead, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
 			return fmt.Errorf("read endpoint reply: %w", err)
 		}
 		reply := &envelope.Envelope{}
-		if err := reply.UnmarshalBinary(buf[:n]); err != nil {
+		if err := reply.UnmarshalBinary(buf[:bytesRead]); err != nil {
 			continue
 		}
 		if err := reply.ValidateBinary(); err != nil {
