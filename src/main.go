@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
+	"github.com/kane/uchat/src/upnp"
 	"github.com/kane/uchat/src/web"
 )
 
@@ -30,17 +32,19 @@ const (
 )
 
 type config struct {
-	port         int
-	bootstrap    string
-	pingInterval time.Duration
-	webPort      int
-	dbPath       string
-	logLevel     string
-	apiOnly      bool
-	headless     bool
-	name         string
-	advertise    string
-	stun         string
+	port             int
+	bootstrap        string
+	pingInterval     time.Duration
+	webPort          int
+	dbPath           string
+	logLevel         string
+	apiOnly          bool
+	headless         bool
+	name             string
+	advertise        string
+	stun             string
+	upnpEnabled      bool
+	upnpExternalPort int
 }
 
 func main() {
@@ -62,6 +66,9 @@ func main() {
 func run(cfg config, logStore *log.Store) error {
 	if cfg.headless && cfg.apiOnly {
 		return fmt.Errorf("-headless and -api-only are mutually exclusive")
+	}
+	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > 65535 {
+		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
 	}
 	if err := server.ValidateName(cfg.name); err != nil {
 		return fmt.Errorf("invalid node name: %w", err)
@@ -85,11 +92,34 @@ func run(cfg config, logStore *log.Store) error {
 		return fmt.Errorf("create server: %w", err)
 	}
 	defer srv.Close()
+	endpointSet := false
 	if cfg.advertise != "" {
 		if err := srv.SetAdvertise(cfg.advertise); err != nil {
 			return fmt.Errorf("invalid advertise endpoint: %w", err)
 		}
-	} else if cfg.stun != "" {
+		endpointSet = true
+	}
+	if !endpointSet && cfg.upnpEnabled {
+		localPort := srv.Conn.LocalAddr().(*net.UDPAddr).Port
+		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
+			2*time.Second)
+		if err != nil {
+			log.Warn("UPnP mapping unavailable", "error", err)
+		} else if err := srv.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
+			log.Warn("UPnP endpoint rejected",
+				"endpoint", mapping.ExternalEndpoint(), "error", err)
+			_ = mapping.Close()
+		} else {
+			endpointSet = true
+			log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
+			defer func() {
+				if err := mapping.Close(); err != nil {
+					log.Warn("UPnP mapping cleanup failed", "error", err)
+				}
+			}()
+		}
+	}
+	if !endpointSet && cfg.stun != "" {
 		if err := srv.DiscoverEndpoint(cfg.stun); err != nil {
 			log.Warn("endpoint discovery failed", "observer", cfg.stun,
 				"error", err)
@@ -162,6 +192,9 @@ func parseFlags() config {
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	advertise := flag.String("advertise", "", "public UDP endpoint to advertise (ip:port)")
 	stun := flag.String("stun", "", "uchat observer for endpoint discovery (ip:port)")
+	upnpEnabled := flag.Bool("upnp", true, "try UPnP UDP port mapping")
+	upnpExternalPort := flag.Int("upnp-external-port", 0,
+		"UPnP external UDP port (0 = local port)")
 	flag.Parse()
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
@@ -177,17 +210,19 @@ func parseFlags() config {
 		*name = generateRandomName(nameLength)
 	}
 	return config{
-		port:         *port,
-		bootstrap:    *bootstrap,
-		pingInterval: *ping,
-		webPort:      *webPort,
-		dbPath:       *db,
-		logLevel:     *logLevel,
-		apiOnly:      *apiOnly,
-		headless:     *headless,
-		name:         *name,
-		advertise:    *advertise,
-		stun:         *stun,
+		port:             *port,
+		bootstrap:        *bootstrap,
+		pingInterval:     *ping,
+		webPort:          *webPort,
+		dbPath:           *db,
+		logLevel:         *logLevel,
+		apiOnly:          *apiOnly,
+		headless:         *headless,
+		name:             *name,
+		advertise:        *advertise,
+		stun:             *stun,
+		upnpEnabled:      *upnpEnabled,
+		upnpExternalPort: *upnpExternalPort,
 	}
 }
 
