@@ -1,6 +1,8 @@
 package server
 
 import (
+	"fmt"
+
 	"github.com/kane/uchat/src/log"
 	"net"
 	"time"
@@ -131,4 +133,15 @@ func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
 	if err := s.send(remote, env); err != nil {
 		log.Error("failed to send REJECT", "remote", remote.String(), "error", err)
 	}
+}
+
+// sendHello sends a HELLO or HELLO_ACK envelope to a remote peer.
+func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
+	payload, err := envelope.EncodeHello(s.mode, s.name, s.advertisedPeerCount(remote))
+	if err != nil {
+		return fmt.Errorf("encode HELLO payload: %w", err)
+	}
+	env := envelope.New(typ)
+	env.Payload = payload
+	return s.send(remote, env)
 }
