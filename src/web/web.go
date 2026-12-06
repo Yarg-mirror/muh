@@ -54,7 +54,13 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	mux := http.NewServeMux()
 
 	registerStaticRoutes(mux, name)
-	registerAPIRoutes(mux, sender, messages, peers, logs, broker)
+	registerAPIRoutes(mux, apiHandler{
+		sender:   sender,
+		messages: messages,
+		peers:    peers,
+		logs:     logs,
+		broker:   broker,
+	})
 
 	handler := http.Handler(mux)
 	if apiOnly {
