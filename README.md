@@ -69,6 +69,11 @@ découverte native au nœud indiqué, qui répond avec l'IP:port source qu'il
 observe. Tous les nœuds répondent à cette requête ; aucun flag n'est nécessaire
 sur l'observateur. La découverte a lieu au démarrage, avant le bootstrap.
 
+UPnP est tenté automatiquement au démarrage. Le port local est mappé sur le
+même port externe, ou sur `-upnp-external-port`. Désactivation :
+`-upnp=false`. Priorité : `-advertise`, puis UPnP, puis `-stun`, puis endpoint
+local.
+
 Changer le port web et envoyer un message :
 ```bash
 ./bin/uchat -port 34568 -web-port 9090
@@ -125,6 +130,8 @@ Options disponibles :
 | `-db` | à côté du binaire | chemin de la base SQLite |
 | `-advertise` | vide | endpoint UDP public annoncé (`ip:port`) |
 | `-stun` | vide | observateur uchat pour découvrir l'endpoint public (`ip:port`) |
+| `-upnp` | `true` | tentative de redirection UDP via UPnP |
+| `-upnp-external-port` | `0` | port UDP externe UPnP (`0` = port local) |
 | `-log-level` | `info` | niveau de log |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul, sans serveur HTTP (incompatible avec `-api-only`) |
@@ -144,12 +151,14 @@ Cibles Makefile disponibles :
 - **Réseau direct ou endpoint annoncé.** Par défaut, `sender_id` est le
   fingerprint de l'endpoint local et le récepteur le compare à l'adresse source
   observée. Derrière un NAT 1:1 ou un conteneur DNAT, utiliser `-advertise`
-  avec l'adresse publique, ou `-stun` avec un nœud uchat public pour découvrir
-  l'endpoint source observé. La découverte ne crée pas de redirection entrante :
-  sans port forwarding, UPnP ou NAT full-cone, les autres pairs ne peuvent
-  toujours pas initier la connexion. Il n'y a ni hole punching ni relais.
+  avec l'adresse publique, UPnP automatique, ou `-stun` avec un nœud uchat
+  public pour découvrir l'endpoint source observé. UPnP et STUN ne garantissent
+  pas l'entrée : CGNAT, double NAT, UPnP désactivé ou NAT symmetric restent
+  bloquants ; seul un port forwarding, un NAT full-cone ou un relais garantit
+  la connectivité (le relais n'est pas implémenté).
 - **Découverte effectuée une seule fois au démarrage.** `-stun` ne rafraîchit
-  pas l'endpoint si la mapping NAT change en cours d'exécution.
+  pas l'endpoint si la mapping NAT change en cours d'exécution. UPnP mappe un
+  port au démarrage et le supprime à l'arrêt ; le bail est permanent (0).
 - **Bootstrap tenté une seule fois au démarrage.** Un pair bootstrap absent,
   plein (`REJECT full`) ou brièvement indisponible est oublié après les
   tentatives initiales ; aucun re-bootstrap périodique n'est effectué.
@@ -163,4 +172,5 @@ Cibles Makefile disponibles :
   systemd ou équivalent, les logs stderr et un contrôle du processus.
 - **Exposition UDP non protégée.** Pas de rate limiting applicatif, de liste
   d'accès ou de protection anti-DoS ; restreindre l'accès au port UDP avec le
-  pare-feu.
+  pare-feu. UPnP ouvre automatiquement un port sur la box quand il réussit ;
+  utiliser `-upnp=false` pour l'éviter.

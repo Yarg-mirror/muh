@@ -230,9 +230,11 @@ data: {}</code></pre>
       <ul>
         <li>UDP direct ou endpoint annoncé : pas de NAT traversal, hole
           punching ni relais. Utiliser <code>-advertise ip:port</code> derrière
-          un NAT 1:1 ou un conteneur DNAT, ou <code>-stun ip:port</code> pour
-          demander son endpoint source à un nœud uchat public. Sans redirection
-          entrante, les autres pairs ne peuvent pas initier la connexion.</li>
+          un NAT 1:1 ou un conteneur DNAT, UPnP (activé par défaut), ou
+          <code>-stun ip:port</code> pour demander son endpoint source à un
+          nœud uchat public. UPnP peut être désactivé avec
+          <code>-upnp=false</code>. Sans redirection entrante, les autres pairs
+          ne peuvent pas initier la connexion.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
         <li>Pas de chiffrement ni d'authentification ; le checksum protège
           seulement l'intégrité.</li>
