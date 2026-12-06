@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
 )
 
 // DiscoverEndpoint asks a public uchat node for the source endpoint it
@@ -66,30 +65,6 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 	}
 }
 
-// handleEndpointQuery answers the observed source endpoint to any requester.
-func (s *Server) handleEndpointQuery(remote *net.UDPAddr, env *envelope.Envelope) {
-	nonce, err := envelope.DecodeEndpointQuery(env.Payload)
-	if err != nil {
-		log.Warn("invalid endpoint query", "remote", remote.String(),
-			"error", err)
-		return
-	}
-	payload, err := envelope.EncodeEndpointReply(nonce, remote.String())
-	if err != nil {
-		log.Warn("failed to encode endpoint reply", "remote", remote.String(),
-			"error", err)
-		return
-	}
-	reply := envelope.New(envelope.ENDPOINT_REPLY)
-	reply.Payload = payload
-	if err := s.send(remote, reply); err != nil {
-		log.Error("failed to send endpoint reply", "remote", remote.String(),
-			"error", err)
-		return
-	}
-	log.Debug("endpoint reply sent", "remote", remote.String(),
-		"endpoint", remote.String())
-}
 
 // SetAdvertise sets the public endpoint used in envelope fingerprints. It is
 // for nodes behind a NAT, a 1:1 NAT or a container port mapping.
