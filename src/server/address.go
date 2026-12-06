@@ -1,0 +1,74 @@
+package server
+
+import "net"
+
+// isSelf reports whether addr is this node's own UDP endpoint.
+func (s *Server) isSelf(addr *net.UDPAddr) bool {
+	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.Port != local.Port {
+		return false
+	}
+	if local.IP != nil && !local.IP.IsUnspecified() {
+		return local.IP.Equal(addr.IP)
+	}
+	if addr.IP.IsLoopback() {
+		return true
+	}
+	src := s.localAddressFor(addr)
+	return src != nil && src.IP.Equal(addr.IP) && src.Port == addr.Port
+}
+
+func sameEndpoint(first, second *net.UDPAddr) bool {
+	return first != nil && second != nil && first.IP.Equal(second.IP) && first.Port == second.Port
+}
+
+// localAddressFor returns the local address used to reach remote. When the
+// listener is bound to a wildcard address, it asks the routing table.
+func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
+	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return remote
+	}
+	if local.IP != nil && !local.IP.IsUnspecified() {
+		return local
+	}
+	conn, err := net.DialUDP("udp", nil, remote)
+	if err != nil {
+		return local
+	}
+	defer conn.Close()
+	source, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return local
+	}
+	return &net.UDPAddr{
+		IP:   source.IP,
+		Port: local.Port,
+		Zone: local.Zone,
+	}
+}
+
+// invalidPeerTarget returns the refusal reason for addr, or an empty string
+// when addr can be used as a destination.
+func invalidPeerTarget(addr *net.UDPAddr) string {
+	if addr == nil {
+		return "nil_address"
+	}
+	if addr.IP == nil {
+		return "missing_ip"
+	}
+	if addr.Port == 0 {
+		return "port_zero"
+	}
+	for _, rule := range invalidPeerIPRules {
+		if rule.reject(addr.IP) {
+			return rule.name
+		}
+	}
+	return ""
+}
+
+// validPeerTarget reports whether addr can be used as a destination.
+func validPeerTarget(addr *net.UDPAddr) bool {
+	return invalidPeerTarget(addr) == ""
+}
