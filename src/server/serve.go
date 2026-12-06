@@ -81,13 +81,13 @@ func (s *Server) Serve() {
 		case envelope.HELLO_ACK:
 			s.handleHelloAck(remote, env)
 		case envelope.PING:
-			s.handlePING(remote, env)
+			s.handlePing(remote, env)
 		case envelope.PONG:
-			s.handlePONG(remote, env)
+			s.handlePong(remote, env)
 		case envelope.MSG:
-			s.handleMSG(remote, env, buf, bytesRead)
+			s.handleMsg(remote, env, buf, bytesRead)
 		case envelope.MSG_ACK:
-			s.handleMSGACK(env)
+			s.handleMsgAck(env)
 		case envelope.PEERS:
 			s.handlePeerList(remote, env, false)
 		case envelope.PEERS_ACK:

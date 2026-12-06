@@ -17,7 +17,7 @@ const peerListHeaderSize = 3
 
 // EncodePeerList builds a PEERS or PEERS_ACK payload.
 func EncodePeerList(total int, addrs []*net.UDPAddr) ([]byte, error) {
-	count, err := peerCountU16(total)
+	count, err := peerCountToU16(total)
 	if err != nil {
 		return nil, err
 	}

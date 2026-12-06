@@ -10,7 +10,7 @@ const pongPayloadSize = 10
 
 // EncodePong builds a PONG payload with the ping timestamp and peer count.
 func EncodePong(timestamp time.Time, peerCount int) ([]byte, error) {
-	count, err := peerCountU16(peerCount)
+	count, err := peerCountToU16(peerCount)
 	if err != nil {
 		return nil, err
 	}

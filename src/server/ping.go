@@ -142,8 +142,8 @@ func formatDuration(duration time.Duration) string {
 	return fmt.Sprintf("%d ms", int(duration/time.Millisecond))
 }
 
-// handlePING responds to a PING with a PONG containing the timestamp and peer count.
-func (s *Server) handlePING(remote *net.UDPAddr, env *envelope.Envelope) {
+// handlePing responds to a PING with a PONG containing the timestamp and peer count.
+func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 	log.Debug("PING received", "remote", remote.String())
 	payload, err := envelope.EncodePong(env.Timestamp, s.advertisedPeerCount(remote))
 	if err != nil {
@@ -157,9 +157,9 @@ func (s *Server) handlePING(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 }
 
-// handlePONG processes a PONG response: updates RTT and peer count, publishes peer change,
+// handlePong processes a PONG response: updates RTT and peer count, publishes peer change,
 // and sends our peer list if the peer has fewer peers.
-func (s *Server) handlePONG(remote *net.UDPAddr, env *envelope.Envelope) {
+func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 	pingTime, peerCount, err := envelope.DecodePong(env.Payload)
 	if err != nil {
 		log.Warn("invalid PONG payload, ignored", "remote", remote.String(), "error", err)

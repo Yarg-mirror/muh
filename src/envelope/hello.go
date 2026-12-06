@@ -31,7 +31,7 @@ func EncodeHello(mode, name string, peerCount int) ([]byte, error) {
 	if !utf8.ValidString(name) {
 		return nil, errors.New("name must be valid UTF-8")
 	}
-	count, err := peerCountU16(peerCount)
+	count, err := peerCountToU16(peerCount)
 	if err != nil {
 		return nil, err
 	}

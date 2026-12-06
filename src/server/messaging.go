@@ -144,8 +144,8 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 	}
 }
 
-// handleMSG stores the message, sends MSG_ACK, and marks delivered.
-func (s *Server) handleMSG(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, bytesRead int) {
+// handleMsg stores the message, sends MSG_ACK, and marks delivered.
+func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, bytesRead int) {
 	if env.Payload != nil && env.Sender != "" {
 		recipient := env.Recipient
 		if recipient == "" {
@@ -171,8 +171,8 @@ func (s *Server) handleMSG(remote *net.UDPAddr, env *envelope.Envelope, buf []by
 	}
 }
 
-// handleMSGACK marks the message as delivered.
-func (s *Server) handleMSGACK(env *envelope.Envelope) {
+// handleMsgAck marks the message as delivered.
+func (s *Server) handleMsgAck(env *envelope.Envelope) {
 	checksum, err := envelope.DecodeAck(env.Payload)
 	if err != nil {
 		log.Warn("invalid MSG_ACK payload", "error", err)

@@ -71,8 +71,8 @@ const (
 
 // Node modes advertised in the HELLO payload.
 const (
-	ModeNode     = "node"
-	ModeHeadless = "headless"
+	ModeNode     = envelope.ModeNode
+	ModeHeadless = envelope.ModeHeadless
 )
 
 // UI event types published by the server.
