@@ -18,14 +18,14 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		}
 		limit := defaultMessagesLimit
 		offset := 0
-		if q := r.URL.Query(); q.Get("limit") != "" {
-			if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
-				limit = min(v, maxMessagesLimit)
+		if query := r.URL.Query(); query.Get("limit") != "" {
+			if value, err := strconv.Atoi(query.Get("limit")); err == nil && value > 0 {
+				limit = min(value, maxMessagesLimit)
 			}
 		}
-		if q := r.URL.Query(); q.Get("offset") != "" {
-			if v, err := strconv.Atoi(q.Get("offset")); err == nil && v >= 0 {
-				offset = v
+		if query := r.URL.Query(); query.Get("offset") != "" {
+			if value, err := strconv.Atoi(query.Get("offset")); err == nil && value >= 0 {
+				offset = value
 			}
 		}
 		msgs, err := messages.Messages(limit, offset)

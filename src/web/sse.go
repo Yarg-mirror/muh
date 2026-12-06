@@ -26,23 +26,23 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	ch, unsubscribe, ok := b.Subscribe()
+	events, unsubscribe, ok := b.Subscribe()
 	if !ok {
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
 		return
 	}
 	defer unsubscribe()
 
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("Connection", "keep-alive")
-	h.Set("X-Accel-Buffering", "no")
+	headers := w.Header()
+	headers.Set("Content-Type", "text/event-stream; charset=utf-8")
+	headers.Set("Cache-Control", "no-cache")
+	headers.Set("Connection", "keep-alive")
+	headers.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	rc := http.NewResponseController(w)
+	responseController := http.NewResponseController(w)
 	refreshDeadline := func() {
-		_ = rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
+		_ = responseController.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
 	}
 	refreshDeadline()
 	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
@@ -66,7 +66,7 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 		select {
 		case <-r.Context().Done():
 			return
-		case event, open := <-ch:
+		case event, open := <-events:
 			if !open {
 				return
 			}
