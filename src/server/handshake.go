@@ -44,6 +44,11 @@ func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 		return
 	}
 	s.resendPending(remote, info.name)
+
+	// Send an initial PING so this side also measures the peer's RTT.
+	if err := s.sendPing(remote); err != nil {
+		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
+	}
 }
 
 // handleReject re-announces this node after a known peer rejected it. The
