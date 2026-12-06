@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"github.com/kane/uchat/src/log"
-	"math/rand/v2"
 	"net"
 	"time"
 
@@ -65,19 +64,6 @@ func (s *Server) SendMsg(server string, msg string) error {
 	return nil
 }
 
-func (s *Server) newPingJitter() time.Duration {
-	if s.jitterMax <= 0 {
-		return 0
-	}
-	return time.Duration(rand.Int64N(int64(s.jitterMax) + 1))
-}
-
-// sendPing sends a PING envelope with the current timestamp.
-func (s *Server) sendPing(remote *net.UDPAddr) error {
-	env := envelope.New(envelope.PING)
-	env.Timestamp = time.Now().UTC()
-	return s.send(remote, env)
-}
 
 // markDelivered flags the stored message identified by checksum as delivered.
 func (s *Server) markDelivered(checksum string) {
