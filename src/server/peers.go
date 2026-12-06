@@ -236,39 +236,34 @@ func (s *Server) peerLabel(address string) string {
 
 // PeerInfos returns peer addresses with the identity reported by HELLO.
 func (s *Server) PeerInfos() []PeerInfo {
-	type peerEntry struct {
-		info PeerInfo
-		port int
-	}
 	s.mu.RLock()
-	entries := make([]peerEntry, 0, len(s.peers))
+	addrs := make([]string, 0, len(s.peers))
 	for addr, p := range s.peers {
-		if !p.connected {
-			continue
+		if p.connected {
+			addrs = append(addrs, addr)
 		}
-		entries = append(entries, peerEntry{
-			info: PeerInfo{
-				Address:   addr,
-				Name:      p.name,
-				Mode:      p.mode,
-				PeerCount: p.peerCount,
-				Latency:   formatDuration(p.rtt),
-			},
-			port: p.addr.Port,
+	}
+
+	sort.Slice(addrs, func(i, j int) bool {
+		pi, pj := s.peers[addrs[i]], s.peers[addrs[j]]
+		if pi.addr.Port != pj.addr.Port {
+			return pi.addr.Port < pj.addr.Port
+		}
+		return addrs[i] < addrs[j]
+	})
+
+	out := make([]PeerInfo, 0, len(addrs))
+	for _, addr := range addrs {
+		p := s.peers[addr]
+		out = append(out, PeerInfo{
+			Address:   addr,
+			Name:      p.name,
+			Mode:      p.mode,
+			PeerCount: p.peerCount,
+			Latency:   formatDuration(p.rtt),
 		})
 	}
 	s.mu.RUnlock()
-
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].port != entries[j].port {
-			return entries[i].port < entries[j].port
-		}
-		return entries[i].info.Address < entries[j].info.Address
-	})
-	out := make([]PeerInfo, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.info)
-	}
 	log.Debug("peers listed", "count", len(out))
 	return out
 }
