@@ -34,10 +34,29 @@ type service struct {
 	ControlURL  string `xml:"controlURL"`
 }
 
+// defaultRouteIP returns the local IPv4 address chosen for the default route.
+// A UDP dial performs only a route lookup, so no packet is sent.
+func defaultRouteIP() net.IP {
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	local, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || local.IP == nil || local.IP.IsUnspecified() {
+		return nil
+	}
+	return local.IP
+}
+
 // discover sends an SSDP M-SEARCH and returns the first UPnP device location
 // and the responder's IP address.
 func discover(timeout time.Duration) (string, net.IP, error) {
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
+	localIP := defaultRouteIP()
+	if localIP == nil {
+		localIP = net.IPv4zero
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: localIP, Port: 0})
 	if err != nil {
 		return "", nil, fmt.Errorf("listen for SSDP: %w", err)
 	}
