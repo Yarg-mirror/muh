@@ -43,7 +43,7 @@ func parseFlags() config {
 	defaultDbPath := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	bootstrap := flag.String("bootstrap", "",
-		"compa-separated bootstrap peers (ip:port)")
+		"comma-separated bootstrap peers (ip:port)")
 	pingInterval := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
