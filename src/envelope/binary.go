@@ -1,6 +1,7 @@
 package envelope
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -94,7 +95,7 @@ func (e *Envelope) ValidateBinary() error {
 	if err != nil {
 		return err
 	}
-	if !equalBytes(stored, computed[:]) {
+	if !bytes.Equal(stored, computed[:]) {
 		return fmt.Errorf("binary checksum mismatch for envelope type %s",
 			e.Type.String())
 	}
@@ -162,16 +163,4 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 	e.Sender = ""
 	e.Recipient = ""
 	return nil
-}
-
-func equalBytes(left, right []byte) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }
