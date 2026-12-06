@@ -18,8 +18,7 @@ func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw 
 		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
 		SELECT ?, ?, ?, ?, ?, ?, ?, 0
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
-		RETURNING id, received_at, sent_at, sender, recipient, message,
-			raw_envelope, checksum, delivered`
+		RETURNING ` + messageColumns
 	var m Message
 	err := s.db.QueryRow(query, timestamp(), sentAt, sender, recipient, message, raw,
 		checksum, checksum, checksum).Scan(

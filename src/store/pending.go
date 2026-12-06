@@ -9,8 +9,7 @@ import (
 // Pending returns undelivered outgoing messages for a peer. The recipient
 // may have been stored as the peer name or as its address.
 func (s *Store) Pending(sender, recipient, address string) ([]Message, error) {
-	const query = `SELECT id, received_at, sent_at, sender, recipient, message,
-		raw_envelope, checksum, delivered
+	const query = `SELECT ` + messageColumns + `
 		FROM message
 		WHERE delivered = 0 AND checksum <> '' AND sender = ?
 			AND (recipient = ? OR recipient = ?)

@@ -7,12 +7,15 @@ import (
 	"github.com/kane/uchat/src/log"
 )
 
+// messageColumns is the column list selected by every message query.
+const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
+	"raw_envelope, checksum, delivered"
+
 // Messages returns stored messages in timestamp order with
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	query := `SELECT id, received_at, sent_at, sender, recipient, message,
-		raw_envelope, checksum, delivered
+	query := `SELECT ` + messageColumns + `
 		FROM message
 		ORDER BY received_at ASC, id ASC`
 	var args []any
