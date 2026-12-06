@@ -31,7 +31,6 @@ func DecodeAck(payload []byte) (string, error) {
 	return hex.EncodeToString(payload), nil
 }
 
-// EncodeReject builds a REJECT payload.
 func EncodeReject(reason uint8) ([]byte, error) {
 	if reason > RejectFull {
 		return nil, fmt.Errorf("unknown reject reason %d", reason)
@@ -39,7 +38,6 @@ func EncodeReject(reason uint8) ([]byte, error) {
 	return []byte{reason}, nil
 }
 
-// DecodeReject parses a REJECT payload.
 func DecodeReject(payload []byte) (uint8, error) {
 	if len(payload) != 1 {
 		return 0, fmt.Errorf("reject payload must be 1 byte, got %d", len(payload))

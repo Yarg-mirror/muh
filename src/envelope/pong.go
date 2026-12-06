@@ -20,7 +20,6 @@ func EncodePong(timestamp time.Time, peerCount int) ([]byte, error) {
 	return out, nil
 }
 
-// DecodePong parses a PONG payload.
 func DecodePong(payload []byte) (time.Time, int, error) {
 	if len(payload) != pongPayloadSize {
 		return time.Time{}, 0, errors.New("invalid PONG payload size")

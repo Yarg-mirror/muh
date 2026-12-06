@@ -11,12 +11,10 @@ const EndpointNonceSize = 16
 // MaxEndpointSize bounds the textual endpoint in an ENDPOINT_REPLY.
 const MaxEndpointSize = 128
 
-// EncodeEndpointQuery builds a discovery request payload.
 func EncodeEndpointQuery(nonce [EndpointNonceSize]byte) []byte {
 	return append([]byte(nil), nonce[:]...)
 }
 
-// DecodeEndpointQuery parses a discovery request payload.
 func DecodeEndpointQuery(payload []byte) ([EndpointNonceSize]byte, error) {
 	var nonce [EndpointNonceSize]byte
 	if len(payload) != EndpointNonceSize {
@@ -26,7 +24,6 @@ func DecodeEndpointQuery(payload []byte) ([EndpointNonceSize]byte, error) {
 	return nonce, nil
 }
 
-// EncodeEndpointReply builds a discovery response payload.
 func EncodeEndpointReply(nonce [EndpointNonceSize]byte, endpoint string) ([]byte, error) {
 	if endpoint == "" {
 		return nil, errors.New("endpoint must not be empty")
@@ -40,7 +37,6 @@ func EncodeEndpointReply(nonce [EndpointNonceSize]byte, endpoint string) ([]byte
 	return out, nil
 }
 
-// DecodeEndpointReply parses a discovery response payload.
 func DecodeEndpointReply(payload []byte) ([EndpointNonceSize]byte, string, error) {
 	var nonce [EndpointNonceSize]byte
 	if len(payload) < EndpointNonceSize {

@@ -42,7 +42,6 @@ type Broker struct {
 	drops  uint64
 }
 
-// NewBroker returns an empty broker.
 func NewBroker() *Broker {
 	return &Broker{conns: make(map[*subscriber]struct{})}
 }

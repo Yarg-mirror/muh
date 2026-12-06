@@ -63,7 +63,8 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		if !requireJSON(w, r) {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize) // 1 MiB limit
+		// Cap the request body to prevent DoS.
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			log.Error("web api peer decode error", "error", err)
@@ -99,7 +100,7 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		if !requireJSON(w, r) {
 			return
 		}
-		// Limit request body size to prevent DoS
+		// Cap the request body to prevent DoS.
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

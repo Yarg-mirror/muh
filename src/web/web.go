@@ -13,7 +13,7 @@ import (
 const (
 	defaultMessagesLimit  = 50
 	maxMessagesLimit      = 200
-	maxBodySize           = 1024 * 1024
+	maxBodySize           = 1024 * 1024 // 1 MiB
 	httpReadHeaderTimeout = 10 * time.Second
 	httpReadTimeout       = 30 * time.Second
 	httpWriteTimeout      = 45 * time.Second
@@ -45,20 +45,8 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
-// New creates the web server:
-//   - GET /                  homepage (embedded HTML/CSS/JS)
-//   - GET /uchat.css         shared embedded stylesheet
-//   - GET /uchat.js          embedded client script
-//   - GET /i18n.js           embedded UI translations
-//   - GET /logs.html         embedded log viewer
-//   - GET /docs.html         embedded static API documentation
-//   - GET /api/v1/messages   all stored messages as JSON
-//   - GET /api/v1/peers      known peer addresses as JSON
-//   - GET /api/v1/logs       the last log events as JSON
-//   - GET /api/v1/events     server-sent events for messages, peers and logs
-//   - POST /api/v1/message   send a message { "address": "...", "message": "..." }
-//   - POST/PUT /api/v1/peer  add a peer { "address": "..." }
-//
+// New builds the HTTP server. Static assets are registered by
+// registerStaticRoutes and the /api/v1 routes by registerAPIRoutes.
 // When apiOnly is true every path outside /api/ returns 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {

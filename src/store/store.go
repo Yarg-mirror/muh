@@ -68,7 +68,6 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Close closes the database.
 func (s *Store) Close() error {
 	if err := s.db.Close(); err != nil {
 		log.Error("failed to close database", "error", err)

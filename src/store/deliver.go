@@ -1,6 +1,5 @@
 package store
 
-// Deliver marks a message with the given checksum as delivered.
 func (s *Store) Deliver(checksum string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

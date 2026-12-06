@@ -30,7 +30,7 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 	s.resendPending(remote, name)
 
-	// Envoi d'un PING initial pour mesurer le RTT de ce pair.
+	// Send an initial PING to measure this peer's RTT.
 	if err := s.sendPing(remote); err != nil {
 		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
 	}

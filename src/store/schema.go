@@ -10,8 +10,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// createSchema creates the message table if it doesn't exist and migrates
-// databases created before envelope timestamps and raw envelopes existed.
 // createSchema creates the message table if it doesn't exist and runs migrations.
 func createSchema(db *sql.DB) error {
 	const schema = `CREATE TABLE IF NOT EXISTS message (
