@@ -38,23 +38,20 @@ func Open(path string) (*Store, error) {
 
 	// Set connection limits and enable WAL mode
 	db.SetMaxOpenConns(maxOpenConns)
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		log.Error("failed to enable WAL mode", "error", err)
-		db.Close()
-		return nil, fmt.Errorf("enable WAL mode: %w", err)
-	}
 	// WAL with NORMAL avoids a full fsync on every committed message while
 	// keeping the database crash-safe at process level. A power loss can lose
 	// the most recent transactions.
-	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
-		log.Error("failed to set synchronous mode", "error", err)
-		db.Close()
-		return nil, fmt.Errorf("set synchronous mode: %w", err)
+	pragmas := []struct{ label, query string }{
+		{"enable WAL mode", "PRAGMA journal_mode=WAL"},
+		{"set synchronous mode", "PRAGMA synchronous=NORMAL"},
+		{"set busy_timeout", "PRAGMA busy_timeout=30000"},
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout=30000"); err != nil {
-		log.Error("failed to set busy_timeout", "error", err)
-		db.Close()
-		return nil, fmt.Errorf("set busy_timeout: %w", err)
+	for _, pragma := range pragmas {
+		if _, err := db.Exec(pragma.query); err != nil {
+			log.Error("failed to "+pragma.label, "error", err)
+			db.Close()
+			return nil, fmt.Errorf("%s: %w", pragma.label, err)
+		}
 	}
 
 	if err := createSchema(db); err != nil {
