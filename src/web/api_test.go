@@ -1,0 +1,263 @@
+package web_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/store"
+	"github.com/kane/uchat/src/web"
+)
+
+func TestWebAPIRequiresJSON(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	for _, path := range []string{"/api/v1/peer", "/api/v1/message"} {
+		for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			if contentType != "" {
+				req.Header.Set("Content-Type", contentType)
+			}
+			rec := httptest.NewRecorder()
+			webServer.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnsupportedMediaType {
+				t.Fatalf("%s with %q: got %d, want 415", path, contentType, rec.Code)
+			}
+		}
+	}
+}
+
+func TestWebAPIPeerJSON(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("peer add status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"added"`) {
+		t.Fatalf("peer add response: %q", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/peers", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "127.0.0.1:59999") {
+		t.Fatalf("pending peer must not be listed: %q", rec.Body.String())
+	}
+}
+
+func TestWebAPIMessages(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/messages", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api messages status: got %d, want 200", rec.Code)
+	}
+	// Empty store returns empty JSON array
+	if !strings.Contains(rec.Body.String(), "[]") {
+		t.Fatalf("expected empty JSON array, got %q", rec.Body.String())
+	}
+}
+
+func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	for i := 0; i < 201; i++ {
+		if _, _, err := messageStore.Record("alice", "bob", fmt.Sprintf("m%d", i),
+			fmt.Sprintf("checksum-%d", i), "", nil); err != nil {
+			t.Fatalf("record message: %v", err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/messages?limit=100000", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	var msgs []store.Message
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode messages: %v", err)
+	}
+	if len(msgs) != 200 {
+		t.Fatalf("limit = %d messages, want 200", len(msgs))
+	}
+
+	req = httptest.NewRequest(http.MethodGet,
+		"/api/v1/messages?limit=200&offset=200", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	msgs = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode offset messages: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("offset page = %d messages, want 1", len(msgs))
+	}
+}
+
+func TestWebAPIPeerInvalidAddress(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"address":"not-a-peer"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid peer status = %d, want 400", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "missing port") || strings.Contains(body, "resolve") {
+		t.Fatalf("invalid peer leaks resolver detail: %q", body)
+	}
+}
+
+func TestWebAPIPeerLimit(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer messageStore.Close()
+	logs := log.NewStore(log.HistorySize)
+	broker := web.NewBroker()
+	defer broker.Close()
+	webServer := web.New("", nil, messageStore, fullPeers{}, logs, broker, "test", false)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("peer limit status = %d, want 409", rec.Code)
+	}
+}
+
+func TestWebAPIMessageErrors(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	cases := []struct {
+		address string
+		status  int
+		body    string
+	}{
+		{"not-a-peer", http.StatusBadRequest, "invalid peer address"},
+		{"127.0.0.1:59999", http.StatusNotFound, "peer not found"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+			strings.NewReader(fmt.Sprintf(`{"address":%q,"message":"hello"}`,
+				tc.address)))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("%s: status = %d, want %d", tc.address, rec.Code, tc.status)
+		}
+		if strings.TrimSpace(rec.Body.String()) != tc.body {
+			t.Fatalf("%s: body = %q, want %q", tc.address,
+				rec.Body.String(), tc.body)
+		}
+	}
+}
+
+func TestWebAPIPeers(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/peers", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api peers status: got %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "[]") {
+		t.Fatalf("expected empty JSON array, got %q", rec.Body.String())
+	}
+}
+
+func TestWebAPILogs(t *testing.T) {
+	webServer, messageStore, logs := newTestServer(t)
+	defer messageStore.Close()
+
+	if _, err := logs.Write([]byte(`{"level":"INFO","msg":"hello"}`)); err != nil {
+		t.Fatalf("write log record: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api logs status: got %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"msg":"hello"`) {
+		t.Fatalf("api logs body missing record: %q", rec.Body.String())
+	}
+}
+
+func TestWebAPILogsMethodRejected(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/logs", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("logs method status: got %d, want 405", rec.Code)
+	}
+}
+
+func TestWebAPIMessageTooLarge(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	body := `{"address":"127.0.0.1:1","message":"` +
+		strings.Repeat("a", envelope.BinaryMaxPayload+1) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", rec.Code,
+			http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestWebAPIMessageMethodRejected(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	// GET on POST-only endpoint must be rejected
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/message", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("message method status: got %d, want 405", rec.Code)
+	}
+}

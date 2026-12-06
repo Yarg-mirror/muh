@@ -1,0 +1,93 @@
+package web_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestWebLogsScript(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
+	}
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/javascript") {
+		t.Fatalf("uchat.js content-type: got %q", contentType)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `t('logs.count'`) ||
+		!strings.Contains(body, `getElementById('refresh')`) {
+		t.Fatalf("uchat.js missing expected logs client code")
+	}
+}
+
+func TestWebI18nScript(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/i18n.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("i18n status: got %d, want 200", rec.Code)
+	}
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/javascript") {
+		t.Fatalf("i18n content-type: got %q", contentType)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"chat.send"`) ||
+		!strings.Contains(body, `"logs.paused"`) {
+		t.Fatalf("i18n script missing translations")
+	}
+}
+
+func TestWebChatScriptUsesEventStream(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
+		!strings.Contains(body, "addEventListener('message'") ||
+		!strings.Contains(body, "addEventListener('message_ack'") ||
+		!strings.Contains(body, "addEventListener('peer'") ||
+		!strings.Contains(body, "addEventListener('peers'") {
+		t.Fatalf("uchat.js missing SSE client code")
+	}
+	if strings.Contains(body, "setInterval(refreshMessages") ||
+		strings.Contains(body, "setInterval(refreshPeers") {
+		t.Fatalf("uchat.js still polls messages or peers")
+	}
+}
+
+func TestWebLogsScriptUsesEventStream(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
+		!strings.Contains(body, "addEventListener('log'") {
+		t.Fatalf("uchat.js missing logs SSE client code")
+	}
+}
