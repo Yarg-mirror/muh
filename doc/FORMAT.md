@@ -72,7 +72,7 @@ Un payload dont `name_len` ne correspond pas à la longueur reçue, dont le mode
 est inconnu ou dont le nom n'est pas de l'UTF-8 valide est rejeté.
 
 Les noms ne sont pas répétés dans le header. Les identifiants du header sont
-des fingerprints du endpoint.
+des fingerprints de l'endpoint.
 
 ### `MSG`
 
@@ -190,7 +190,7 @@ Ordre recommandé :
    sont acceptés avant tout handshake et ne suivent pas les étapes suivantes ;
 10. vérifier que `sender_id == fingerprint(remote IP:port)` ;
 11. accepter `recipient_id` nul, ou vérifier qu'il correspond au fingerprint
-    du endpoint local utilisé pour joindre l'émetteur ;
+    de l'endpoint local utilisé pour joindre l'émetteur ;
 12. vérifier la politique applicative (`HELLO` peut ajouter un pair inconnu,
     les autres types sont refusés et reçoivent un `REJECT` si le pair est
     inconnu).
@@ -243,6 +243,6 @@ Une version `2` pourra réutiliser le même header avec :
 - `MSG.payload` = ciphertext AEAD ;
 - clés publiques complètes échangées dans `HELLO`.
 
-Le checksum pourra alors devenir un tag d’authentification ou être conservé
-pour la déduplication, selon le protocole crypto retenu. Ce n’est pas encore
+Le checksum pourra alors devenir un tag d'authentification ou être conservé
+pour la déduplication, selon le protocole crypto retenu. Ce n'est pas encore
 implémenté ; v1 utilise uniquement le checksum SHA-256 et un nonce nul.
