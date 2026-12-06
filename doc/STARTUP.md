@@ -48,7 +48,7 @@ sequenceDiagram
         B-->>L: IP externe
         L->>B: SOAP AddPortMapping UDP interne -> externe
         B-->>L: mapping actif
-        opt IP externe publique
+        alt IP externe publique
             L->>L: SetAdvertise(IP externe:port externe)
         else IP privée, CGNAT ou échec
             L->>L: UPnP ignoré, fallback
