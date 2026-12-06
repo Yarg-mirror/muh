@@ -49,8 +49,8 @@ const maxPeers = 200
 const helloCooldown = time.Second
 
 const (
-	// PingCheckInterval is how often peer liveness is evaluated.
-	PingCheckInterval = time.Second
+	// pingCheckInterval is how often peer liveness is evaluated.
+	pingCheckInterval = time.Second
 	// defaultPingInterval keeps liveness and pending cleanup running when
 	// StartPing is called without a positive interval.
 	defaultPingInterval = 120 * time.Second

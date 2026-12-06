@@ -13,13 +13,13 @@ import (
 // StartPing starts the periodic peer liveness check loop.
 func (s *Server) StartPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
-		"check_interval", PingCheckInterval.String(),
+		"check_interval", pingCheckInterval.String(),
 		"max_idle", maxIdleIntervals,
 		"hello_retry", helloRetryInterval.String(),
 		"hello_retries", maxHelloRetries,
 		"ping_jitter", s.jitterMax.String())
 	go func() {
-		ticker := time.NewTicker(PingCheckInterval)
+		ticker := time.NewTicker(pingCheckInterval)
 		defer ticker.Stop()
 		for {
 			select {
