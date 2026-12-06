@@ -138,6 +138,6 @@ func (s *Server) sendPing(remote *net.UDPAddr) error {
 }
 
 // formatDuration formats a duration as milliseconds string.
-func formatDuration(d time.Duration) string {
-	return fmt.Sprintf("%d ms", int(d/time.Millisecond))
+func formatDuration(duration time.Duration) string {
+	return fmt.Sprintf("%d ms", int(duration/time.Millisecond))
 }

@@ -33,8 +33,8 @@ func NewLoggerWithStore(w io.Writer, store io.Writer, level string) *Logger {
 }
 
 // New returns a Logger backed by h.
-func New(h slog.Handler) *Logger {
-	return &Logger{slog.New(h)}
+func New(handler slog.Handler) *Logger {
+	return &Logger{slog.New(handler)}
 }
 
 func parseLevel(level string) slog.Level {

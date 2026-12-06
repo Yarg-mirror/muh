@@ -78,13 +78,13 @@ func modeByte(mode string) (uint8, error) {
 	}
 }
 
-func modeName(b uint8) (string, error) {
-	switch b {
+func modeName(modeByteValue uint8) (string, error) {
+	switch modeByteValue {
 	case 0:
 		return ModeNode, nil
 	case 1:
 		return ModeHeadless, nil
 	default:
-		return "", fmt.Errorf("unknown mode byte %d", b)
+		return "", fmt.Errorf("unknown mode byte %d", modeByteValue)
 	}
 }

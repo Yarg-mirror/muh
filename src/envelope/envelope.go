@@ -21,8 +21,8 @@ const (
 const InvalidType EnvelopeType = -1
 
 // String returns a human-readable name for the envelope type.
-func (t EnvelopeType) String() string {
-	switch t {
+func (typ EnvelopeType) String() string {
+	switch typ {
 	case HELLO:
 		return "HELLO"
 	case PING:
@@ -67,9 +67,9 @@ type Envelope struct {
 
 // New creates a new Envelope of the given type with a zero timestamp,
 // zero sequence number, empty sender, and empty payload.
-func New(t EnvelopeType) *Envelope {
+func New(envelopeType EnvelopeType) *Envelope {
 	return &Envelope{
-		Type:      t,
+		Type:      envelopeType,
 		Payload:   []byte{},
 		Sender:    "",
 		Timestamp: time.Now().UTC(),
