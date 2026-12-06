@@ -1,0 +1,60 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+
+	"github.com/kane/uchat/src/log"
+)
+
+// Messages returns stored messages in timestamp order with
+// optional limit and offset pagination. If limit is <= 0,
+// all remaining messages are returned.
+func (s *Store) Messages(limit, offset int) ([]Message, error) {
+	q := `SELECT id, received_at, sent_at, sender, recipient, message,
+		raw_envelope, checksum, delivered
+		FROM message
+		ORDER BY received_at ASC, id ASC`
+	var args []any
+	if limit > 0 {
+		q += " LIMIT ?"
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		q += " OFFSET ?"
+		args = append(args, offset)
+	}
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		log.Error("failed to query messages", "error", err)
+		return nil, fmt.Errorf("query messages: %w", err)
+	}
+	defer rows.Close()
+
+	out, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	log.Debug("messages retrieved", "count", len(out))
+	return out, nil
+}
+
+func scanMessages(rows *sql.Rows) ([]Message, error) {
+	out := make([]Message, 0)
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
+			&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
+			&m.Delivered); err != nil {
+			log.Error("failed to scan message", "error", err)
+			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		log.Error("rows error after iteration", "error", err)
+		return nil, fmt.Errorf("scan messages: %w", err)
+	}
+	return out, nil
+}
