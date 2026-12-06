@@ -59,6 +59,16 @@ port forwarding :
 ./bin/uchat -port 34568 -advertise 203.0.113.10:34568
 ```
 
+Découvrir automatiquement l'endpoint public via un nœud uchat accessible
+(le VPS, par exemple) :
+```bash
+./bin/uchat -port 34568 -stun 203.0.113.10:34568 -bootstrap 203.0.113.10:34568
+```
+`-stun` n'est pas un serveur STUN standard : il envoie une requête de
+découverte native au nœud indiqué, qui répond avec l'IP:port source qu'il
+observe. Tous les nœuds répondent à cette requête ; aucun flag n'est nécessaire
+sur l'observateur. La découverte a lieu au démarrage, avant le bootstrap.
+
 Changer le port web et envoyer un message :
 ```bash
 ./bin/uchat -port 34568 -web-port 9090
@@ -114,6 +124,7 @@ Options disponibles :
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-db` | à côté du binaire | chemin de la base SQLite |
 | `-advertise` | vide | endpoint UDP public annoncé (`ip:port`) |
+| `-stun` | vide | observateur uchat pour découvrir l'endpoint public (`ip:port`) |
 | `-log-level` | `info` | niveau de log |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul, sans serveur HTTP (incompatible avec `-api-only`) |
@@ -133,9 +144,12 @@ Cibles Makefile disponibles :
 - **Réseau direct ou endpoint annoncé.** Par défaut, `sender_id` est le
   fingerprint de l'endpoint local et le récepteur le compare à l'adresse source
   observée. Derrière un NAT 1:1 ou un conteneur DNAT, utiliser `-advertise`
-  avec l'adresse publique. Cela ne crée pas de redirection entrante : sans
-  port forwarding, UPnP ou NAT full-cone, les autres pairs ne peuvent toujours
-  pas initier la connexion. Il n'y a ni STUN, ni hole punching, ni relais.
+  avec l'adresse publique, ou `-stun` avec un nœud uchat public pour découvrir
+  l'endpoint source observé. La découverte ne crée pas de redirection entrante :
+  sans port forwarding, UPnP ou NAT full-cone, les autres pairs ne peuvent
+  toujours pas initier la connexion. Il n'y a ni hole punching ni relais.
+- **Découverte effectuée une seule fois au démarrage.** `-stun` ne rafraîchit
+  pas l'endpoint si la mapping NAT change en cours d'exécution.
 - **Bootstrap tenté une seule fois au démarrage.** Un pair bootstrap absent,
   plein (`REJECT full`) ou brièvement indisponible est oublié après les
   tentatives initiales ; aucun re-bootstrap périodique n'est effectué.

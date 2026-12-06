@@ -228,10 +228,11 @@ data: {}</code></pre>
     <section class="card">
       <h2>Déploiement et limites</h2>
       <ul>
-        <li>UDP direct ou endpoint annoncé : pas de STUN, NAT traversal,
-          hole punching ni relais. Utiliser <code>-advertise ip:port</code>
-          derrière un NAT 1:1 ou un conteneur DNAT. Sans redirection entrante,
-          les autres pairs ne peuvent pas initier la connexion.</li>
+        <li>UDP direct ou endpoint annoncé : pas de NAT traversal, hole
+          punching ni relais. Utiliser <code>-advertise ip:port</code> derrière
+          un NAT 1:1 ou un conteneur DNAT, ou <code>-stun ip:port</code> pour
+          demander son endpoint source à un nœud uchat public. Sans redirection
+          entrante, les autres pairs ne peuvent pas initier la connexion.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
         <li>Pas de chiffrement ni d'authentification ; le checksum protège
           seulement l'intégrité.</li>

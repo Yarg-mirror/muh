@@ -94,6 +94,19 @@ Le payload est un code `u8` :
 | 0 | `unknown_peer` |
 | 1 | `full` : le nœud a déjà `maxPeers` pairs ; le demandeur retire l'entrée pending sans réessayer |
 
+### `ENDPOINT_QUERY` et `ENDPOINT_REPLY`
+
+Découverte native de l'endpoint public, utilisée par `-stun`.
+
+`ENDPOINT_QUERY` : payload de 16 octets, un nonce aléatoire. Le récepteur peut
+répondre même s'il ne connaît pas l'émetteur et avant tout handshake.
+
+`ENDPOINT_REPLY` : `[nonce 16][endpoint texte]`. `endpoint` est l'adresse
+source `ip:port` observée par le répondeur. Le demandeur vérifie le nonce, la
+source de la réponse et la validité de l'endpoint. Le observateur est un nœud
+uchat public ; ce n'est pas le protocole STUN standard. La découverte a lieu au
+démarrage et n'est pas rafraîchie périodiquement.
+
 ### `PEERS` et `PEERS_ACK`
 
 Payload : `[total u16][listed u8][records...]`.
