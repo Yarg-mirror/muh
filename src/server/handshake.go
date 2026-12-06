@@ -53,25 +53,25 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason string) {
 	}
 	now := time.Now()
 	s.mu.Lock()
-	var p *peer
+	var rejectedPeer *peer
 	for _, candidate := range s.peers {
 		if candidate.addr.IP.Equal(remote.IP) && candidate.addr.Port == remote.Port {
-			p = candidate
+			rejectedPeer = candidate
 			break
 		}
 	}
-	if p == nil {
+	if rejectedPeer == nil {
 		s.mu.Unlock()
 		log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
 		return
 	}
-	if !p.lastHello.IsZero() && now.Sub(p.lastHello) < helloCooldown {
+	if !rejectedPeer.lastHello.IsZero() && now.Sub(rejectedPeer.lastHello) < helloCooldown {
 		s.mu.Unlock()
 		log.Debug("reconnect HELLO throttled", "remote", remote.String(),
 			"reason", reason)
 		return
 	}
-	p.lastHello = now
+	rejectedPeer.lastHello = now
 	s.mu.Unlock()
 
 	log.Info("REJECT received, reconnecting with HELLO",
