@@ -1,0 +1,163 @@
+package upnp
+
+import (
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	ssdpAddress    = "239.255.255.250:1900"
+	ssdpSearch     = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
+	mappingDesc    = "uchat"
+	maxDescription = 1 << 20
+)
+
+type rootDevice struct {
+	Device device `xml:"device"`
+}
+
+type device struct {
+	DeviceType string    `xml:"deviceType"`
+	Services   []service `xml:"serviceList>service"`
+	Devices    []device  `xml:"deviceList>device"`
+}
+
+type service struct {
+	ServiceType string `xml:"serviceType"`
+	ControlURL  string `xml:"controlURL"`
+}
+
+// discover sends an SSDP M-SEARCH and returns the first UPnP device location
+// and the responder's IP address.
+func discover(timeout time.Duration) (string, net.IP, error) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
+	if err != nil {
+		return "", nil, fmt.Errorf("listen for SSDP: %w", err)
+	}
+	defer conn.Close()
+	dst, err := net.ResolveUDPAddr("udp4", ssdpAddress)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve SSDP: %w", err)
+	}
+	request := "M-SEARCH * HTTP/1.1\r\n" +
+		"HOST: 239.255.255.250:1900\r\n" +
+		"MAN: \"ssdp:discover\"\r\n" +
+		"MX: 1\r\n" +
+		"ST: " + ssdpSearch + "\r\n\r\n"
+	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+		return "", nil, fmt.Errorf("set SSDP write deadline: %w", err)
+	}
+	if _, err := conn.WriteToUDP([]byte(request), dst); err != nil {
+		return "", nil, fmt.Errorf("send SSDP search: %w", err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return "", nil, fmt.Errorf("set SSDP read deadline: %w", err)
+	}
+	buf := make([]byte, 4096)
+	for {
+		n, remote, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			return "", nil, fmt.Errorf("read SSDP response: %w", err)
+		}
+		headers := parseHeaders(string(buf[:n]))
+		location := headers["location"]
+		if location == "" {
+			continue
+		}
+		return location, remote.IP, nil
+	}
+}
+
+func parseHeaders(response string) map[string]string {
+	headers := make(map[string]string)
+	for _, line := range strings.Split(response, "\r\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		headers[strings.ToLower(strings.TrimSpace(key))] =
+			strings.TrimSpace(value)
+	}
+	return headers
+}
+
+func fetchService(location string, timeout time.Duration) (string, *url.URL, error) {
+	base, err := url.Parse(location)
+	if err != nil {
+		return "", nil, fmt.Errorf("parse UPnP location: %w", err)
+	}
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Get(location)
+	if err != nil {
+		return "", nil, fmt.Errorf("fetch UPnP description: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDescription))
+	if err != nil {
+		return "", nil, fmt.Errorf("read UPnP description: %w", err)
+	}
+	var doc rootDevice
+	if err := xml.Unmarshal(body, &doc); err != nil {
+		return "", nil, fmt.Errorf("parse UPnP description: %w", err)
+	}
+	serviceType, control := findService(doc.Device)
+	if control == "" {
+		return "", nil, errors.New("UPnP WAN connection service not found")
+	}
+	controlURL, err := base.Parse(control)
+	if err != nil {
+		return "", nil, fmt.Errorf("parse UPnP control URL: %w", err)
+	}
+	return serviceType, controlURL, nil
+}
+
+func findService(d device) (string, string) {
+	for _, s := range d.Services {
+		if strings.Contains(s.ServiceType, "WANIPConnection") ||
+			strings.Contains(s.ServiceType, "WANPPPConnection") {
+			return s.ServiceType, s.ControlURL
+		}
+	}
+	for _, child := range d.Devices {
+		if serviceType, control := findService(child); control != "" {
+			return serviceType, control
+		}
+	}
+	return "", ""
+}
+
+func localAddress(gateway net.IP) (string, error) {
+	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: gateway, Port: 1900})
+	if err != nil {
+		return "", fmt.Errorf("resolve local UPnP address: %w", err)
+	}
+	defer conn.Close()
+	local, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || local.IP == nil {
+		return "", errors.New("UPnP local address unavailable")
+	}
+	return local.IP.String(), nil
+}
+
+func publicIP(ip net.IP) bool {
+	if ip == nil || !ip.IsGlobalUnicast() || ip.IsUnspecified() ||
+		ip.IsLoopback() || ip.IsMulticast() || ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil &&
+		ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return false // RFC 6598 carrier-grade NAT
+	}
+	return true
+}
