@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/store"
 )
 
 // SendMsg sends a message to a known peer, pending or connected. A message
@@ -106,42 +107,47 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 			"error", err)
 		return
 	}
-	for _, msg := range pending {
-		if len(msg.RawEnvelope) == 0 {
-			log.Warn("cannot resend message without raw envelope",
-				"remote", remote.String(), "checksum", msg.Checksum)
-			continue
-		}
-		env, err := decodeEnvelope(msg.RawEnvelope)
-		if err != nil {
-			log.Warn("cannot parse pending envelope", "remote", remote.String(),
-				"checksum", msg.Checksum, "error", err)
-			continue
-		}
-		if env.Type != envelope.MSG || env.Checksum != msg.Checksum {
-			log.Warn("pending envelope does not match stored message",
-				"remote", remote.String(), "checksum", msg.Checksum)
-			continue
-		}
-		if err := env.ValidateBinary(); err != nil {
-			log.Warn("pending binary checksum is invalid",
-				"remote", remote.String(), "checksum", msg.Checksum, "error", err)
-			continue
-		}
-		if len(msg.RawEnvelope) > MaxMessageSize {
-			log.Warn("pending envelope exceeds max size",
-				"remote", remote.String(), "checksum", msg.Checksum,
-				"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
-			continue
-		}
-		if _, err := s.Conn.WriteToUDP(msg.RawEnvelope, remote); err != nil {
-			log.Error("failed to resend pending message", "remote", remote.String(),
-				"checksum", msg.Checksum, "error", err)
-			continue
-		}
-		log.Info("pending message resent", "remote", remote.String(),
-			"checksum", msg.Checksum)
+	for _, message := range pending {
+		s.resendOne(remote, message)
 	}
+}
+
+// resendOne validates and writes one stored message.
+func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
+	if len(message.RawEnvelope) == 0 {
+		log.Warn("cannot resend message without raw envelope",
+			"remote", remote.String(), "checksum", message.Checksum)
+		return
+	}
+	env, err := decodeEnvelope(message.RawEnvelope)
+	if err != nil {
+		log.Warn("cannot parse pending envelope", "remote", remote.String(),
+			"checksum", message.Checksum, "error", err)
+		return
+	}
+	if env.Type != envelope.MSG || env.Checksum != message.Checksum {
+		log.Warn("pending envelope does not match stored message",
+			"remote", remote.String(), "checksum", message.Checksum)
+		return
+	}
+	if err := env.ValidateBinary(); err != nil {
+		log.Warn("pending binary checksum is invalid",
+			"remote", remote.String(), "checksum", message.Checksum, "error", err)
+		return
+	}
+	if len(message.RawEnvelope) > MaxMessageSize {
+		log.Warn("pending envelope exceeds max size",
+			"remote", remote.String(), "checksum", message.Checksum,
+			"bytes", len(message.RawEnvelope), "max", MaxMessageSize)
+		return
+	}
+	if _, err := s.Conn.WriteToUDP(message.RawEnvelope, remote); err != nil {
+		log.Error("failed to resend pending message", "remote", remote.String(),
+			"checksum", message.Checksum, "error", err)
+		return
+	}
+	log.Info("pending message resent", "remote", remote.String(),
+		"checksum", message.Checksum)
 }
 
 // handleMsg stores the message, sends MSG_ACK, and marks delivered.
