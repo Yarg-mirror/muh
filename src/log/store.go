@@ -53,14 +53,14 @@ func (s *Store) SetObserver(observer func(json.RawMessage)) {
 	s.mu.Unlock()
 }
 
-// Recent returns up to n records, oldest first. n <= 0 returns all.
-func (s *Store) Recent(n int) []json.RawMessage {
+// Recent returns up to limit records, oldest first. limit <= 0 returns all.
+func (s *Store) Recent(limit int) []json.RawMessage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if n <= 0 || n > len(s.records) {
-		n = len(s.records)
+	if limit <= 0 || limit > len(s.records) {
+		limit = len(s.records)
 	}
-	out := make([]json.RawMessage, n)
-	copy(out, s.records[len(s.records)-n:])
+	out := make([]json.RawMessage, limit)
+	copy(out, s.records[len(s.records)-limit:])
 	return out
 }

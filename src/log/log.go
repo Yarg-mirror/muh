@@ -32,7 +32,7 @@ func NewLoggerWithStore(w io.Writer, store io.Writer, level string) *Logger {
 	})
 }
 
-// New returns a Logger backed by h.
+// New returns a Logger backed by handler.
 func New(handler slog.Handler) *Logger {
 	return &Logger{slog.New(handler)}
 }
