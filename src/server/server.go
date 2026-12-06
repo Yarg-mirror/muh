@@ -1,6 +1,7 @@
 package server
 
 import (
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,8 @@ const (
 	// defaultPingInterval keeps liveness and pending cleanup running when
 	// StartPing is called without a positive interval.
 	defaultPingInterval = 120 * time.Second
+	// endpointDiscoveryTimeout bounds the startup endpoint discovery exchange.
+	endpointDiscoveryTimeout = 2 * time.Second
 	// maxIdleIntervals is the number of missed intervals before a peer is
 	// removed from the peer list.
 	maxIdleIntervals = 3
@@ -238,6 +241,14 @@ func (s *Server) Serve() {
 		if err := env.ValidateBinary(); err != nil {
 			log.Warn("invalid binary envelope checksum, dropping message",
 				"remote", remote.String(), "error", err)
+			continue
+		}
+		switch env.Type {
+		case envelope.ENDPOINT_QUERY:
+			s.handleEndpointQuery(remote, env)
+			continue
+		case envelope.ENDPOINT_REPLY:
+			log.Debug("unsolicited endpoint reply", "remote", remote.String())
 			continue
 		}
 		env.Sender = s.peerLabel(remote.String())
@@ -1015,6 +1026,87 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 }
 
+// DiscoverEndpoint asks a public uchat node for the source endpoint it
+// observes and uses it as the advertised endpoint.
+func (s *Server) DiscoverEndpoint(observer string) error {
+	addr, err := net.ResolveUDPAddr("udp", observer)
+	if err != nil || !validPeerTarget(addr) {
+		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, observer)
+	}
+	var nonce [envelope.EndpointNonceSize]byte
+	if _, err := crand.Read(nonce[:]); err != nil {
+		return fmt.Errorf("generate discovery nonce: %w", err)
+	}
+	env := envelope.New(envelope.ENDPOINT_QUERY)
+	env.Payload = envelope.EncodeEndpointQuery(nonce)
+	data, err := s.encodeEnvelope(addr, env)
+	if err != nil {
+		return fmt.Errorf("encode endpoint query: %w", err)
+	}
+	if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
+		return fmt.Errorf("send endpoint query: %w", err)
+	}
+	if err := s.Conn.SetReadDeadline(time.Now().Add(endpointDiscoveryTimeout)); err != nil {
+		return fmt.Errorf("set discovery deadline: %w", err)
+	}
+	defer s.Conn.SetReadDeadline(time.Time{})
+
+	buf := make([]byte, MaxMessageSize)
+	for {
+		n, remote, err := s.Conn.ReadFromUDP(buf)
+		if err != nil {
+			return fmt.Errorf("read endpoint reply: %w", err)
+		}
+		reply := &envelope.Envelope{}
+		if err := reply.UnmarshalBinary(buf[:n]); err != nil {
+			continue
+		}
+		if err := reply.ValidateBinary(); err != nil {
+			continue
+		}
+		if reply.Type != envelope.ENDPOINT_REPLY {
+			continue
+		}
+		if !sameEndpoint(remote, addr) {
+			continue
+		}
+		gotNonce, endpoint, err := envelope.DecodeEndpointReply(reply.Payload)
+		if err != nil || gotNonce != nonce {
+			continue
+		}
+		observed, err := net.ResolveUDPAddr("udp", endpoint)
+		if err != nil || !validPeerTarget(observed) {
+			continue
+		}
+		return s.SetAdvertise(observed.String())
+	}
+}
+
+// handleEndpointQuery answers the observed source endpoint to any requester.
+func (s *Server) handleEndpointQuery(remote *net.UDPAddr, env *envelope.Envelope) {
+	nonce, err := envelope.DecodeEndpointQuery(env.Payload)
+	if err != nil {
+		log.Warn("invalid endpoint query", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	payload, err := envelope.EncodeEndpointReply(nonce, remote.String())
+	if err != nil {
+		log.Warn("failed to encode endpoint reply", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	reply := envelope.New(envelope.ENDPOINT_REPLY)
+	reply.Payload = payload
+	if err := s.send(remote, reply); err != nil {
+		log.Error("failed to send endpoint reply", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	log.Debug("endpoint reply sent", "remote", remote.String(),
+		"endpoint", remote.String())
+}
+
 // SetAdvertise sets the public endpoint used in envelope fingerprints. It is
 // for nodes behind a NAT, a 1:1 NAT or a container port mapping.
 func (s *Server) SetAdvertise(endpoint string) error {
@@ -1095,6 +1187,10 @@ func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	}
 	src := s.localAddressFor(addr)
 	return src != nil && src.IP.Equal(addr.IP) && src.Port == addr.Port
+}
+
+func sameEndpoint(a, b *net.UDPAddr) bool {
+	return a != nil && b != nil && a.IP.Equal(b.IP) && a.Port == b.Port
 }
 
 // localAddressFor returns the local address used to reach remote. When the

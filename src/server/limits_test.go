@@ -211,6 +211,44 @@ func TestConnectRejectsUnusableTargets(t *testing.T) {
 	}
 }
 
+func TestDiscoverEndpoint(t *testing.T) {
+	observer, err := New(0, nil, "observer", ModeNode)
+	if err != nil {
+		t.Fatalf("New observer failed: %v", err)
+	}
+	defer observer.Close()
+	go observer.Serve()
+
+	client, err := New(0, nil, "client", ModeNode)
+	if err != nil {
+		t.Fatalf("New client failed: %v", err)
+	}
+	defer client.Close()
+
+	observerPort := observer.Conn.LocalAddr().(*net.UDPAddr).Port
+	observerAddress := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: observerPort}
+	if err := client.DiscoverEndpoint(observerAddress.String()); err != nil {
+		t.Fatalf("DiscoverEndpoint failed: %v", err)
+	}
+	srvPort := client.Conn.LocalAddr().(*net.UDPAddr).Port
+	if client.advertised == nil || client.advertised.Port != srvPort ||
+		!client.advertised.IP.IsLoopback() {
+		t.Fatalf("discovered endpoint = %v, want loopback:%d",
+			client.advertised, srvPort)
+	}
+}
+
+func TestDiscoverEndpointRejectsInvalidObserver(t *testing.T) {
+	srv, err := New(0, nil, "client", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	if err := srv.DiscoverEndpoint("not-a-peer"); !errors.Is(err, ErrInvalidPeerAddress) {
+		t.Fatalf("DiscoverEndpoint = %v, want ErrInvalidPeerAddress", err)
+	}
+}
+
 func TestSetAdvertise(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

@@ -40,6 +40,7 @@ type config struct {
 	headless     bool
 	name         string
 	advertise    string
+	stun         string
 }
 
 func main() {
@@ -87,6 +88,11 @@ func run(cfg config, logStore *log.Store) error {
 	if cfg.advertise != "" {
 		if err := srv.SetAdvertise(cfg.advertise); err != nil {
 			return fmt.Errorf("invalid advertise endpoint: %w", err)
+		}
+	} else if cfg.stun != "" {
+		if err := srv.DiscoverEndpoint(cfg.stun); err != nil {
+			log.Warn("endpoint discovery failed", "observer", cfg.stun,
+				"error", err)
 		}
 	}
 
@@ -155,6 +161,7 @@ func parseFlags() config {
 	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
 	advertise := flag.String("advertise", "", "public UDP endpoint to advertise (ip:port)")
+	stun := flag.String("stun", "", "uchat observer for endpoint discovery (ip:port)")
 	flag.Parse()
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
@@ -180,6 +187,7 @@ func parseFlags() config {
 		headless:     *headless,
 		name:         *name,
 		advertise:    *advertise,
+		stun:         *stun,
 	}
 }
 

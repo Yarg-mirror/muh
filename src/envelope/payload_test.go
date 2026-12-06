@@ -151,3 +151,34 @@ func TestRejectPayloadErrors(t *testing.T) {
 		t.Fatal("unknown reject reason must not decode")
 	}
 }
+
+func TestEndpointDiscoveryPayloads(t *testing.T) {
+	nonce := [EndpointNonceSize]byte{1, 2, 3}
+	query := EncodeEndpointQuery(nonce)
+	gotNonce, err := DecodeEndpointQuery(query)
+	if err != nil || gotNonce != nonce {
+		t.Fatalf("query round trip = %v, %v", gotNonce, err)
+	}
+	if _, err := DecodeEndpointQuery(query[:len(query)-1]); err == nil {
+		t.Fatal("short query must not decode")
+	}
+
+	reply, err := EncodeEndpointReply(nonce, "203.0.113.10:34900")
+	if err != nil {
+		t.Fatalf("encode reply: %v", err)
+	}
+	gotNonce, endpoint, err := DecodeEndpointReply(reply)
+	if err != nil || gotNonce != nonce || endpoint != "203.0.113.10:34900" {
+		t.Fatalf("reply round trip = %v %q %v", gotNonce, endpoint, err)
+	}
+	if _, err := EncodeEndpointReply(nonce, ""); err == nil {
+		t.Fatal("empty endpoint must not encode")
+	}
+	if _, err := EncodeEndpointReply(nonce,
+		string(make([]byte, MaxEndpointSize+1))); err == nil {
+		t.Fatal("oversized endpoint must not encode")
+	}
+	if _, _, err := DecodeEndpointReply(nonce[:]); err == nil {
+		t.Fatal("reply without endpoint must not decode")
+	}
+}

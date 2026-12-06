@@ -26,7 +26,7 @@ func Fingerprint(value string) [16]byte {
 }
 
 func (e *Envelope) validateBinaryFields() error {
-	if e.Type < HELLO || e.Type > PEERS_ACK {
+	if e.Type < HELLO || e.Type > ENDPOINT_REPLY {
 		return fmt.Errorf("invalid envelope type %d for binary format", int(e.Type))
 	}
 	if len(e.Payload) > BinaryMaxPayload {
@@ -130,7 +130,7 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 		return fmt.Errorf("binary reserved byte must be zero")
 	}
 	typ := EnvelopeType(data[5])
-	if typ < HELLO || typ > PEERS_ACK {
+	if typ < HELLO || typ > ENDPOINT_REPLY {
 		return fmt.Errorf("invalid binary envelope type %d", data[5])
 	}
 	payloadLen := int(binary.BigEndian.Uint16(data[68:70]))

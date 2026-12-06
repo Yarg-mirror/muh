@@ -6,15 +6,17 @@ import "time"
 type EnvelopeType int
 
 const (
-	HELLO     EnvelopeType = iota // discovery handshake
-	PING                          // liveness check
-	PONG                          // liveness response
-	MSG                           // chat payload
-	MSG_ACK                       // delivery acknowledgement
-	PEERS                         // peer list exchange
-	HELLO_ACK                     // handshake response
-	REJECT                        // rejected unknown peer or envelope
-	PEERS_ACK                     // peer list response
+	HELLO          EnvelopeType = iota // discovery handshake
+	PING                               // liveness check
+	PONG                               // liveness response
+	MSG                                // chat payload
+	MSG_ACK                            // delivery acknowledgement
+	PEERS                              // peer list exchange
+	HELLO_ACK                          // handshake response
+	REJECT                             // rejected unknown peer or envelope
+	PEERS_ACK                          // peer list response
+	ENDPOINT_QUERY                     // reflexive endpoint discovery request
+	ENDPOINT_REPLY                     // observed source endpoint
 )
 const InvalidType EnvelopeType = -1
 
@@ -39,6 +41,10 @@ func (t EnvelopeType) String() string {
 		return "REJECT"
 	case PEERS_ACK:
 		return "PEERS_ACK"
+	case ENDPOINT_QUERY:
+		return "ENDPOINT_QUERY"
+	case ENDPOINT_REPLY:
+		return "ENDPOINT_REPLY"
 	default:
 		return "UNKNOWN"
 	}

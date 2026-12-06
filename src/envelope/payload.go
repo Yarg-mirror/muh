@@ -182,3 +182,51 @@ func RejectReasonName(reason uint8) string {
 		return "unknown"
 	}
 }
+
+// EndpointNonceSize is the random nonce size of endpoint discovery messages.
+const EndpointNonceSize = 16
+
+// MaxEndpointSize bounds the textual endpoint in an ENDPOINT_REPLY.
+const MaxEndpointSize = 128
+
+// EncodeEndpointQuery builds a discovery request payload.
+func EncodeEndpointQuery(nonce [EndpointNonceSize]byte) []byte {
+	return append([]byte(nil), nonce[:]...)
+}
+
+// DecodeEndpointQuery parses a discovery request payload.
+func DecodeEndpointQuery(payload []byte) ([EndpointNonceSize]byte, error) {
+	var nonce [EndpointNonceSize]byte
+	if len(payload) != EndpointNonceSize {
+		return nonce, fmt.Errorf("endpoint query must be %d bytes, got %d",
+			EndpointNonceSize, len(payload))
+	}
+	copy(nonce[:], payload)
+	return nonce, nil
+}
+
+// EncodeEndpointReply builds a discovery response payload.
+func EncodeEndpointReply(nonce [EndpointNonceSize]byte, endpoint string) ([]byte, error) {
+	if endpoint == "" || len(endpoint) > MaxEndpointSize {
+		return nil, fmt.Errorf("invalid endpoint length %d", len(endpoint))
+	}
+	out := make([]byte, EndpointNonceSize+len(endpoint))
+	copy(out, nonce[:])
+	copy(out[EndpointNonceSize:], endpoint)
+	return out, nil
+}
+
+// DecodeEndpointReply parses a discovery response payload.
+func DecodeEndpointReply(payload []byte) ([EndpointNonceSize]byte, string, error) {
+	var nonce [EndpointNonceSize]byte
+	if len(payload) <= EndpointNonceSize {
+		return nonce, "", fmt.Errorf("endpoint reply too short: %d bytes",
+			len(payload))
+	}
+	copy(nonce[:], payload[:EndpointNonceSize])
+	endpoint := string(payload[EndpointNonceSize:])
+	if len(endpoint) > MaxEndpointSize {
+		return nonce, "", fmt.Errorf("endpoint exceeds %d bytes", MaxEndpointSize)
+	}
+	return nonce, endpoint, nil
+}
