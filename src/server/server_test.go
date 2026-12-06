@@ -498,11 +498,16 @@ func (r *senderRecorder) Record(sender, _, _, _, _ string, _ []byte) (store.Mess
 
 func (r *senderRecorder) Deliver(string) error { return nil }
 
+func (r *senderRecorder) Pending(_, _, _ string) ([]store.Message, error) {
+	return nil, nil
+}
+
 func (r *senderRecorder) getSender() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sender
 }
+
 
 // recordingRecorder captures recorded messages for assertions.
 type recordingRecorder struct {
@@ -527,6 +532,9 @@ func (r *recordingRecorder) Deliver(checksum string) error {
 	return nil
 }
 
+func (r *recordingRecorder) Pending(_, _, _ string) ([]store.Message, error) {
+	return nil, nil
+}
 func (r *recordingRecorder) snapshot() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

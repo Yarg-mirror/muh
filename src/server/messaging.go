@@ -66,10 +66,10 @@ func (s *Server) SendMsg(server string, msg string) error {
 
 // markDelivered flags the stored message identified by checksum as delivered.
 func (s *Server) markDelivered(checksum string) {
-	if checksum == "" || s.recorder == nil {
+	if checksum == "" || s.store == nil {
 		return
 	}
-	if err := s.recorder.Deliver(checksum); err != nil {
+	if err := s.store.Deliver(checksum); err != nil {
 		log.Error("failed to mark message delivered", "checksum", checksum, "error", err)
 		return
 	}
@@ -78,10 +78,10 @@ func (s *Server) markDelivered(checksum string) {
 }
 
 func (s *Server) recordIfChat(sender, recipient, msg, checksum, sentAt string, raw []byte) {
-	if s.recorder == nil {
+	if s.store == nil {
 		return
 	}
-	stored, inserted, err := s.recorder.Record(
+	stored, inserted, err := s.store.Record(
 		sender, recipient, msg, checksum, sentAt, raw)
 	if err != nil {
 		return
@@ -93,15 +93,14 @@ func (s *Server) recordIfChat(sender, recipient, msg, checksum, sentAt string, r
 
 // resendPending replays undelivered outgoing messages after a handshake.
 func (s *Server) resendPending(remote *net.UDPAddr, name string) {
-	lister, ok := s.recorder.(PendingRecorder)
-	if !ok {
+	if s.store == nil {
 		return
 	}
 	recipient := name
 	if recipient == "" {
 		recipient = remote.String()
 	}
-	pending, err := lister.Pending(s.name, recipient, remote.String())
+	pending, err := s.store.Pending(s.name, recipient, remote.String())
 	if err != nil {
 		log.Error("failed to list pending messages", "remote", remote.String(),
 			"error", err)
@@ -132,7 +131,7 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 		if len(msg.RawEnvelope) > MaxMessageSize {
 			log.Warn("pending envelope exceeds max size",
 				"remote", remote.String(), "checksum", msg.Checksum,
-				"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
+			"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
 			continue
 		}
 		if _, err := s.Conn.WriteToUDP(msg.RawEnvelope, remote); err != nil {

@@ -54,7 +54,7 @@ type Server struct {
 	Port          int
 	Conn          *net.UDPConn
 	peers         map[string]*peer
-	recorder      Recorder
+	store         Store
 	mu            sync.RWMutex
 	sinkMu        sync.RWMutex
 	sink          EventSink
@@ -66,14 +66,9 @@ type Server struct {
 	advertised    *net.UDPAddr
 	connectedCount int
 }
-
-type Recorder interface {
+type Store interface {
 	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
 	Deliver(checksum string) error
-}
-
-// PendingRecorder lists undelivered outgoing messages for a peer.
-type PendingRecorder interface {
 	Pending(sender, recipient, address string) ([]store.Message, error)
 }
 
