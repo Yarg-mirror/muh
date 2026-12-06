@@ -77,12 +77,12 @@ func (s *Server) markDelivered(checksum string) {
 	s.publish(EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
 }
 
-func (s *Server) recordIfChat(sender, recipient, msg, checksum, sentAt string, raw []byte) {
+func (s *Server) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {
 	if s.store == nil {
 		return
 	}
 	stored, inserted, err := s.store.Record(
-		sender, recipient, msg, checksum, sentAt, raw)
+		sender, recipient, message, checksum, sentAt, raw)
 	if err != nil {
 		return
 	}
@@ -131,7 +131,7 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 		if len(msg.RawEnvelope) > MaxMessageSize {
 			log.Warn("pending envelope exceeds max size",
 				"remote", remote.String(), "checksum", msg.Checksum,
-			"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
+				"bytes", len(msg.RawEnvelope), "max", MaxMessageSize)
 			continue
 		}
 		if _, err := s.Conn.WriteToUDP(msg.RawEnvelope, remote); err != nil {

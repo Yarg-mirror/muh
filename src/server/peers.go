@@ -83,7 +83,7 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 		}
 	}
 
-s.mu.Lock()
+	s.mu.Lock()
 	now := time.Now()
 	var key string
 	found := false
@@ -171,6 +171,7 @@ func (s *Server) publishPeerChange(found, added bool, changed PeerInfo) {
 		s.publish(EventPeer, changed)
 	}
 }
+
 // dropPeer removes a peer and publishes the remaining list when it was
 // connected. Pending peers are invisible and only stop being retried.
 func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
@@ -268,7 +269,6 @@ func (s *Server) PeerInfos() []PeerInfo {
 	return out
 }
 
-
 // isSelf reports whether addr is this node's own UDP endpoint.
 func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
@@ -285,8 +285,8 @@ func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	return src != nil && src.IP.Equal(addr.IP) && src.Port == addr.Port
 }
 
-func sameEndpoint(a, b *net.UDPAddr) bool {
-	return a != nil && b != nil && a.IP.Equal(b.IP) && a.Port == b.Port
+func sameEndpoint(first, second *net.UDPAddr) bool {
+	return first != nil && second != nil && first.IP.Equal(second.IP) && first.Port == second.Port
 }
 
 // localAddressFor returns the local address used to reach remote. When the

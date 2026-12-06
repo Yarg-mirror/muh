@@ -91,16 +91,16 @@ func parseFlags() config {
 
 func generateRandomName(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	b := make([]byte, length)
+	name := make([]byte, length)
 	raw := make([]byte, length)
 	if _, err := rand.Read(raw); err != nil {
-		for i := range b {
-			b[i] = charset[i%len(charset)]
+		for i := range name {
+			name[i] = charset[i%len(charset)]
 		}
-		return string(b)
+		return string(name)
 	}
-	for i := range b {
-		b[i] = charset[raw[i]%byte(len(charset))]
+	for i := range name {
+		name[i] = charset[raw[i]%byte(len(charset))]
 	}
-	return string(b)
+	return string(name)
 }

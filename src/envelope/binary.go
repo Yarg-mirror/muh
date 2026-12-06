@@ -16,7 +16,6 @@ const (
 	BinaryMaxPayload = 1252 - BinaryHeaderSize
 )
 
-
 // Fingerprint returns the 16-byte identifier used for endpoints in v0 and
 // public keys in v1.
 func Fingerprint(value string) [16]byte {

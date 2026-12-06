@@ -121,14 +121,14 @@ func fetchService(location string, timeout time.Duration) (string, *url.URL, err
 	return serviceType, controlURL, nil
 }
 
-func findService(d device) (string, string) {
-	for _, s := range d.Services {
-		if strings.Contains(s.ServiceType, "WANIPConnection") ||
-			strings.Contains(s.ServiceType, "WANPPPConnection") {
-			return s.ServiceType, s.ControlURL
+func findService(device device) (string, string) {
+	for _, service := range device.Services {
+		if strings.Contains(service.ServiceType, "WANIPConnection") ||
+			strings.Contains(service.ServiceType, "WANPPPConnection") {
+			return service.ServiceType, service.ControlURL
 		}
 	}
-	for _, child := range d.Devices {
+	for _, child := range device.Devices {
 		if serviceType, control := findService(child); control != "" {
 			return serviceType, control
 		}

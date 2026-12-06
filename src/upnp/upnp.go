@@ -67,30 +67,30 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 		return nil, err
 	}
 	client := &http.Client{Timeout: timeout}
-	m := &Mapping{
+	mapping := &Mapping{
 		controlURL:   base,
 		serviceType:  service,
 		externalPort: externalPort,
 		internalPort: localPort,
 		httpClient:   client,
 	}
-	externalIP, err := m.externalAddress()
+	externalIP, err := mapping.externalAddress()
 	if err != nil {
 		return nil, err
 	}
 	if !publicIP(net.ParseIP(externalIP)) {
 		return nil, fmt.Errorf("UPnP external address %q is not public", externalIP)
 	}
-	m.externalIP = externalIP
+	mapping.externalIP = externalIP
 	internalIP, err := localAddress(gateway)
 	if err != nil {
 		return nil, err
 	}
-	m.internalIP = internalIP
-	if err := m.addMapping(); err != nil {
+	mapping.internalIP = internalIP
+	if err := mapping.addMapping(); err != nil {
 		return nil, err
 	}
-	return m, nil
+	return mapping, nil
 }
 
 func (m *Mapping) externalAddress() (string, error) {

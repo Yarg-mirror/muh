@@ -37,16 +37,16 @@ func runMigrations(db *sql.DB) error {
 		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
 		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	}
-	for _, m := range migrations {
-		existed, err := hasColumn(db, m.column)
+	for _, migration := range migrations {
+		existed, err := hasColumn(db, migration.column)
 		if err != nil {
 			return err
 		}
 		if existed {
 			continue
 		}
-		if _, err := db.Exec(m.ddl); err != nil {
-			return fmt.Errorf("add column %s: %w", m.column, err)
+		if _, err := db.Exec(migration.ddl); err != nil {
+			return fmt.Errorf("add column %s: %w", migration.column, err)
 		}
 	}
 

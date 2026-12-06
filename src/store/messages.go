@@ -11,21 +11,21 @@ import (
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
-	q := `SELECT id, received_at, sent_at, sender, recipient, message,
+	query := `SELECT id, received_at, sent_at, sender, recipient, message,
 		raw_envelope, checksum, delivered
 		FROM message
 		ORDER BY received_at ASC, id ASC`
 	var args []any
 	if limit > 0 {
-		q += " LIMIT ?"
+		query += " LIMIT ?"
 		args = append(args, limit)
 	}
 	if offset > 0 {
-		q += " OFFSET ?"
+		query += " OFFSET ?"
 		args = append(args, offset)
 	}
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		log.Error("failed to query messages", "error", err)
 		return nil, fmt.Errorf("query messages: %w", err)
