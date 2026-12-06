@@ -10,9 +10,9 @@ import (
 
 func (s *Server) Serve() {
 	log.Info("UDP server listen loop started", "port", s.Port)
-	buf := make([]byte, maxUDPPayload)
+	buffer := make([]byte, maxUDPPayload)
 	for {
-		bytesRead, remote, err := s.Conn.ReadFromUDP(buf)
+		bytesRead, remote, err := s.Conn.ReadFromUDP(buffer)
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) {
 				log.Error("UDP read error", "error", err)
@@ -23,86 +23,101 @@ func (s *Server) Serve() {
 			log.Debug("packet too large", "size", bytesRead, "max", MaxMessageSize, "remote", remote.String())
 			continue
 		}
+		s.handleDatagram(remote, buffer[:bytesRead])
+	}
+}
 
-		env, err := decodeEnvelope(buf[:bytesRead])
+// handleDatagram decodes, validates and routes one received datagram.
+func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
+	env, err := decodeEnvelope(data)
+	if err != nil {
+		log.Debug("decode failed", "remote", remote.String(), "error", err)
+		return
+	}
+
+	if err := env.ValidateBinary(); err != nil {
+		log.Debug("invalid binary envelope", "remote", remote.String(), "error", err)
+		return
+	}
+
+	// Handle endpoint discovery before fingerprint/peer checks.
+	switch env.Type {
+	case envelope.ENDPOINT_QUERY:
+		s.handleEndpointQuery(remote, env)
+		return
+	case envelope.ENDPOINT_REPLY:
+		log.Debug("unsolicited endpoint reply", "remote", remote.String())
+		return
+	}
+
+	if !s.admitPeer(remote, env) {
+		return
+	}
+
+	env.Sender = s.peerLabel(remote.String())
+	env.Recipient = s.name
+
+	log.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
+	s.dispatchEnvelope(remote, env, data)
+}
+
+// admitPeer verifies fingerprints and registers the sender when allowed.
+func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
+	if env.SenderID != envelope.Fingerprint(remote.String()) {
+		log.Debug("sender ID mismatch", "remote", remote.String(),
+			"got", env.SenderID, "expected", envelope.Fingerprint(remote.String()))
+		return false
+	}
+
+	localID := s.endpointID(remote)
+	if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
+		log.Debug("recipient ID mismatch", "remote", remote.String(),
+			"got", env.RecipientID, "expected", localID)
+		return false
+	}
+
+	allowPending := env.Type == envelope.HELLO ||
+		env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT
+	known, accepted := s.touchPeer(remote, allowPending)
+	if known && !accepted {
+		return false
+	}
+	if !known && env.Type != envelope.HELLO {
+		s.sendReject(remote, envelope.RejectUnknownPeer)
+		return false
+	}
+	return true
+}
+
+// dispatchEnvelope calls the handler for the envelope type.
+func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+	switch env.Type {
+	case envelope.HELLO:
+		s.handleHello(remote, env)
+	case envelope.HELLO_ACK:
+		s.handleHelloAck(remote, env)
+	case envelope.PING:
+		s.handlePing(remote, env)
+	case envelope.PONG:
+		s.handlePong(remote, env)
+	case envelope.MSG:
+		s.handleMsg(remote, env, data)
+	case envelope.MSG_ACK:
+		s.handleMsgAck(env)
+	case envelope.PEERS:
+		s.handlePeerList(remote, env, false)
+	case envelope.PEERS_ACK:
+		s.handlePeerList(remote, env, true)
+	case envelope.REJECT:
+		reason, err := envelope.DecodeReject(env.Payload)
 		if err != nil {
-			log.Debug("decode failed", "remote", remote.String(), "error", err)
-			continue
+			log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
+			break
 		}
-
-		if err := env.ValidateBinary(); err != nil {
-			log.Debug("invalid binary envelope", "remote", remote.String(), "error", err)
-			continue
-		}
-
-		// Handle endpoint discovery before fingerprint/peer checks
-		switch env.Type {
-		case envelope.ENDPOINT_QUERY:
-			s.handleEndpointQuery(remote, env)
-			continue
-		case envelope.ENDPOINT_REPLY:
-			log.Debug("unsolicited endpoint reply", "remote", remote.String())
-			continue
-		}
-
-		// Fingerprint verification
-		if env.SenderID != envelope.Fingerprint(remote.String()) {
-			log.Debug("sender ID mismatch", "remote", remote.String(),
-				"got", env.SenderID, "expected", envelope.Fingerprint(remote.String()))
-			continue
-		}
-
-		localID := s.endpointID(remote)
-		if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
-			log.Debug("recipient ID mismatch", "remote", remote.String(),
-				"got", env.RecipientID, "expected", localID)
-			continue
-		}
-
-		allowPending := env.Type == envelope.HELLO ||
-			env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT
-		known, accepted := s.touchPeer(remote, allowPending)
-		if known && !accepted {
-			continue
-		}
-		if !known && env.Type != envelope.HELLO {
-			s.sendReject(remote, envelope.RejectUnknownPeer)
-			continue
-		}
-
-		env.Sender = s.peerLabel(remote.String())
-		env.Recipient = s.name
-
-		log.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
-
-		switch env.Type {
-		case envelope.HELLO:
-			s.handleHello(remote, env)
-		case envelope.HELLO_ACK:
-			s.handleHelloAck(remote, env)
-		case envelope.PING:
-			s.handlePing(remote, env)
-		case envelope.PONG:
-			s.handlePong(remote, env)
-		case envelope.MSG:
-			s.handleMsg(remote, env, buf, bytesRead)
-		case envelope.MSG_ACK:
-			s.handleMsgAck(env)
-		case envelope.PEERS:
-			s.handlePeerList(remote, env, false)
-		case envelope.PEERS_ACK:
-			s.handlePeerList(remote, env, true)
-		case envelope.REJECT:
-			reason, err := envelope.DecodeReject(env.Payload)
-			if err != nil {
-				log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
-				break
-			}
-			reasonName := envelope.RejectReasonName(reason)
-			log.Debug("REJECT received", "remote", remote.String(), "reason", reasonName)
-			s.handleReject(remote, reasonName)
-		default:
-			log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
-		}
+		reasonName := envelope.RejectReasonName(reason)
+		log.Debug("REJECT received", "remote", remote.String(), "reason", reasonName)
+		s.handleReject(remote, reasonName)
+	default:
+		log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 	}
 }

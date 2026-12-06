@@ -151,13 +151,13 @@ func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 }
 
 // handleMsg stores the message, sends MSG_ACK, and marks delivered.
-func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, bytesRead int) {
+func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	if env.Payload != nil && env.Sender != "" {
 		recipient := env.Recipient
 		if recipient == "" {
 			recipient = s.name
 		}
-		raw := append([]byte(nil), buf[:bytesRead]...)
+		raw := append([]byte(nil), data...)
 		s.recordIfChat(env.Sender, recipient, string(env.Payload),
 			env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
 		ackData, err := envelope.EncodeAck(env.Checksum)
