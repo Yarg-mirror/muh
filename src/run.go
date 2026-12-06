@@ -104,7 +104,7 @@ func run(cfg config, logStore *log.Store) error {
 		logStore.SetObserver(func(record json.RawMessage) {
 			broker.Publish(web.Event{Type: server.EventLog, Data: record})
 		})
-		webServer = startWeb(cfg, srv, st, logStore, broker)
+		webServer = web.Start(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logStore, broker, cfg.name, cfg.apiOnly)
 	}
 
 	srv.StartPing(cfg.pingInterval)
@@ -124,16 +124,6 @@ func run(cfg config, logStore *log.Store) error {
 	return nil
 }
 
-func startWeb(cfg config, srv *server.Server, st *store.Store, logs *log.Store, broker *web.Broker) *http.Server {
-	ws := web.New(fmt.Sprintf(":%d", cfg.webPort), srv, st, srv, logs, broker, cfg.name, cfg.apiOnly)
-	ws.RegisterOnShutdown(broker.Close)
-	go func() {
-		if err := ws.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Error("web server error", "error", err)
-		}
-	}()
-	return ws
-}
 
 func shutdownWeb(webServer *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
