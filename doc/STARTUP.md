@@ -6,12 +6,12 @@ Ce document décrit l'ordre réel de démarrage et la priorité entre
 ## Priorité
 
 ```text
--advertise  >  UPnP  >  -stun  >  endpoint local
+-advertise  >  UPnP  >  -stun  >  local endpoint
 ```
 
 - `-advertise` est prioritaire et empêche toute tentative UPnP/STUN.
-- UPnP n'est tenté que si `-upnp` est actif (par défaut) et qu'aucun
-  advertise n'est fourni.
+- UPnP n'est tenté que si `-upnp` est actif (par défaut) et qu'aucun advertise
+  n'est fourni.
 - Si UPnP échoue, `-stun` est tenté.
 - Sans aucun endpoint découvert, le nœud utilise son endpoint local.
 
@@ -24,53 +24,53 @@ Le VPS doit être démarré avant les clients qui l'utilisent comme observateur
 ```mermaid
 sequenceDiagram
     autonumber
-    participant L as Nœud local
-    participant B as Box / IGD
-    participant V as VPS uchat<br/>--network host<br/>-advertise IP:PORT
+    participant L as Local node
+    participant B as Router / IGD
+    participant V as uchat VPS<br/>--network host<br/>-advertise IP:PORT
 
-    Note over V: Démarrage du VPS
-    V->>V: listen UDP public
-    V->>V: SetAdvertise(IP publique:port)
-    Note over V: -advertise prioritaire<br/>UPnP et STUN ignorés
-    V->>V: Serve() et réponses ENDPOINT_QUERY
+    Note over V: VPS startup
+    V->>V: listen on public UDP
+    V->>V: SetAdvertise(public IP:port)
+    Note over V: -advertise takes priority<br/>UPnP and STUN ignored
+    V->>V: Serve() and answer ENDPOINT_QUERY
 
-    Note over L: Démarrage du nœud local
-    L->>L: listen UDP local
+    Note over L: Local node startup
+    L->>L: listen on local UDP
 
-    alt -advertise fourni
+    alt -advertise provided
         L->>L: SetAdvertise(IP:PORT)
-    else UPnP actif
+    else UPnP enabled
         L->>B: SSDP M-SEARCH
-        B-->>L: LOCATION du descripteur
-        L->>B: HTTP GET descripteur
-        B-->>L: services WANIPConnection / WANPPPConnection
+        B-->>L: descriptor LOCATION
+        L->>B: HTTP GET descriptor
+        B-->>L: WANIPConnection / WANPPPConnection services
         L->>B: SOAP GetExternalIPAddress
-        B-->>L: IP externe
-        L->>B: SOAP AddPortMapping UDP interne -> externe
-        B-->>L: mapping actif
-        alt IP externe publique
-            L->>L: SetAdvertise(IP externe:port externe)
-        else IP privée, CGNAT ou échec
-            L->>L: UPnP ignoré, fallback
+        B-->>L: external IP
+        L->>B: SOAP AddPortMapping UDP internal -> external
+        B-->>L: mapping active
+        alt public external IP
+            L->>L: SetAdvertise(external IP:external port)
+        else private IP, CGNAT or failure
+            L->>L: UPnP skipped, fallback
         end
     end
 
-    opt endpoint non défini et -stun fourni
-        L->>V: ENDPOINT_QUERY(nonce) depuis le socket UDP principal
-        Note over V: observe l'IP:port source du paquet
-        V-->>L: ENDPOINT_REPLY(nonce, IP:port source observé)
-        L->>L: SetAdvertise(endpoint observé)
+    opt endpoint not set and -stun provided
+        L->>V: ENDPOINT_QUERY(nonce) from main UDP socket
+        Note over V: observes source IP:port
+        V-->>L: ENDPOINT_REPLY(nonce, observed source IP:port)
+        L->>L: SetAdvertise(observed endpoint)
     end
 
-    Note over L: sans advertise, UPnP ou STUN réussi<br/>endpoint local conservé
+    Note over L: no advertise, successful UPnP or STUN<br/>local endpoint kept
 
-    L->>V: HELLO de bootstrap
-    Note over L,V: sender_id et recipient_id<br/>utilisent l'endpoint sélectionné
+    L->>V: bootstrap HELLO
+    Note over L,V: sender_id and recipient_id<br/>use the selected endpoint
     V-->>L: HELLO_ACK
-    V-->>L: PING initial
+    V-->>L: initial PING
     L-->>V: PONG
-    V-->>L: PEERS si le nombre de pairs le permet
-    Note over L,V: handshake terminé, messages directs possibles<br/>si l'endpoint est joignable depuis les autres pairs
+    V-->>L: PEERS if peer count allows
+    Note over L,V: handshake done, direct messages possible<br/>if the endpoint is reachable from other peers
 ```
 
 ## Remarques
@@ -81,7 +81,7 @@ sequenceDiagram
 - `-stun` est une découverte native uchat, pas le protocole STUN standard.
   Le VPS répond avec l'adresse source qu'il observe.
 - La découverte est effectuée une seule fois au démarrage ; elle n'est pas
-  rafraîchie si la mapping NAT change en cours d'exécution.
+  rafraîchie si le mapping NAT change en cours d'exécution.
 - Un VPS en conteneur sans `--network host` doit utiliser `-advertise` ou une
   découverte compatible avec son DNAT. Le mode `--network host` avec l'IP
   publique directement sur l'interface est le cas le plus simple.

@@ -51,6 +51,8 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name]` |
 | 7 | `REJECT` | code `u8` |
 | 8 | `PEERS_ACK` | `[total u16][listed u8][records]` |
+| 9 | `ENDPOINT_QUERY` | nonce 16 octets |
+| 10 | `ENDPOINT_REPLY` | `[nonce 16][endpoint texte]` |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -103,7 +105,7 @@ répondre même s'il ne connaît pas l'émetteur et avant tout handshake.
 
 `ENDPOINT_REPLY` : `[nonce 16][endpoint texte]`. `endpoint` est l'adresse
 source `ip:port` observée par le répondeur. Le demandeur vérifie le nonce, la
-source de la réponse et la validité de l'endpoint. Le observateur est un nœud
+source de la réponse et la validité de l'endpoint. L'observateur est un nœud
 uchat public ; ce n'est pas le protocole STUN standard. La découverte a lieu au
 démarrage et n'est pas rafraîchie périodiquement.
 
@@ -134,8 +136,8 @@ En v1, `sender_id` et `recipient_id` sont des fingerprints de 16 octets du
 endpoint canonique `ip:port` :
 
 ```text
-sender_id    = SHA-256(ip:port de l'émetteur)[:16]
-recipient_id = SHA-256(ip:port du destinataire)[:16]
+sender_id    = SHA-256(sender ip:port)[:16]
+recipient_id = SHA-256(recipient ip:port)[:16]
 ```
 
 Le endpoint est celui observé par le pair : adresse IP source et port source.
@@ -161,7 +163,7 @@ automatique d'adresse publique, ni relais.
 Le checksum est calculé sur :
 
 ```text
-header avec le champ checksum mis à zéro || payload
+header with checksum field zeroed || payload
 ```
 
 Le calcul couvre donc également `magic`, `version`, `type`, `flags`,
@@ -169,7 +171,7 @@ Le calcul couvre donc également `magic`, `version`, `type`, `flags`,
 payload. Un changement de type ou de flags est donc détecté.
 
 Le checksum est un contrôle d'intégrité et de déduplication. Ce n'est **pas**
-une authentification : il n'est pas clé. La signature et le chiffrement
+une authentification : il n'est pas lié à une clé. La signature et le chiffrement
 viendront dans un format versionné ultérieur.
 
 ## Réception et validation
@@ -184,10 +186,12 @@ Ordre recommandé :
 6. lire `payload_len` et vérifier la longueur exacte ;
 7. vérifier que `payload_len <= 1150` ;
 8. recalculer et vérifier le checksum ;
-9. vérifier que `sender_id == fingerprint(remote IP:port)` ;
-10. accepter `recipient_id` nul, ou vérifier qu'il correspond au fingerprint
+9. traiter `ENDPOINT_QUERY` et `ENDPOINT_REPLY` avant les fingerprints : ils
+   sont acceptés avant tout handshake et ne suivent pas les étapes suivantes ;
+10. vérifier que `sender_id == fingerprint(remote IP:port)` ;
+11. accepter `recipient_id` nul, ou vérifier qu'il correspond au fingerprint
     du endpoint local utilisé pour joindre l'émetteur ;
-11. vérifier la politique applicative (`HELLO` peut ajouter un pair inconnu,
+12. vérifier la politique applicative (`HELLO` peut ajouter un pair inconnu,
     les autres types sont refusés et reçoivent un `REJECT` si le pair est
     inconnu).
 

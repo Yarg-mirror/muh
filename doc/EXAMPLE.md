@@ -49,7 +49,7 @@ aussi `-bootstrap`.
 ## Priorité de l'endpoint
 
 ```text
--advertise  >  UPnP  >  -stun  >  endpoint local
+-advertise  >  UPnP  >  -stun  >  local endpoint
 ```
 
 Sur les nœuds domestiques :
