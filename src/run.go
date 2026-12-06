@@ -64,39 +64,7 @@ func run(cfg config, logStore *log.Store) error {
 		return fmt.Errorf("create server: %w", err)
 	}
 	defer srv.Close()
-	endpointSet := false
-	if cfg.advertise != "" {
-		if err := srv.SetAdvertise(cfg.advertise); err != nil {
-			return fmt.Errorf("invalid advertise endpoint: %w", err)
-		}
-		endpointSet = true
-	}
-	if !endpointSet && cfg.upnpEnabled {
-		localPort := srv.Conn.LocalAddr().(*net.UDPAddr).Port
-		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
-			2*time.Second)
-		if err != nil {
-			log.Warn("UPnP mapping unavailable", "error", err)
-		} else if err := srv.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
-			log.Warn("UPnP endpoint rejected",
-				"endpoint", mapping.ExternalEndpoint(), "error", err)
-			_ = mapping.Close()
-		} else {
-			endpointSet = true
-			log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
-			defer func() {
-				if err := mapping.Close(); err != nil {
-					log.Warn("UPnP mapping cleanup failed", "error", err)
-				}
-			}()
-		}
-	}
-	if !endpointSet && cfg.stun != "" {
-		if err := srv.DiscoverEndpoint(cfg.stun); err != nil {
-			log.Warn("endpoint discovery failed", "observer", cfg.stun,
-				"error", err)
-		}
-	}
+	setupEndpoint(srv, cfg)
 
 	var webServer *http.Server
 	if !cfg.headless {
@@ -124,6 +92,42 @@ func run(cfg config, logStore *log.Store) error {
 	return nil
 }
 
+func setupEndpoint(srv *server.Server, cfg config) {
+	endpointSet := false
+	if cfg.advertise != "" {
+		if err := srv.SetAdvertise(cfg.advertise); err != nil {
+			log.Error("invalid advertise endpoint", "error", err)
+		} else {
+			endpointSet = true
+		}
+	}
+	if !endpointSet && cfg.upnpEnabled {
+		localPort := srv.Conn.LocalAddr().(*net.UDPAddr).Port
+		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
+			2*time.Second)
+		if err != nil {
+			log.Warn("UPnP mapping unavailable", "error", err)
+		} else if err := srv.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
+			log.Warn("UPnP endpoint rejected",
+				"endpoint", mapping.ExternalEndpoint(), "error", err)
+			_ = mapping.Close()
+		} else {
+			endpointSet = true
+			log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
+			defer func() {
+				if err := mapping.Close(); err != nil {
+					log.Warn("UPnP mapping cleanup failed", "error", err)
+				}
+			}()
+		}
+	}
+	if !endpointSet && cfg.stun != "" {
+		if err := srv.DiscoverEndpoint(cfg.stun); err != nil {
+			log.Warn("endpoint discovery failed", "observer", cfg.stun,
+				"error", err)
+		}
+	}
+}
 
 func shutdownWeb(webServer *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
