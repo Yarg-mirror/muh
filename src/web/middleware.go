@@ -53,6 +53,31 @@ func requireJSON(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// requireMethod rejects requests whose method is not one of the allowed ones.
+func requireMethod(w http.ResponseWriter, r *http.Request, methods ...string) bool {
+	for _, method := range methods {
+		if r.Method == method {
+			return true
+		}
+	}
+	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	return false
+}
+
+// decodeJSON checks that the request is JSON, caps its body, and decodes it.
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	if !requireJSON(w, r) {
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
+		log.Error("web api decode error", "error", err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {

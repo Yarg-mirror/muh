@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -14,8 +13,7 @@ import (
 // registerAPIRoutes registers all /api/v1/* routes on the given mux.
 func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister, peers PeerLister, logs LogSource, broker *Broker) {
 	mux.HandleFunc("/api/v1/messages", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if !requireMethod(w, r, http.MethodGet) {
 			return
 		}
 		limit := defaultMessagesLimit
@@ -39,15 +37,13 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		writeJSON(w, msgs)
 	})
 	mux.HandleFunc("/api/v1/peers", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if !requireMethod(w, r, http.MethodGet) {
 			return
 		}
 		writeJSON(w, peers.PeerInfos())
 	})
 	mux.HandleFunc("/api/v1/logs", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if !requireMethod(w, r, http.MethodGet) {
 			return
 		}
 		writeJSON(w, logs.Recent(log.HistorySize))
@@ -56,19 +52,11 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		broker.handleEvents(w, r, peers)
 	})
 	mux.HandleFunc("/api/v1/peer", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost && r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if !requireMethod(w, r, http.MethodPost, http.MethodPut) {
 			return
 		}
-		if !requireJSON(w, r) {
-			return
-		}
-		// Cap the request body to prevent DoS.
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			log.Error("web api peer decode error", "error", err)
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 		if req.Address == "" {
@@ -93,19 +81,11 @@ func registerAPIRoutes(mux *http.ServeMux, sender Sender, messages MessageLister
 		writeJSON(w, map[string]string{"status": "added"})
 	})
 	mux.HandleFunc("/api/v1/message", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		if !requireMethod(w, r, http.MethodPost) {
 			return
 		}
-		if !requireJSON(w, r) {
-			return
-		}
-		// Cap the request body to prevent DoS.
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		var req messageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			log.Error("web api message decode error", "error", err)
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 		if req.Address == "" || req.Message == "" {
