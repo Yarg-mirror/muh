@@ -83,7 +83,7 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 		}
 	}
 
-	s.mu.Lock()
+s.mu.Lock()
 	now := time.Now()
 	var key string
 	found := false
@@ -115,6 +115,9 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 					PeerCount: p.peerCount,
 				}
 			}
+			if !wasConnected {
+				s.connectedCount++
+			}
 			break
 		}
 	}
@@ -140,6 +143,7 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 			Mode:      mode,
 			PeerCount: peerCount,
 		}
+		s.connectedCount++
 	}
 	s.mu.Unlock()
 	return key, found, added, changed
@@ -179,6 +183,9 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 			delete(s.peers, k)
 			break
 		}
+	}
+	if connected {
+		s.connectedCount--
 	}
 	s.mu.Unlock()
 	if key == "" {

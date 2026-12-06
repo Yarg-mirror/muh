@@ -67,6 +67,7 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 		}
 		if missed > maxIdleIntervals {
 			delete(s.peers, key)
+			s.connectedCount--
 			removed = append(removed, key)
 			continue
 		}

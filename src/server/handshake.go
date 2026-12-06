@@ -103,16 +103,16 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) (st
 func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	count := 0
 	targetConnected := false
 	for _, p := range s.peers {
 		if p.connected {
-			count++
 			if p.addr.IP.Equal(remote.IP) && p.addr.Port == remote.Port {
 				targetConnected = true
+				break
 			}
 		}
 	}
+	count := s.connectedCount
 	if !targetConnected {
 		count++
 	}
