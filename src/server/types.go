@@ -1,0 +1,84 @@
+package server
+
+import (
+	"encoding/json"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/kane/uchat/src/store"
+)
+
+// PeerInfo is a live peer address with the identity reported by HELLO.
+type PeerInfo struct {
+	Address   string `json:"address"`
+	Name      string `json:"name,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	PeerCount int    `json:"peer_count"`
+	Latency   string `json:"latency,omitempty"`
+}
+
+// Event is a real-time UI event. It lives in the server package so the UDP
+// server can publish without importing web; web aliases it.
+type Event struct {
+	ID   uint64
+	Type string
+	Data json.RawMessage
+}
+
+// EventSink accepts server events. Publish must never block.
+type EventSink interface {
+	Publish(Event)
+}
+
+type ackPayload struct {
+	Checksum  string `json:"checksum"`
+	Delivered bool   `json:"delivered"`
+}
+
+type peer struct {
+	addr         *net.UDPAddr
+	name         string
+	mode         string
+	peerCount    int
+	connected    bool
+	lastActivity time.Time
+	lastHello    time.Time
+	helloRetries int
+	pingJitter   time.Duration
+	missed       int
+	rtt          time.Duration
+}
+
+type Server struct {
+	Port       int
+	Conn       *net.UDPConn
+	peers      map[string]*peer
+	recorder   Recorder
+	mu         sync.RWMutex
+	sinkMu     sync.RWMutex
+	sink       EventSink
+	stopCh     chan struct{}
+	once       sync.Once
+	name       string
+	mode       string
+	jitterMax  time.Duration
+	advertised *net.UDPAddr
+}
+
+type Recorder interface {
+	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
+	Deliver(checksum string) error
+}
+
+// PendingRecorder lists undelivered outgoing messages for a peer.
+type PendingRecorder interface {
+	Pending(sender, recipient, address string) ([]store.Message, error)
+}
+
+type pingTarget struct {
+	key       string
+	addr      *net.UDPAddr
+	recipient string
+	missed    int
+}
