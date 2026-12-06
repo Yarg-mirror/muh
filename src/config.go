@@ -40,14 +40,14 @@ func parseFlags() config {
 	if exeErr == nil {
 		exeDir = filepath.Dir(exePath)
 	}
-	defaultDb := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
+	defaultDbPath := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	bootstrap := flag.String("bootstrap", "",
 		"compa-separated bootstrap peers (ip:port)")
-	ping := flag.Duration("ping-interval", pingDefaultInterval,
+	pingInterval := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
-	db := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDb))
+	dbPath := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDbPath))
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
@@ -59,14 +59,14 @@ func parseFlags() config {
 	upnpExternalPort := flag.Int("upnp-external-port", 0,
 		"UPnP external UDP port (0 = local port)")
 	flag.Parse()
-	if *ping < pingMinimalInterval {
-		*ping = pingMinimalInterval
+	if *pingInterval < pingMinimalInterval {
+		*pingInterval = pingMinimalInterval
 	}
-	if *db == "" {
+	if *dbPath == "" {
 		if exeErr != nil {
-			*db = fmt.Sprintf("uchat_%d.db", *port)
+			*dbPath = fmt.Sprintf("uchat_%d.db", *port)
 		} else {
-			*db = filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", *port))
+			*dbPath = filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", *port))
 		}
 	}
 	if *name == "" {
@@ -75,9 +75,9 @@ func parseFlags() config {
 	return config{
 		port:             *port,
 		bootstrap:        *bootstrap,
-		pingInterval:     *ping,
+		pingInterval:     *pingInterval,
 		webPort:          *webPort,
-		dbPath:           *db,
+		dbPath:           *dbPath,
 		logLevel:         *logLevel,
 		apiOnly:          *apiOnly,
 		headless:         *headless,
