@@ -39,23 +39,52 @@ func (s *Server) Connect(server string) error {
 	return s.connect(server, false)
 }
 
-func (s *Server) connect(server string, fromGossip bool) error {
-	addr, err := net.ResolveUDPAddr("udp", server)
+func (s *Server) connect(endpoint string, fromGossip bool) error {
+	addr, err := resolvePeerTarget(endpoint)
 	if err != nil {
-		log.Warn("failed to resolve peer", "peer", server, "error", err)
-		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
+		return err
 	}
-	if reason := invalidPeerTarget(addr); reason != "" {
-		log.Warn("refusing invalid peer address", "peer", server,
-			"resolved", addr.String(), "reason", reason)
-		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
-	}
-	key := addr.String()
 	if s.isSelf(addr) {
-		log.Warn("refusing to connect to self", "peer", key)
+		log.Warn("refusing to connect to self", "peer", addr.String())
 		return fmt.Errorf("%w: cannot connect to self", ErrInvalidPeerAddress)
 	}
 
+	target, known, err := s.registerPeer(addr)
+	if err != nil {
+		return err
+	}
+	if known {
+		log.Debug("peer already known, re-announcing", "peer", addr.String())
+	} else if fromGossip {
+		log.Debug("gossip peer pending handshake", "peer", addr.String())
+	} else {
+		log.Info("peer pending handshake", "peer", addr.String())
+	}
+	if err := s.sendHello(target, envelope.HELLO); err != nil {
+		log.Error("failed to send HELLO", "peer", endpoint, "error", err)
+	}
+	return nil
+}
+
+// resolvePeerTarget resolves and validates a peer endpoint.
+func resolvePeerTarget(endpoint string) (*net.UDPAddr, error) {
+	addr, err := net.ResolveUDPAddr("udp", endpoint)
+	if err != nil {
+		log.Warn("failed to resolve peer", "peer", endpoint, "error", err)
+		return nil, fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
+	}
+	if reason := invalidPeerTarget(addr); reason != "" {
+		log.Warn("refusing invalid peer address", "peer", endpoint,
+			"resolved", addr.String(), "reason", reason)
+		return nil, fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
+	}
+	return addr, nil
+}
+
+// registerPeer adds or refreshes a peer and returns its handshake target.
+// The known result reports whether the peer already existed.
+func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
+	key := addr.String()
 	s.mu.Lock()
 	if knownPeer, ok := s.peers[key]; ok {
 		now := time.Now()
@@ -65,17 +94,13 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		if !knownPeer.connected {
 			knownPeer.helloRetries = 1
 		}
-		peerAddr := knownPeer.addr
+		target := knownPeer.addr
 		s.mu.Unlock()
-		log.Debug("peer already known, re-announcing", "peer", key)
-		if err := s.sendHello(peerAddr, envelope.HELLO); err != nil {
-			log.Error("failed to send HELLO", "peer", server, "error", err)
-		}
-		return nil
+		return target, true, nil
 	}
 	if len(s.peers) >= maxPeers {
 		s.mu.Unlock()
-		return fmt.Errorf("%w: %d", ErrPeerLimitReached, maxPeers)
+		return nil, false, fmt.Errorf("%w: %d", ErrPeerLimitReached, maxPeers)
 	}
 	now := time.Now()
 	s.peers[key] = &peer{
@@ -84,16 +109,7 @@ func (s *Server) connect(server string, fromGossip bool) error {
 		helloRetries: 1,
 	}
 	s.mu.Unlock()
-
-	if fromGossip {
-		log.Debug("gossip peer pending handshake", "peer", key)
-	} else {
-		log.Info("peer pending handshake", "peer", key)
-	}
-	if err := s.sendHello(addr, envelope.HELLO); err != nil {
-		log.Error("failed to send HELLO", "peer", server, "error", err)
-	}
-	return nil
+	return addr, false, nil
 }
 
 func (s *Server) Close() error {
