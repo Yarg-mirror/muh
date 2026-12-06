@@ -50,7 +50,6 @@ const I18N = {
     "peers.mode_server": "serveur",
     "peers.mode_person": "personne",
 
-
     "logs.page_title": "uchat — journaux",
     "logs.tagline": "Derniers événements journalisés",
     "logs.refresh": "Rafraîchir",
@@ -73,12 +72,12 @@ const I18N = {
 const browserLanguages =
   navigator.languages && navigator.languages.length
     ? navigator.languages
-    : [navigator.language || "en"];
+    : [navigator.language || 'en'];
 
 const activeLanguage =
   browserLanguages
-    .map((code) => code.toLowerCase().split("-")[0])
-    .find((code) => code === "en" || I18N[code]) || "en";
+    .map((code) => code.toLowerCase().split('-')[0])
+    .find((code) => code === 'en' || I18N[code]) || 'en';
 
 const dict = I18N[activeLanguage] || {};
 
@@ -97,23 +96,23 @@ function t(key, fallback, vars) {
 }
 
 function applyTranslations() {
-  for (const el of document.querySelectorAll("[data-i18n]")) {
-    const value = dict[el.getAttribute("data-i18n")];
+  for (const element of document.querySelectorAll('[data-i18n]')) {
+    const value = dict[element.getAttribute('data-i18n')];
     if (value !== undefined) {
-      el.textContent = value;
+      element.textContent = value;
     }
   }
 
   const attributes = [
-    ["placeholder", "data-i18n-placeholder"],
-    ["title", "data-i18n-title"],
-    ["aria-label", "data-i18n-aria-label"],
+    ['placeholder', 'data-i18n-placeholder'],
+    ['title', 'data-i18n-title'],
+    ['aria-label', 'data-i18n-aria-label'],
   ];
   for (const [attribute, dataAttribute] of attributes) {
-    for (const el of document.querySelectorAll(`[${dataAttribute}]`)) {
-      const value = dict[el.getAttribute(dataAttribute)];
+    for (const element of document.querySelectorAll(`[${dataAttribute}]`)) {
+      const value = dict[element.getAttribute(dataAttribute)];
       if (value !== undefined) {
-        el.setAttribute(attribute, value);
+        element.setAttribute(attribute, value);
       }
     }
   }

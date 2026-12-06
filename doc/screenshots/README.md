@@ -1,7 +1,7 @@
 # Captures de l'interface
 
-Captures prises le 2026-12-06 avec WebKit headless, viewport 1365×768.
-Les pages de documentation sont capturées en pleine hauteur.
+Captures prises le 2026-12-06 avec Chromium headless (Playwright), viewport
+1365×768. Les pages de documentation sont capturées en pleine hauteur.
 
 | Fichier | Contenu |
 |---|---|
