@@ -62,33 +62,37 @@ func (s *Server) peerSlotsFull() bool {
 	return len(s.peers) >= maxPeers
 }
 
+// peerUpdate is the result of upserting a peer.
+type peerUpdate struct {
+	key     string
+	found   bool
+	added   bool
+	changed PeerInfo
+}
+
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
-	key, found, added, changed := s.upsertPeer(addr, name, mode, peerCount)
-	s.logPeerChange(key, added, found, name, mode, peerCount, addr)
-	s.publishPeerChange(found, added, changed)
-	return found
+	update := s.upsertPeer(addr, name, mode, peerCount)
+	s.logPeerChange(update, name, mode, peerCount, addr)
+	s.publishPeerChange(update)
+	return update.found
 }
 
 // upsertPeer updates an existing peer or adds a new one.
-// Returns (key, found, added, changed PeerInfo).
-func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int) (string, bool, bool, PeerInfo) {
+func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int) peerUpdate {
 	peerCount = clampPeerCount(peerCount)
 	if name == "" && mode == "" {
-		return "", false, false, PeerInfo{}
+		return peerUpdate{}
 	}
 	if name != "" {
 		if err := ValidateName(name); err != nil {
 			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
-			return "", false, false, PeerInfo{}
+			return peerUpdate{}
 		}
 	}
 
 	s.mu.Lock()
 	now := time.Now()
-	var key string
-	found := false
-	added := false
-	var changed PeerInfo
+	update := peerUpdate{}
 	for peerAddr, peer := range s.peers {
 		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
 			oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
@@ -105,11 +109,11 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 			peer.lastActivity = now
 			peer.missed = 0
 			peer.pingJitter = s.newPingJitter()
-			key, found = peerAddr, true
+			update.key, update.found = peerAddr, true
 			if oldName != peer.name || oldMode != peer.mode ||
 				oldCount != peer.peerCount || !wasConnected {
-				changed = PeerInfo{
-					Address:   key,
+				update.changed = PeerInfo{
+					Address:   update.key,
 					Name:      peer.name,
 					Mode:      peer.mode,
 					PeerCount: peer.peerCount,
@@ -121,7 +125,7 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 			break
 		}
 	}
-	if !found && name != "" && len(s.peers) < maxPeers {
+	if !update.found && name != "" && len(s.peers) < maxPeers {
 		copied := &net.UDPAddr{
 			IP:   append(net.IP(nil), addr.IP...),
 			Port: addr.Port,
@@ -136,9 +140,9 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 			lastActivity: now,
 			pingJitter:   s.newPingJitter(),
 		}
-		key, found, added = addr.String(), true, true
-		changed = PeerInfo{
-			Address:   key,
+		update.key, update.found, update.added = addr.String(), true, true
+		update.changed = PeerInfo{
+			Address:   update.key,
 			Name:      name,
 			Mode:      mode,
 			PeerCount: peerCount,
@@ -146,17 +150,17 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 		s.connectedCount++
 	}
 	s.mu.Unlock()
-	return key, found, added, changed
+	return update
 }
 
 // logPeerChange logs peer addition or identification.
-func (s *Server) logPeerChange(key string, added, found bool, name, mode string, peerCount int, addr *net.UDPAddr) {
+func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount int, addr *net.UDPAddr) {
 	switch {
-	case added:
-		log.Info("peer discovered by HELLO", "peer", key, "name", name,
+	case update.added:
+		log.Info("peer discovered by HELLO", "peer", update.key, "name", name,
 			"mode", mode, "peers", peerCount)
-	case found:
-		log.Debug("peer identified", "peer", key, "name", name,
+	case update.found:
+		log.Debug("peer identified", "peer", update.key, "name", name,
 			"mode", mode, "peers", peerCount)
 	default:
 		log.Warn("HELLO from unknown peer ignored: peer limit reached",
@@ -166,9 +170,9 @@ func (s *Server) logPeerChange(key string, added, found bool, name, mode string,
 }
 
 // publishPeerChange publishes peer event if needed.
-func (s *Server) publishPeerChange(found, added bool, changed PeerInfo) {
-	if found && (added || changed.Address != "") {
-		s.publish(EventPeer, changed)
+func (s *Server) publishPeerChange(update peerUpdate) {
+	if update.found && (update.added || update.changed.Address != "") {
+		s.publish(EventPeer, update.changed)
 	}
 }
 
