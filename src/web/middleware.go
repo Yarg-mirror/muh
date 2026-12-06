@@ -78,9 +78,9 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	return true
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
+func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if err := json.NewEncoder(w).Encode(value); err != nil {
 		log.Error("web json encode error", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

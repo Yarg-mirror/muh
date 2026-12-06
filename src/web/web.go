@@ -37,7 +37,7 @@ type PeerLister interface {
 
 // LogSource returns the most recent JSON log records, oldest first.
 type LogSource interface {
-	Recent(n int) []json.RawMessage
+	Recent(limit int) []json.RawMessage
 }
 
 type messageRequest struct {
