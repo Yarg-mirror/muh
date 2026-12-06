@@ -143,3 +143,40 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 			"checksum", msg.Checksum)
 	}
 }
+
+// handleMSG stores the message, sends MSG_ACK, and marks delivered.
+func (s *Server) handleMSG(remote *net.UDPAddr, env *envelope.Envelope, buf []byte, bytesRead int) {
+	if env.Payload != nil && env.Sender != "" {
+		recipient := env.Recipient
+		if recipient == "" {
+			recipient = s.name
+		}
+		raw := append([]byte(nil), buf[:bytesRead]...)
+		s.recordIfChat(env.Sender, recipient, string(env.Payload),
+			env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
+		ackData, err := envelope.EncodeAck(env.Checksum)
+		if err != nil {
+			log.Error("failed to encode MSG_ACK payload", "remote", remote.String(), "error", err)
+			return
+		}
+		ackEnv := envelope.New(envelope.MSG_ACK)
+		ackEnv.Recipient = env.Sender
+		ackEnv.Payload = ackData
+		if err := s.send(remote, ackEnv); err != nil {
+			log.Error("failed to send MSG_ACK", "remote", remote.String(), "error", err)
+		} else {
+			log.Info("MSG_ACK sent", "remote", remote.String(), "checksum", env.Checksum)
+			s.markDelivered(env.Checksum)
+		}
+	}
+}
+
+// handleMSGACK marks the message as delivered.
+func (s *Server) handleMSGACK(env *envelope.Envelope) {
+	checksum, err := envelope.DecodeAck(env.Payload)
+	if err != nil {
+		log.Warn("invalid MSG_ACK payload", "error", err)
+		return
+	}
+	s.markDelivered(checksum)
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/log"
 )
 
 // DiscoverEndpoint asks a public uchat node for the source endpoint it
@@ -92,4 +93,25 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 	}
 	local := s.localAddressFor(remote)
 	return envelope.Fingerprint(local.String())
+}
+
+// handleEndpointQuery answers an ENDPOINT_QUERY with an ENDPOINT_REPLY.
+func (s *Server) handleEndpointQuery(remote *net.UDPAddr, env *envelope.Envelope) {
+	nonce, err := envelope.DecodeEndpointQuery(env.Payload)
+	if err != nil {
+		log.Warn("invalid endpoint query", "remote", remote.String(), "error", err)
+		return
+	}
+	payload, err := envelope.EncodeEndpointReply(nonce, remote.String())
+	if err != nil {
+		log.Warn("failed to encode endpoint reply", "remote", remote.String(), "error", err)
+		return
+	}
+	reply := envelope.New(envelope.ENDPOINT_REPLY)
+	reply.Payload = payload
+	if err := s.send(remote, reply); err != nil {
+		log.Error("failed to send endpoint reply", "remote", remote.String(), "error", err)
+		return
+	}
+	log.Debug("endpoint reply sent", "remote", remote.String(), "endpoint", remote.String())
 }
