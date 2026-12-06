@@ -10,15 +10,6 @@ import (
 	"github.com/kane/uchat/src/envelope"
 )
 
-func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
-	payload, err := envelope.EncodeHello(s.mode, s.name, s.advertisedPeerCount(remote))
-	if err != nil {
-		return fmt.Errorf("encode HELLO payload: %w", err)
-	}
-	env := envelope.New(typ)
-	env.Payload = payload
-	return s.send(remote, env)
-}
 
 func (s *Server) sendPeers(remote *net.UDPAddr, ack bool) error {
 	payload, err := envelope.EncodePeerList(
