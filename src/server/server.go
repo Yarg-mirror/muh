@@ -130,18 +130,19 @@ type peer struct {
 }
 
 type Server struct {
-	Port      int
-	Conn      *net.UDPConn
-	peers     map[string]*peer
-	recorder  Recorder
-	mu        sync.RWMutex
-	sinkMu    sync.RWMutex
-	sink      EventSink
-	stopCh    chan struct{}
-	once      sync.Once
-	name      string
-	mode      string
-	jitterMax time.Duration
+	Port       int
+	Conn       *net.UDPConn
+	peers      map[string]*peer
+	recorder   Recorder
+	mu         sync.RWMutex
+	sinkMu     sync.RWMutex
+	sink       EventSink
+	stopCh     chan struct{}
+	once       sync.Once
+	name       string
+	mode       string
+	jitterMax  time.Duration
+	advertised *net.UDPAddr
 }
 
 type Recorder interface {
@@ -246,7 +247,7 @@ func (s *Server) Serve() {
 				"remote", remote.String())
 			continue
 		}
-		localID := envelope.Fingerprint(s.localAddressFor(remote).String())
+		localID := s.endpointID(remote)
 		if env.RecipientID != ([16]byte{}) && env.RecipientID != localID {
 			log.Warn("recipient fingerprint mismatch, dropping message",
 				"remote", remote.String())
@@ -1014,8 +1015,31 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	}
 }
 
-// endpointID fingerprints the local endpoint as seen by remote.
+// SetAdvertise sets the public endpoint used in envelope fingerprints. It is
+// for nodes behind a NAT, a 1:1 NAT or a container port mapping.
+func (s *Server) SetAdvertise(endpoint string) error {
+	addr, err := net.ResolveUDPAddr("udp", endpoint)
+	if err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
+	}
+	if !validPeerTarget(addr) {
+		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
+	}
+	copied := &net.UDPAddr{
+		IP:   append(net.IP(nil), addr.IP...),
+		Port: addr.Port,
+		Zone: addr.Zone,
+	}
+	s.advertised = copied
+	return nil
+}
+
+// endpointID fingerprints the advertised endpoint when configured, otherwise
+// the local endpoint as seen by remote.
 func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
+	if s.advertised != nil {
+		return envelope.Fingerprint(s.advertised.String())
+	}
 	return envelope.Fingerprint(s.localAddressFor(remote).String())
 }
 

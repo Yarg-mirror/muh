@@ -211,6 +211,35 @@ func TestConnectRejectsUnusableTargets(t *testing.T) {
 	}
 }
 
+func TestSetAdvertise(t *testing.T) {
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+
+	const endpoint = "203.0.113.10:34568"
+	if err := srv.SetAdvertise(endpoint); err != nil {
+		t.Fatalf("SetAdvertise failed: %v", err)
+	}
+	want := envelope.Fingerprint(endpoint)
+	got := srv.endpointID(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59999})
+	if got != want {
+		t.Fatalf("endpoint fingerprint = %x, want %x", got, want)
+	}
+
+	for _, invalid := range []string{
+		"not-a-peer",
+		"127.0.0.1:0",
+		"0.0.0.0:34568",
+		"224.0.0.1:34568",
+	} {
+		if err := srv.SetAdvertise(invalid); !errors.Is(err, ErrInvalidPeerAddress) {
+			t.Fatalf("SetAdvertise(%q) = %v, want ErrInvalidPeerAddress", invalid, err)
+		}
+	}
+}
+
 func TestConnectRejectsSelf(t *testing.T) {
 	srv, err := New(0, nil, "alice", ModeNode)
 	if err != nil {

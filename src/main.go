@@ -39,6 +39,7 @@ type config struct {
 	apiOnly      bool
 	headless     bool
 	name         string
+	advertise    string
 }
 
 func main() {
@@ -83,6 +84,11 @@ func run(cfg config, logStore *log.Store) error {
 		return fmt.Errorf("create server: %w", err)
 	}
 	defer srv.Close()
+	if cfg.advertise != "" {
+		if err := srv.SetAdvertise(cfg.advertise); err != nil {
+			return fmt.Errorf("invalid advertise endpoint: %w", err)
+		}
+	}
 
 	var webServer *http.Server
 	if !cfg.headless {
@@ -148,6 +154,7 @@ func parseFlags() config {
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
 	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
+	advertise := flag.String("advertise", "", "public UDP endpoint to advertise (ip:port)")
 	flag.Parse()
 	if *ping < pingMinimalInterval {
 		*ping = pingMinimalInterval
@@ -172,6 +179,7 @@ func parseFlags() config {
 		apiOnly:      *apiOnly,
 		headless:     *headless,
 		name:         *name,
+		advertise:    *advertise,
 	}
 }
 
