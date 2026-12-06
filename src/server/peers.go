@@ -63,14 +63,23 @@ func (s *Server) peerSlotsFull() bool {
 }
 
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
+	key, found, added, changed := s.upsertPeer(addr, name, mode, peerCount)
+	s.logPeerChange(key, added, found, name, mode, peerCount, addr)
+	s.publishPeerChange(found, added, changed)
+	return found
+}
+
+// upsertPeer updates an existing peer or adds a new one.
+// Returns (key, found, added, changed PeerInfo).
+func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int) (string, bool, bool, PeerInfo) {
 	peerCount = clampPeerCount(peerCount)
 	if name == "" && mode == "" {
-		return false
+		return "", false, false, PeerInfo{}
 	}
 	if name != "" {
 		if err := ValidateName(name); err != nil {
 			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
-			return false
+			return "", false, false, PeerInfo{}
 		}
 	}
 
@@ -133,7 +142,11 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 		}
 	}
 	s.mu.Unlock()
+	return key, found, added, changed
+}
 
+// logPeerChange logs peer addition or identification.
+func (s *Server) logPeerChange(key string, added, found bool, name, mode string, peerCount int, addr *net.UDPAddr) {
 	switch {
 	case added:
 		log.Info("peer discovered by HELLO", "peer", key, "name", name,
@@ -146,12 +159,14 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) 
 			"remote", addr.String(), "name", name, "mode", mode,
 			"peers", peerCount)
 	}
+}
+
+// publishPeerChange publishes peer event if needed.
+func (s *Server) publishPeerChange(found, added bool, changed PeerInfo) {
 	if found && (added || changed.Address != "") {
 		s.publish(EventPeer, changed)
 	}
-	return found
 }
-
 // dropPeer removes a peer and publishes the remaining list when it was
 // connected. Pending peers are invisible and only stop being retried.
 func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
