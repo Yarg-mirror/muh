@@ -5,6 +5,7 @@ import (
 	"github.com/kane/uchat/src/log"
 	"net"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/store"
@@ -15,6 +16,9 @@ import (
 func (s *Server) SendMsg(server string, msg string) error {
 	if msg == "" {
 		return fmt.Errorf("message must not be empty")
+	}
+	if !utf8.ValidString(msg) {
+		return fmt.Errorf("message must be valid UTF-8")
 	}
 	if len(msg) > envelope.BinaryMaxPayload {
 		return fmt.Errorf("message exceeds max payload size %d",
@@ -153,6 +157,10 @@ func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 // handleMsg stores the message, sends MSG_ACK, and marks delivered.
 func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	if env.Payload != nil && env.Sender != "" {
+		if !utf8.Valid(env.Payload) {
+			log.Warn("invalid UTF-8 MSG payload ignored", "remote", remote.String())
+			return
+		}
 		recipient := env.Recipient
 		if recipient == "" {
 			recipient = s.name
