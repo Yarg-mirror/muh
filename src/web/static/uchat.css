@@ -506,7 +506,8 @@ body.chat-page {
 }
 
 .peer-item.all {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr;
+  text-align: center;
   color: var(--accent);
   font-weight: 600;
 }

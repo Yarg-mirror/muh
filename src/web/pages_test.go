@@ -173,6 +173,20 @@ func TestWebDocsPage(t *testing.T) {
 	}
 }
 
+func TestWebI18nTranslatesAllMessages(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+	req := httptest.NewRequest(http.MethodGet, "/i18n.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("i18n.js status: got %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"chat.all_messages": "Tous les messages"`) {
+		t.Fatal("i18n.js missing French all-messages translation")
+	}
+}
+
 func TestWebSharedCSS(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
@@ -197,6 +211,10 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, "background: var(--error)") ||
 		!strings.Contains(body, "background: var(--ok)") {
 		t.Fatal("uchat.css missing delivery dot colors")
+	}
+	if !strings.Contains(body, ".peer-item.all") ||
+		!strings.Contains(body, "text-align: center") {
+		t.Fatal("uchat.css missing centered all-messages item")
 	}
 }
 

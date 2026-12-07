@@ -253,6 +253,7 @@
 
   function createMessageElement(message) {
     const outgoing = Boolean(localName) && message.sender === localName;
+    const allView = !selectedPeer();
     const item = document.createElement('li');
     item.className = outgoing ? 'msg outgoing' : 'msg';
 
@@ -261,7 +262,9 @@
 
     const sender = document.createElement('span');
     sender.className = 'sender';
-    sender.textContent = message.sender;
+    sender.textContent = allView && outgoing && message.recipient
+      ? message.sender + ' → ' + message.recipient
+      : message.sender;
 
     let delivery = null;
     if (outgoing) {

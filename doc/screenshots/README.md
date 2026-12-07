@@ -5,6 +5,7 @@ Les pages de documentation sont capturées en pleine hauteur.
 
 | Fichier | Contenu |
 |---|---|
+| `chat-all.png` | Vue globale : messages envoyés affichés avec `expéditeur → destinataire`, pastilles d’état et composer désactivé. Le nœud headless est masqué. |
 | `chat-live.png` | Nouvelle disposition : sidebar des pairs, `bob` sélectionné et composer rempli. Messages sortants alignés à droite avec pastille verte/rouge, horodatages mêlant aujourd’hui et jours précédents. Le nœud headless est masqué. |
 | `chat-delivered.png` | Message envoyé et acquitté (pastille verte) dans la vue filtrée sur `bob`. |
 | `logs-live.png` | Page de logs alimentée par SSE. |

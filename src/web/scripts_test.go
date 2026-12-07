@@ -114,6 +114,25 @@ func TestWebChatScriptMarksOutgoingMessages(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"const allView = !selectedPeer()",
+		"message.sender + ' → ' + message.recipient",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
