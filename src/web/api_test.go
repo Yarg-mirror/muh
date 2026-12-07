@@ -146,6 +146,26 @@ func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
 	}
 }
 
+func TestWebAPIRejectsTrailingJSON(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	bodies := []string{
+		`{"address":"127.0.0.1:59999"}{"address":"127.0.0.1:59998"}`,
+		`{"address":"127.0.0.1:59999"} garbage`,
+	}
+	for _, body := range bodies {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
+			strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("body %q: status = %d, want 400", body, rec.Code)
+		}
+	}
+}
+
 func TestWebAPIPeerInvalidAddress(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
