@@ -36,6 +36,9 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 	if limit > 0 {
 		query += " LIMIT ?"
 		args = append(args, limit)
+	} else if offset > 0 {
+		// SQLite requires LIMIT when OFFSET is present.
+		query += " LIMIT -1"
 	}
 	if offset > 0 {
 		query += " OFFSET ?"

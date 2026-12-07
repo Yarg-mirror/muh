@@ -92,6 +92,37 @@ func TestStoreMessagesDesc(t *testing.T) {
 	}
 }
 
+func TestStoreMessagesOffsetWithoutLimit(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer messageStore.Close()
+
+	for i := range 3 {
+		if _, _, err := messageStore.Record("alice", "bob",
+			fmt.Sprintf("m%d", i), fmt.Sprintf("checksum-%d", i), "", nil); err != nil {
+			t.Fatalf("record message %d: %v", i, err)
+		}
+	}
+
+	msgs, err := messageStore.Messages(0, 1)
+	if err != nil {
+		t.Fatalf("messages offset: %v", err)
+	}
+	if len(msgs) != 2 || msgs[0].Message != "m1" || msgs[1].Message != "m2" {
+		t.Fatalf("offset messages = %+v, want m1, m2", msgs)
+	}
+
+	msgs, err = messageStore.MessagesDesc(0, 1)
+	if err != nil {
+		t.Fatalf("messages desc offset: %v", err)
+	}
+	if len(msgs) != 2 || msgs[0].Message != "m1" || msgs[1].Message != "m0" {
+		t.Fatalf("desc offset messages = %+v, want m1, m0", msgs)
+	}
+}
+
 func TestStoreRecordsUniqueChecksums(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.db")
