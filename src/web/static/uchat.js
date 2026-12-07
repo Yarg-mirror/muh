@@ -387,14 +387,15 @@
 
   function markMessageFailed(checksum) {
     let receivedAt = '';
-    let state = 'retrying';
+    let state = null;
     for (const message of allMessages) {
-      if (message.checksum === checksum && !message.delivered) {
-        message.failed = true;
-        receivedAt = message.received_at;
-        state = deliveryState(message);
-      }
+      if (message.checksum !== checksum) continue;
+      if (message.delivered) return;
+      message.failed = true;
+      receivedAt = message.received_at;
+      state = deliveryState(message);
     }
+    if (!state) return;
     const entry = messageIndex.get(checksum);
     if (entry && entry.delivery) {
       setDelivery(entry.delivery, state, checksum, receivedAt);

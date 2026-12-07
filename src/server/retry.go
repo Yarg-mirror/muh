@@ -60,15 +60,15 @@ func (s *Server) retryAck(checksum string) {
 // liveness ticker to avoid another goroutine and lifecycle.
 func (s *Server) retryDue(now time.Time) {
 	s.retryMu.Lock()
-	due := make([]string, 0, len(s.retries))
+	dueChecksums := make([]string, 0, len(s.retries))
 	for checksum, entry := range s.retries {
 		if !now.Before(entry.nextAt) {
-			due = append(due, checksum)
+			dueChecksums = append(dueChecksums, checksum)
 		}
 	}
 	s.retryMu.Unlock()
 
-	for _, checksum := range due {
+	for _, checksum := range dueChecksums {
 		s.retryMu.Lock()
 		entry, ok := s.retries[checksum]
 		if !ok || now.Before(entry.nextAt) {

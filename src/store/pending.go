@@ -11,7 +11,7 @@ import (
 func (s *Store) Pending(sender, recipient, address string) ([]Message, error) {
 	const query = `SELECT ` + messageColumns + `
 		FROM message
-		WHERE delivered = 0 AND checksum <> '' AND sender = ?
+		WHERE delivered = 0 AND failed = 0 AND checksum <> '' AND sender = ?
 			AND (recipient = ? OR recipient = ?)
 		ORDER BY received_at ASC, id ASC`
 	rows, err := s.db.Query(query, sender, recipient, address)

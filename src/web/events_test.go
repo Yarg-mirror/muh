@@ -93,6 +93,30 @@ func TestBrokerPublishSubscribe(t *testing.T) {
 	unsubscribe()
 }
 
+func TestBrokerForwardsMessageFailed(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+
+	events, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	defer unsubscribe()
+
+	broker.Publish(Event{
+		Type: server.EventMessageFailed,
+		Data: json.RawMessage(`{"checksum":"sum","delivered":false}`),
+	})
+	select {
+	case event := <-events:
+		if event.Type != server.EventMessageFailed {
+			t.Fatalf("event type = %q", event.Type)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("failure event not delivered")
+	}
+}
+
 func TestBrokerRefusesFifthStream(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()

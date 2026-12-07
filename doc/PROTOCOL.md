@@ -83,15 +83,16 @@ L'interface affiche :
 - **rouge** : retry abandonné (`failed = true`) ;
 - **vert** : message livré.
 
-Un message échoué reste `delivered = 0` : une nouvelle reprise après handshake
-peut le retenter, et il repasse au vert si un ACK arrive.
+Un message échoué reste `delivered = 0`, mais il est exclu de la reprise
+automatique après handshake : il reste rouge jusqu'à un ACK tardif ou un
+nouvel envoi explicite.
 
 ## Limites restantes
 
 - `Seq` vaut toujours `0` ; l'ordre d'affichage reste basé sur `received_at`.
 - L'état de retry n'est pas persisté au redémarrage : la base conserve
-  seulement `delivered`, `failed` et l'enveloppe brute, et un handshake peut
-  relancer la reprise.
+  seulement `delivered`, `failed` et l'enveloppe brute. Un handshake rejoue les
+  messages non livrés et non échoués.
 - Il n'y a pas encore de fenêtre par pair : un pair très sollicité peut
   recevoir plusieurs retries rapprochés.
 - Pas de NACK : un trou de séquence ne déclenche pas de renvoi ciblé.

@@ -98,6 +98,29 @@ func TestWebAPIMessages(t *testing.T) {
 	}
 }
 
+func TestWebAPIMessagesExposeFailed(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	if _, _, err := messageStore.Record("alice", "bob", "hello", "sum", "", nil); err != nil {
+		t.Fatalf("record message: %v", err)
+	}
+	if _, err := messageStore.Fail("sum"); err != nil {
+		t.Fatalf("fail message: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/messages", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	var msgs []store.Message
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode messages: %v", err)
+	}
+	if len(msgs) != 1 || !msgs[0].Failed || msgs[0].Delivered {
+		t.Fatalf("failed state not exposed: %+v", msgs)
+	}
+}
+
 func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

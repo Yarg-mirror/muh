@@ -209,6 +209,12 @@ func TestStorePending(t *testing.T) {
 	if _, _, err := messageStore.Record("alice", "carol", "other", "sum4", "", raw); err != nil {
 		t.Fatalf("record other failed: %v", err)
 	}
+	if _, _, err := messageStore.Record("alice", "bob", "failed", "sum5", "", raw); err != nil {
+		t.Fatalf("record failed: %v", err)
+	}
+	if _, err := messageStore.Fail("sum5"); err != nil {
+		t.Fatalf("fail failed: %v", err)
+	}
 
 	pending, err := messageStore.Pending("alice", "bob", "127.0.0.1:9999")
 	if err != nil {

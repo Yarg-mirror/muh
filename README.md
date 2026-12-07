@@ -123,8 +123,8 @@ Un message envoyé non acquitté est retenté en mémoire avec le checksum comme
 clé : premières tentatives après 2 s, 4 s puis 8 s, avec trois retransmissions
 maximum. Un `MSG_ACK` arrête le retry. Après la dernière tentative et un court
 délai de grâce, le message passe à `failed=true` et l'interface affiche une
-pastille rouge ; `failed` est remis à `false` si un accusé arrive plus tard. Une
-reprise après handshake peut également retenter un message échoué.
+pastille rouge ; `failed` est remis à `false` si un accusé arrive plus tard. Un
+message échoué n'est plus rejoué automatiquement lors d'un handshake.
 
 ## Interface web
 
@@ -163,11 +163,13 @@ En `-api-only`, toute route hors `/api/` renvoie `404`, y compris `/docs.html`,
 
 `GET /api/v1/events` ouvre un flux `text/event-stream` : `peers` à l'ouverture
 et après chaque retrait (liste complète), puis les événements `message`,
-`message_ack`, `peer`, `log` et un `heartbeat` toutes les 15 secondes.
+`message_ack`, `message_failed`, `peer`, `log` et un `heartbeat` toutes les
+15 secondes.
 
 Les rafales `peer` et `log` sont coalescées côté serveur ; côté navigateur, les
 pairs sont regroupés à 250 ms et les logs suivent la cadence de rendu choisie.
-Les `message` restent immédiats. Un nœud accepte au plus **4 flux SSE**
+Les `message`, `message_ack` et `message_failed` restent immédiats. Un nœud
+accepte au plus **4 flux SSE**
 simultanés ; au-delà, la réponse est `503`. Le flux ne remplace pas les routes
 REST, qui restent la source de vérité : si `EventSource` échoue, la page
 propose un rafraîchissement manuel avec un polling de secours de 60 secondes.

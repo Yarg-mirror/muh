@@ -148,6 +148,7 @@ func TestWebChatScriptShowsRetryStates(t *testing.T) {
 		"'failed'",
 		"'message_failed'",
 		"markMessageFailed",
+		"if (message.delivered) return",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("uchat.js missing %q", want)
