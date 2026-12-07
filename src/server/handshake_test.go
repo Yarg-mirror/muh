@@ -66,6 +66,52 @@ func TestServerClampsHelloPeerCount(t *testing.T) {
 	}
 }
 
+func TestServerIgnoresRejectFromUnknownPeer(t *testing.T) {
+	srv, err := server.New(0, nil, "alice", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+
+	client, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen client: %v", err)
+	}
+	defer client.Close()
+
+	payload, err := envelope.EncodeReject(envelope.RejectUnknownPeer)
+	if err != nil {
+		t.Fatalf("encode reject: %v", err)
+	}
+	reject := envelope.New(envelope.REJECT)
+	reject.Payload = payload
+	reject.SenderID = envelope.Fingerprint(client.LocalAddr().String())
+	data, err := reject.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal reject: %v", err)
+	}
+
+	addr, err := net.ResolveUDPAddr("udp", serverAddress(srv))
+	if err != nil {
+		t.Fatalf("resolve server: %v", err)
+	}
+	if _, err := client.WriteToUDP(data, addr); err != nil {
+		t.Fatalf("send reject: %v", err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	buf := make([]byte, 65535)
+	if _, _, err := client.ReadFromUDP(buf); err == nil {
+		t.Fatal("unknown peer's REJECT was answered with another REJECT")
+	}
+	if peers := srv.PeerInfos(); len(peers) != 0 {
+		t.Fatalf("unknown REJECT created a peer: %+v", peers)
+	}
+}
+
 func TestServerHelloHandshake(t *testing.T) {
 	alice, err := server.New(0, nil, "alice", server.ModeNode)
 	if err != nil {

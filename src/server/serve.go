@@ -92,7 +92,11 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 		return false
 	}
 	if !known && env.Type != envelope.HELLO {
-		s.sendReject(remote, envelope.RejectUnknownPeer)
+		if env.Type == envelope.REJECT {
+			log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
+		} else {
+			s.sendReject(remote, envelope.RejectUnknownPeer)
+		}
 		return false
 	}
 	return true
