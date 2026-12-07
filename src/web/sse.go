@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 )
 
@@ -28,6 +29,8 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 	}
 	events, unsubscribe, ok := b.Subscribe()
 	if !ok {
+		log.Warn("event stream refused", "remote", r.RemoteAddr,
+			"limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
 		return
 	}

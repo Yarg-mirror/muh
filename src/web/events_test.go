@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 )
@@ -231,6 +233,11 @@ func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 }
 
 func TestEventStreamRefusesFifthClient(t *testing.T) {
+	logStore := log.NewStore(log.HistorySize)
+	previousLogger := log.Default()
+	log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "debug"))
+	defer log.SetDefault(previousLogger)
+
 	broker := NewBroker()
 	defer broker.Close()
 	peers := &fakePeers{}
@@ -255,6 +262,16 @@ func TestEventStreamRefusesFifthClient(t *testing.T) {
 	webServer.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+	found := false
+	for _, record := range logStore.Recent(0) {
+		if strings.Contains(string(record), "event stream refused") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("refused event stream was not logged")
 	}
 }
 
