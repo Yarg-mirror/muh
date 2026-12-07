@@ -23,6 +23,7 @@ type config struct {
 	bootstrap        string
 	pingInterval     time.Duration
 	webPort          int
+	webAddr          string
 	dbPath           string
 	logLevel         string
 	apiOnly          bool
@@ -47,6 +48,8 @@ func parseFlags() config {
 	pingInterval := flag.Duration("ping-interval", pingDefaultInterval,
 		"interval between ping messages")
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
+	webAddr := flag.String("web-addr", "127.0.0.1",
+		"HTTP web server listen address (0.0.0.0 for all interfaces)")
 	dbPath := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDbPath))
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
@@ -77,6 +80,7 @@ func parseFlags() config {
 		bootstrap:        *bootstrap,
 		pingInterval:     *pingInterval,
 		webPort:          *webPort,
+		webAddr:          *webAddr,
 		dbPath:           *dbPath,
 		logLevel:         *logLevel,
 		apiOnly:          *apiOnly,

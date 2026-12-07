@@ -68,6 +68,8 @@
           <code>Content-Type: application/json</code> et un corps JSON valide.</li>
         <li>Le corps HTTP est limité à 1 Mio.</li>
         <li>Aucun en-tête CORS permissif n'est envoyé.</li>
+        <li>Le serveur HTTP écoute sur <code>127.0.0.1</code> par défaut ;
+          utiliser <code>-web-addr 0.0.0.0</code> pour l'exposer au réseau.</li>
         <li>La CSP autorise uniquement les scripts et styles servis par le nœud
           lui-même.</li>
         <li>Un message texte est limité à <code>1150</code> octets, la taille

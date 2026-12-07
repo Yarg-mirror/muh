@@ -198,7 +198,8 @@ make build
 
 ### Lancer un nœud
 
-Sur le port 34568, sans pair, web sur 8080 (nom aléatoire de 16 caractères) :
+Sur le port 34568, sans pair, web sur `127.0.0.1:8080` (nom aléatoire de
+16 caractères) :
 
 ```bash
 ./bin/uchat -port 34568 -name alice
@@ -277,6 +278,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 | `-bootstrap` | vide | pairs bootstrap (`ip:port`, virgules ou espaces) |
 | `-ping-interval` | `120s` | intervalle des pings (minimum 25s) |
 | `-web-port` | `8080` | port du serveur HTTP |
+| `-web-addr` | `127.0.0.1` | adresse d'écoute HTTP (`0.0.0.0` pour toutes les interfaces) |
 | `-db` | à côté du binaire | chemin de la base SQLite |
 | `-advertise` | vide | endpoint UDP public annoncé (`ip:port`) |
 | `-stun` | vide | observateur uchat pour découvrir l'endpoint (`ip:port`) |

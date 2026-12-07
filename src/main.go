@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -104,7 +105,8 @@ func startWebServer(cfg config, udpServer *server.Server, messageStore *store.St
 	logStore.SetObserver(func(record json.RawMessage) {
 		broker.Publish(web.Event{Type: server.EventLog, Data: record})
 	})
-	return web.Start(fmt.Sprintf(":%d", cfg.webPort), udpServer, messageStore,
+	addr := net.JoinHostPort(cfg.webAddr, strconv.Itoa(cfg.webPort))
+	return web.Start(addr, udpServer, messageStore,
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
