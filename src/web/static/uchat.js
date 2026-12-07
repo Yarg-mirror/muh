@@ -231,7 +231,8 @@
 
   async function refreshMessages() {
     try {
-      render(await loadJSON('/api/v1/messages'));
+      const messages = await loadJSON('/api/v1/messages?order=desc&limit=50');
+      render(messages.reverse());
     } catch (err) {
       // keep showing the last known feed
     }

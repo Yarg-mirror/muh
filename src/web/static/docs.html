@@ -91,8 +91,10 @@
             <td><code>GET</code></td>
             <td><code>/api/v1/messages</code></td>
             <td>Liste des messages stockés. Paramètres optionnels
-              <code>limit</code> (défaut 50, plafond 200) et <code>offset</code>
-              (défaut 0).
+              <code>limit</code> (défaut 50, plafond 200),
+              <code>offset</code> (défaut 0) et <code>order</code>
+              (<code>asc</code> par défaut, <code>desc</code> pour les plus
+              récents d'abord).
               Le champ <code>raw_envelope</code> n'est jamais exposé.</td>
           </tr>
           <tr>

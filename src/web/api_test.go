@@ -110,6 +110,18 @@ func TestWebAPIMessagesLimitAndOffset(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("offset page = %d messages, want 1", len(msgs))
 	}
+
+	req = httptest.NewRequest(http.MethodGet,
+		"/api/v1/messages?order=desc&limit=2", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	msgs = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatalf("decode desc messages: %v", err)
+	}
+	if len(msgs) != 2 || msgs[0].Message != "m200" || msgs[1].Message != "m199" {
+		t.Fatalf("desc page = %+v, want m200, m199", msgs)
+	}
 }
 
 func TestWebAPIPeerInvalidAddress(t *testing.T) {

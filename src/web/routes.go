@@ -8,6 +8,7 @@ import (
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
 )
 
 // apiHandler groups the dependencies of the HTTP API handlers.
@@ -45,7 +46,15 @@ func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 			offset = value
 		}
 	}
-	msgs, err := handler.messages.Messages(limit, offset)
+	var (
+		msgs []store.Message
+		err  error
+	)
+	if r.URL.Query().Get("order") == "desc" {
+		msgs, err = handler.messages.MessagesDesc(limit, offset)
+	} else {
+		msgs, err = handler.messages.Messages(limit, offset)
+	}
 	if err != nil {
 		log.Error("web api messages error", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -29,6 +29,9 @@ func (fakeSender) SendMsg(string, string) error { return nil }
 type fakeMessages struct{}
 
 func (fakeMessages) Messages(int, int) ([]store.Message, error) { return nil, nil }
+func (fakeMessages) MessagesDesc(int, int) ([]store.Message, error) {
+	return nil, nil
+}
 
 type fakeLogs struct{}
 

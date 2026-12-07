@@ -15,9 +15,23 @@ const messageColumns = "id, received_at, sent_at, sender, recipient, message, " 
 // optional limit and offset pagination. If limit is <= 0,
 // all remaining messages are returned.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
+	return s.messages(limit, offset, false)
+}
+
+// MessagesDesc returns stored messages newest first with the same pagination
+// rules as Messages.
+func (s *Store) MessagesDesc(limit, offset int) ([]Message, error) {
+	return s.messages(limit, offset, true)
+}
+
+func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) {
+	direction := "ASC"
+	if descending {
+		direction = "DESC"
+	}
 	query := `SELECT ` + messageColumns + `
 		FROM message
-		ORDER BY received_at ASC, id ASC`
+		ORDER BY received_at ` + direction + `, id ` + direction
 	var args []any
 	if limit > 0 {
 		query += " LIMIT ?"

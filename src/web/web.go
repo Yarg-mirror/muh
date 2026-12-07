@@ -30,6 +30,7 @@ type Sender interface {
 // MessageLister lists stored messages with optional pagination.
 type MessageLister interface {
 	Messages(limit, offset int) ([]store.Message, error)
+	MessagesDesc(limit, offset int) ([]store.Message, error)
 }
 
 // PeerLister lists known peer addresses.

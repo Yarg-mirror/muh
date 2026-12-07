@@ -131,7 +131,7 @@ Pages et assets embarqués :
 
 API :
 
-- `GET /api/v1/messages?limit=&offset=` — messages paginés (50 par défaut, 200 maximum) ;
+- `GET /api/v1/messages?limit=&offset=&order=` — messages paginés (50 par défaut, 200 maximum) ; `order=desc` renvoie les plus récents d'abord ;
 - `GET /api/v1/peers` — pairs connectés ;
 - `GET /api/v1/logs` — 80 derniers événements de log ;
 - `GET /api/v1/events` — flux SSE ;

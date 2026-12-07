@@ -69,6 +69,29 @@ func TestStoreRecordAndMessages(t *testing.T) {
 	}
 }
 
+func TestStoreMessagesDesc(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer messageStore.Close()
+
+	for i := range 3 {
+		if _, _, err := messageStore.Record("alice", "bob",
+			fmt.Sprintf("m%d", i), fmt.Sprintf("checksum-%d", i), "", nil); err != nil {
+			t.Fatalf("record message %d: %v", i, err)
+		}
+	}
+
+	msgs, err := messageStore.MessagesDesc(2, 0)
+	if err != nil {
+		t.Fatalf("messages desc: %v", err)
+	}
+	if len(msgs) != 2 || msgs[0].Message != "m2" || msgs[1].Message != "m1" {
+		t.Fatalf("desc messages = %+v, want m2, m1", msgs)
+	}
+}
+
 func TestStoreRecordsUniqueChecksums(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.db")
