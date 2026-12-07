@@ -1,7 +1,8 @@
 # Captures de l'interface
 
-Captures prises le 2026-12-07 avec Chromium headless, viewport 1365×768.
-Les pages de documentation sont capturées en pleine hauteur.
+Captures prises le 2026-12-07 avec Chromium headless, viewport 1365×768,
+avec l’interface en français (`fr-FR`). Les pages de documentation sont
+capturées en pleine hauteur.
 
 | Fichier | Contenu |
 |---|---|
