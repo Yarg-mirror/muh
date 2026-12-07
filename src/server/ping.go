@@ -18,7 +18,9 @@ func (s *Server) StartPing(interval time.Duration) {
 		"hello_retry", helloRetryInterval.String(),
 		"hello_retries", maxHelloRetries,
 		"ping_jitter", s.jitterMax.String())
+	s.pingWG.Add(1)
 	go func() {
+		defer s.pingWG.Done()
 		ticker := time.NewTicker(pingCheckInterval)
 		defer ticker.Stop()
 		for {

@@ -9,6 +9,15 @@ import (
 )
 
 func (s *Server) Serve() {
+	s.serveMu.Lock()
+	if s.closed || s.serving {
+		s.serveMu.Unlock()
+		return
+	}
+	s.serving = true
+	s.serveMu.Unlock()
+	defer close(s.serveDone)
+
 	log.Info("UDP server listen loop started", "port", s.Port)
 	buffer := make([]byte, maxUDPPayload)
 	for {

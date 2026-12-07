@@ -60,6 +60,11 @@ type Server struct {
 	sink           EventSink
 	stopCh         chan struct{}
 	once           sync.Once
+	pingWG         sync.WaitGroup
+	serveMu        sync.Mutex
+	serveDone      chan struct{}
+	closed         bool
+	serving        bool
 	name           string
 	mode           string
 	jitterMax      time.Duration

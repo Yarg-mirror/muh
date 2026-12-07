@@ -27,6 +27,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		peers:     make(map[string]*peer),
 		store:     store,
 		stopCh:    make(chan struct{}),
+		serveDone: make(chan struct{}),
 		name:      name,
 		mode:      mode,
 		jitterMax: defaultPingJitterMax,
@@ -113,11 +114,21 @@ func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
 }
 
 func (s *Server) Close() error {
-	if err := s.Conn.Close(); err != nil {
+	s.serveMu.Lock()
+	s.closed = true
+	serving := s.serving
+	s.serveMu.Unlock()
+
+	err := s.Conn.Close()
+	s.once.Do(func() { close(s.stopCh) })
+	s.pingWG.Wait()
+	if serving {
+		<-s.serveDone
+	}
+	if err != nil {
 		log.Error("failed to close UDP connection", "port", s.Port, "error", err)
 		return err
 	}
-	s.once.Do(func() { close(s.stopCh) })
 	log.Info("UDP server closed", "port", s.Port)
 	return nil
 }
