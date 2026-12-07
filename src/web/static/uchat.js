@@ -32,46 +32,97 @@
   }
 
   let peerList = [];
+  let selectedAddress = null;
   let peerRenderTimer = 0;
 
-  function renderPeers(peers) {
-    const peerSelect = document.getElementById('peer');
-    const statusElement = document.getElementById('status');
-    const selectedAddress = peerSelect.value;
-    peerSelect.textContent = '';
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.disabled = true;
-    placeholder.textContent = t('chat.choose_peer', 'Choose a peer…');
-    peerSelect.appendChild(placeholder);
-    for (const peer of peers) {
-      const label = peer.name || peer.address;
-      const option = document.createElement('option');
-      option.value = peer.address;
-      option.dataset.label = label;
-      option.textContent = label;
-      option.title = peer.address;
-      if (peer.mode) {
-        option.title += ' · ' + peer.mode;
-      }
-      peerSelect.appendChild(option);
-    }
-    const selectedOption = Array.from(peerSelect.options)
-      .find(option => option.value === selectedAddress);
-    if (selectedOption) {
-      peerSelect.value = selectedAddress;
-    } else {
-      placeholder.selected = true;
-    }
-    const noPeers = t('chat.no_peers', 'No known peers yet.');
+  function visiblePeers() {
+    return peerList.filter(peer => peer.mode !== 'headless');
+  }
+
+  function selectedPeer() {
+    return visiblePeers().find(peer => peer.address === selectedAddress) || null;
+  }
+
+  function peerPort(peer) {
+    const colon = peer.address.lastIndexOf(':');
+    return colon >= 0 ? Number(peer.address.slice(colon + 1)) : 0;
+  }
+
+  function renderPeerList() {
+    const list = document.getElementById('peer-list');
+    const count = document.getElementById('peer-count');
+    if (!list) return;
+
+    const peers = visiblePeers();
+    if (count) count.textContent = String(peers.length);
+    list.textContent = '';
+
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'peer-item all';
+    if (!selectedPeer()) all.classList.add('selected');
+    all.addEventListener('click', () => selectPeer(null));
+    const allName = document.createElement('span');
+    allName.className = 'peer-name';
+    allName.textContent = t('chat.all_messages', 'All messages');
+    all.appendChild(allName);
+    list.appendChild(all);
+
     if (!peers.length) {
-      statusElement.textContent = noPeers;
-      statusElement.className = 'status error';
-    } else if (statusElement.textContent === noPeers) {
-      statusElement.textContent = '';
-      statusElement.className = 'status';
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = t(
+        'chat.no_chat_peers',
+        'No peers available for chat.'
+      );
+      list.appendChild(empty);
+      return;
     }
-    peerSelect.dispatchEvent(new Event('change'));
+
+    for (const peer of peers) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'peer-item';
+      button.title = peer.address;
+      if (peer.address === selectedAddress) {
+        button.classList.add('selected');
+      }
+      button.addEventListener('click', () => selectPeer(peer.address));
+
+      const dot = document.createElement('span');
+      dot.className = 'peer-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const copy = document.createElement('span');
+      copy.className = 'peer-copy';
+      const name = document.createElement('span');
+      name.className = 'peer-name';
+      name.textContent = peer.name || peer.address;
+      const address = document.createElement('span');
+      address.className = 'peer-address';
+      address.textContent = peer.address;
+      copy.append(name, address);
+
+      const latency = document.createElement('span');
+      latency.className = 'peer-latency';
+      latency.textContent = peer.latency || '';
+      button.append(dot, copy, latency);
+      list.appendChild(button);
+    }
+  }
+
+  function ensureSelection() {
+    if (!selectedAddress || selectedPeer()) return false;
+    selectedAddress = null;
+    return true;
+  }
+
+  function selectPeer(address) {
+    selectedAddress = address;
+    renderPeerList();
+    renderMessages();
+    updateCompose();
+    if (address) messageInput.focus();
   }
 
   // schedulePeerRender coalesces peer bursts into one DOM update per 250 ms.
@@ -79,18 +130,16 @@
     if (peerRenderTimer) return;
     peerRenderTimer = setTimeout(function () {
       peerRenderTimer = 0;
-      renderPeers(peerList);
+      const changed = ensureSelection();
+      renderPeerList();
+      if (changed) renderMessages();
+      updateCompose();
     }, 250);
   }
 
   function replacePeers(peers) {
     peerList = Array.isArray(peers) ? peers : [];
     schedulePeerRender();
-  }
-
-  function peerPort(peer) {
-    const colon = peer.address.lastIndexOf(':');
-    return colon >= 0 ? Number(peer.address.slice(colon + 1)) : 0;
   }
 
   function upsertPeer(peer) {
@@ -111,18 +160,41 @@
   async function refreshPeers() {
     try {
       peerList = await loadJSON('/api/v1/peers');
-      renderPeers(peerList);
+      const changed = ensureSelection();
+      renderPeerList();
+      if (changed) renderMessages();
+      updateCompose();
     } catch (err) {
       // keep the last known list
     }
   }
 
+  let allMessages = [];
   const messageIndex = new Map();
 
   function messageKey(message) {
     if (message.checksum) return message.checksum;
     if (message.id) return 'id:' + message.id;
     return message.sender + '\n' + message.received_at + '\n' + message.message;
+  }
+
+  function compareMessages(first, second) {
+    if (first.received_at !== second.received_at) {
+      return String(first.received_at).localeCompare(String(second.received_at));
+    }
+    return (first.id || 0) - (second.id || 0);
+  }
+
+  function messageMatchesPeer(message, peer) {
+    if (!peer) return true;
+    const values = [peer.name, peer.address].filter(Boolean);
+    return values.includes(message.sender) || values.includes(message.recipient);
+  }
+
+  function visibleMessages() {
+    const peer = selectedPeer();
+    if (!peer) return allMessages;
+    return allMessages.filter(message => messageMatchesPeer(message, peer));
   }
 
   function deliveryText(delivered) {
@@ -183,7 +255,8 @@
     return list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
   }
 
-  function render(messages) {
+  function renderMessages() {
+    const messages = visibleMessages();
     const list = document.getElementById('messages');
     const scrollTop = list.scrollTop;
     const stickToBottom = atBottom(list);
@@ -192,7 +265,9 @@
     if (!messages.length) {
       const item = document.createElement('li');
       item.className = 'empty';
-      item.textContent = t('chat.no_messages', 'No messages yet.');
+      item.textContent = selectedPeer()
+        ? t('chat.no_messages_peer', 'No messages with this peer yet.')
+        : t('chat.no_messages', 'No messages yet.');
       list.appendChild(item);
       return;
     }
@@ -206,13 +281,23 @@
 
   // appendMessage adds one live message and deduplicates by checksum.
   function appendMessage(message) {
-    const list = document.getElementById('messages');
     const key = messageKey(message);
+    const index = allMessages.findIndex(item => messageKey(item) === key);
+    if (index >= 0) {
+      allMessages[index] = message;
+    } else {
+      allMessages.push(message);
+      allMessages.sort(compareMessages);
+    }
+    if (!messageMatchesPeer(message, selectedPeer())) {
+      return;
+    }
     const existing = messageIndex.get(key);
     if (existing) {
       setDelivery(existing.delivery, Boolean(message.delivered), message.checksum);
       return;
     }
+    const list = document.getElementById('messages');
     const empty = list.querySelector('.empty');
     if (empty) empty.remove();
     const stickToBottom = atBottom(list);
@@ -223,23 +308,50 @@
   }
 
   function updateDelivered(checksum, delivered) {
+    for (const message of allMessages) {
+      if (message.checksum === checksum) {
+        message.delivered = delivered;
+      }
+    }
     const entry = messageIndex.get(checksum);
     if (entry) {
       setDelivery(entry.delivery, Boolean(delivered), checksum);
     }
   }
 
-  async function refreshMessages() {
+  async function loadMessages() {
     try {
-      const messages = await loadJSON('/api/v1/messages?order=desc&limit=50');
-      render(messages.reverse());
+      const loaded = [];
+      const seen = new Set();
+      let offset = 0;
+      for (;;) {
+        const page = await loadJSON(
+          '/api/v1/messages?limit=200&offset=' + offset
+        );
+        for (const message of page) {
+          const key = messageKey(message);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          loaded.push(message);
+        }
+        if (page.length < 200) break;
+        offset += page.length;
+      }
+      const byKey = new Map(
+        allMessages.map(message => [messageKey(message), message])
+      );
+      for (const message of loaded) {
+        byKey.set(messageKey(message), message);
+      }
+      allMessages = Array.from(byKey.values()).sort(compareMessages);
+      renderMessages();
     } catch (err) {
       // keep showing the last known feed
     }
   }
 
   async function refreshAll() {
-    await refreshMessages();
+    await loadMessages();
     await refreshPeers();
   }
 
@@ -298,7 +410,7 @@
       stopFallback();
       setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
-        refreshMessages();
+        loadMessages();
       }
       openedOnce = true;
     };
@@ -331,27 +443,51 @@
 
   const sendForm = document.getElementById('send-form');
   const peerForm = document.getElementById('peer-form');
-  const peerSelect = document.getElementById('peer');
   const peerAddressInput = document.getElementById('peer-address');
   const peerStatusElement = document.getElementById('peer-status');
   const statusElement = document.getElementById('status');
   const messageInput = document.getElementById('message');
   const counterElement = document.getElementById('counter');
+  const composeTarget = document.getElementById('compose-target');
+  const chatTitle = document.getElementById('chat-title');
+  const chatSubtitle = document.getElementById('chat-subtitle');
   const refreshButton = document.getElementById('refresh');
-  const sendButton = sendForm.querySelector('button[type="submit"]');
+  const sendButton = document.getElementById('send-button');
 
   function updateSendButton() {
-    const address = peerSelect.value.trim();
     const message = messageInput.value.trim();
     const bytes = envelopeBytes(messageInput.value);
-    sendButton.disabled = !address || !message || bytes > MAX_BYTES;
+    sendButton.disabled = !selectedPeer() || !message || bytes > MAX_BYTES;
+  }
+
+  function updateCompose() {
+    const peer = selectedPeer();
+    const enabled = Boolean(peer);
+    messageInput.disabled = !enabled;
+    messageInput.placeholder = enabled
+      ? t('chat.placeholder', 'Type something…')
+      : t('chat.select_peer', 'Select a peer to send a message…');
+    if (composeTarget) {
+      composeTarget.textContent = enabled
+        ? t('chat.message_to', 'Message to {peer}', {
+          peer: peer.name || peer.address,
+        })
+        : t('chat.select_peer', 'Select a peer to send a message…');
+    }
+    if (chatTitle) {
+      chatTitle.textContent = enabled
+        ? (peer.name || peer.address)
+        : t('chat.all_messages', 'All messages');
+    }
+    if (chatSubtitle) {
+      chatSubtitle.textContent = enabled
+        ? [peer.address, peer.latency].filter(Boolean).join(' · ')
+        : t('chat.all_peers', 'all peers · history');
+    }
+    updateSendButton();
   }
 
   messageInput.addEventListener('input', () => {
-    updateCounter(messageInput, counterElement);
-    updateSendButton();
-  });
-  peerSelect.addEventListener('change', () => {
     updateCounter(messageInput, counterElement);
     updateSendButton();
   });
@@ -391,9 +527,11 @@
 
   sendForm.addEventListener('submit', async function (event) {
     event.preventDefault();
-    const address = peerSelect.value.trim();
+    const peer = selectedPeer();
+    if (!peer) return;
+    const address = peer.address;
     const message = messageInput.value.trim();
-    if (!address || !message) return;
+    if (!message) return;
     if (!updateCounter(messageInput, counterElement)) {
       statusElement.textContent = t(
         'chat.too_large',
@@ -416,14 +554,13 @@
       messageInput.value = '';
       updateCounter(messageInput, counterElement);
       updateSendButton();
-      const peerLabel =
-        peerSelect.selectedOptions[0]?.dataset.label || address;
+      const peerLabel = peer.name || address;
       statusElement.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
         peer: peerLabel,
       });
       statusElement.className = 'status ok';
       if (!streamOpen()) {
-        await refreshMessages();
+        await loadMessages();
       }
     } catch (err) {
       statusElement.textContent = t('chat.send_failed', 'Send failed: {error}', {
@@ -433,9 +570,10 @@
     }
   });
 
+  renderPeerList();
   updateCounter(messageInput, counterElement);
-  updateSendButton();
-  refreshMessages();
+  updateCompose();
+  refreshAll();
   startStream();
 })();
 

@@ -1,14 +1,14 @@
 # Captures de l'interface
 
-Captures prises le 2026-12-06 avec Chromium headless (Playwright), viewport
-1365×768. Les pages de documentation sont capturées en pleine hauteur.
+Captures prises le 2026-12-07 avec Chromium headless, viewport 1365×768.
+Les pages de documentation sont capturées en pleine hauteur.
 
 | Fichier | Contenu |
 |---|---|
-| `chat-live.png` | Page de chat, flux SSE connecté, pair sélectionné et composer rempli. |
-| `chat-delivered.png` | Message envoyé et acquitté (`delivered`). |
+| `chat-live.png` | Nouvelle disposition : sidebar des pairs, `bob` sélectionné et composer rempli. Le nœud headless est masqué. |
+| `chat-delivered.png` | Message envoyé et acquitté (`delivered`) dans la vue filtrée sur `bob`. |
 | `logs-live.png` | Page de logs alimentée par SSE. |
 | `docs-normal.png` | `/docs.html` en mode normal, avec les limites de déploiement. |
-| `peers-live.png` | `/peers.html` avec bob et carol connectés (type, nombre de pairs, latence). |
+| `peers-live.png` | `/peers.html` avec bob, carol et le nœud headless. Cette page de diagnostic garde tous les types de pairs. |
 
 Ces captures ne sont pas encore référencées dans la documentation utilisateur.

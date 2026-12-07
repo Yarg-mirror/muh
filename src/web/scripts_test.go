@@ -74,6 +74,27 @@ func TestWebChatScriptUsesEventStream(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"peer.mode !== 'headless'",
+		"messageMatchesPeer",
+		"selectedPeer()",
+		"loadMessages()",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebPeersScriptShowsStreamStatus(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

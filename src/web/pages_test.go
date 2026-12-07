@@ -34,14 +34,22 @@ func TestWebHomepage(t *testing.T) {
 		t.Fatalf("homepage status: got %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "Decentralized peer-to-peer chat") {
-		t.Fatalf("homepage body missing tagline")
+	for _, want := range []string{
+		`class="chat-app"`,
+		`id="peer-list"`,
+		`id="peer-form"`,
+		`id="chat-title"`,
+		`data-i18n="chat.all_messages"`,
+		`id="send-form"`,
+		`id="message"`,
+		`data-i18n="chat.send"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("homepage missing %q", want)
+		}
 	}
-	if !strings.Contains(body, `data-i18n="chat.send"`) ||
-		!strings.Contains(body, `data-i18n-placeholder="chat.placeholder"`) ||
-		!strings.Contains(body, `id="peer-form"`) ||
-		!strings.Contains(body, `data-i18n="chat.add_peer_title"`) {
-		t.Fatalf("homepage missing i18n annotations or peer form")
+	if strings.Index(body, `id="peer-form"`) > strings.Index(body, `id="peer-list"`) {
+		t.Fatalf("add-peer form must precede the peer list")
 	}
 	if strings.Index(body, `src="/i18n.js"`) > strings.Index(body, `src="/uchat.js"`) {
 		t.Fatalf("i18n script must load before uchat.js")

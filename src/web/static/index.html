@@ -6,58 +6,81 @@
   <title data-i18n="chat.page_title">uchat — decentralized chat</title>
   <link rel="stylesheet" href="/uchat.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">◈</span>
-      <h1>uchat</h1>
-    </div>
-    <p class="tagline" data-i18n="chat.tagline">Decentralized peer-to-peer chat over UDP</p>
-    <p class="node-name" id="node-name"><span data-i18n="chat.you_are">You are</span> <span>{{NODE_NAME}}</span></p>
-    <a class="nav-link" href="/logs.html" data-i18n="common.logs">Logs</a>
-    <a class="nav-link" href="/peers.html" data-i18n="common.peers">Peers</a>
-    <a class="nav-link" href="/docs.html" data-i18n="common.docs">Docs</a>
-  </header>
+<body class="chat-page">
+  <div class="chat-app">
+    <aside class="chat-sidebar">
+      <header class="sidebar-head">
+        <div class="brand">
+          <span class="logo">◈</span>
+          <h1>uchat</h1>
+        </div>
+        <p class="node-name" id="node-name">
+          <span data-i18n="chat.you_are">You are</span>
+          <span>{{NODE_NAME}}</span>
+        </p>
+      </header>
 
-  <main class="layout">
-    <section class="card send">
-      <h2 data-i18n="chat.send_title">Send a message</h2>
-      <form id="send-form">
-        <label for="peer" data-i18n="chat.peer">Peer</label>
-        <select id="peer" name="peer" required>
-          <option value="" disabled selected data-i18n="chat.choose_peer">Choose a peer…</option>
-        </select>
-        <label for="message" data-i18n="chat.message">Message</label>
-        <textarea id="message" name="message" rows="3"
-                  placeholder="Type something…"
-                  data-i18n-placeholder="chat.placeholder" required></textarea>
-        <div class="counter" id="counter">0 / {{MAX_MESSAGE_SIZE}} bytes</div>
-        <button type="submit" data-i18n="chat.send">Send</button>
+      <section class="peer-panel" aria-label="Peers">
+        <div class="peer-panel-head">
+          <h2 data-i18n="common.peers">Peers</h2>
+          <span id="peer-count" class="peer-count">0</span>
+        </div>
+
+        <form id="peer-form" class="add-peer">
+          <label for="peer-address" data-i18n="chat.peer_address">Peer address</label>
+          <div class="add-peer-row">
+            <input id="peer-address" name="address" type="text"
+                   placeholder="127.0.0.1:34568" autocomplete="off" required>
+            <button type="submit" data-i18n="chat.add_peer">Add</button>
+          </div>
+          <p id="peer-status" class="status" role="status" aria-live="polite"></p>
+        </form>
+
+        <div id="peer-list" class="peer-list" aria-label="Peers list"></div>
+      </section>
+
+      <nav class="sidebar-nav" aria-label="Navigation">
+        <a href="/logs.html" data-i18n="common.logs">Logs</a>
+        <a href="/peers.html" data-i18n="common.peers">Peers</a>
+        <a href="/docs.html" data-i18n="common.docs">Docs</a>
+      </nav>
+    </aside>
+
+    <main class="chat-main">
+      <header class="chat-head">
+        <div class="chat-head-copy">
+          <h1 id="chat-title" data-i18n="chat.all_messages">All messages</h1>
+          <p id="chat-subtitle" class="chat-subtitle"></p>
+        </div>
+        <div class="chat-head-side">
+          <button id="refresh" type="button" class="refresh" hidden
+                  data-i18n="chat.refresh">Refresh</button>
+          <p id="stream-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+      </header>
+
+      <section class="chat-feed" aria-live="polite">
+        <ul id="messages" class="messages">
+          <li class="empty" data-i18n="chat.no_messages">No messages yet.</li>
+        </ul>
+      </section>
+
+      <form id="send-form" class="compose">
+        <div class="compose-row">
+          <textarea id="message" name="message" rows="2"
+                    placeholder="Select a peer to send a message…"
+                    data-i18n-placeholder="chat.select_peer" disabled required></textarea>
+          <button id="send-button" type="submit" data-i18n="chat.send" disabled>Send</button>
+        </div>
+        <div class="compose-meta">
+          <span id="compose-target" class="compose-target"
+                data-i18n="chat.select_peer">Select a peer to send a message…</span>
+          <span class="counter" id="counter">0 / {{MAX_MESSAGE_SIZE}} bytes</span>
+        </div>
         <p id="status" class="status" role="status" aria-live="polite"></p>
       </form>
-
-      <form id="peer-form" class="peer-form">
-        <h2 data-i18n="chat.add_peer_title">Add a peer</h2>
-        <label for="peer-address" data-i18n="chat.peer_address">Peer address</label>
-        <input id="peer-address" name="address" type="text"
-               placeholder="127.0.0.1:34568" autocomplete="off" required>
-        <button type="submit" data-i18n="chat.add_peer">Add</button>
-        <p id="peer-status" class="status" role="status" aria-live="polite"></p>
-      </form>
-    </section>
-
-    <section class="card feed">
-      <h2 data-i18n="chat.recent">Recent messages</h2>
-      <p id="stream-status" class="status" role="status" aria-live="polite"></p>
-      <button id="refresh" type="button" class="refresh" hidden
-              data-i18n="chat.refresh">Refresh</button>
-      <ul id="messages" class="messages">
-        <li class="empty" data-i18n="chat.no_messages">No messages yet.</li>
-      </ul>
-    </section>
-  </main>
-
-  <footer class="footer">uchat · vanilla · go:embed</footer>
+    </main>
+  </div>
 
   <script src="/i18n.js"></script>
   <script src="/uchat.js"></script>
