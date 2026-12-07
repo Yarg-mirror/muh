@@ -204,12 +204,13 @@ Sur le port 34568, sans pair, web sur 8080 (nom aléatoire de 16 caractères) :
 ./bin/uchat -port 34568 -name alice
 ```
 
-Trois nœuds connectés entre eux :
+Trois nœuds connectés entre eux. Chaque instance locale a besoin de son propre
+port web (8080 par défaut) :
 
 ```bash
-./bin/uchat -port 34568 -bootstrap "127.0.0.1:34569,127.0.0.1:34570" -name alice &
-./bin/uchat -port 34569 -bootstrap "127.0.0.1:34568,127.0.0.1:34570" -name bob &
-./bin/uchat -port 34570 -bootstrap "127.0.0.1:34568,127.0.0.1:34569" -name carol &
+./bin/uchat -port 34568 -web-port 8080 -bootstrap "127.0.0.1:34569,127.0.0.1:34570" -name alice &
+./bin/uchat -port 34569 -web-port 8081 -bootstrap "127.0.0.1:34568,127.0.0.1:34570" -name bob &
+./bin/uchat -port 34570 -web-port 8082 -bootstrap "127.0.0.1:34568,127.0.0.1:34569" -name carol &
 ```
 
 ### Endpoint public
