@@ -49,21 +49,34 @@ func defaultRouteIP() net.IP {
 	return local.IP
 }
 
-// discover sends an SSDP M-SEARCH and returns the first UPnP device location
-// and the responder's IP address.
-func discover(timeout time.Duration) (string, net.IP, error) {
+// gatewayCandidate is one SSDP responder that may expose a WAN service.
+type gatewayCandidate struct {
+	location string
+	gateway  net.IP
+}
+
+// discovery owns the SSDP socket and yields responders in arrival order.
+type discovery struct {
+	conn     *net.UDPConn
+	deadline time.Time
+	buffer   []byte
+}
+
+// startDiscovery sends an SSDP M-SEARCH and returns a reader for the
+// responders received before deadline.
+func startDiscovery(timeout time.Duration) (*discovery, error) {
 	localIP := defaultRouteIP()
 	if localIP == nil {
 		localIP = net.IPv4zero
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: localIP, Port: 0})
 	if err != nil {
-		return "", nil, fmt.Errorf("listen for SSDP: %w", err)
+		return nil, fmt.Errorf("listen for SSDP: %w", err)
 	}
-	defer conn.Close()
 	dst, err := net.ResolveUDPAddr("udp4", ssdpAddress)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve SSDP: %w", err)
+		conn.Close()
+		return nil, fmt.Errorf("resolve SSDP: %w", err)
 	}
 	request := "M-SEARCH * HTTP/1.1\r\n" +
 		"HOST: 239.255.255.250:1900\r\n" +
@@ -71,26 +84,43 @@ func discover(timeout time.Duration) (string, net.IP, error) {
 		"MX: 1\r\n" +
 		"ST: " + ssdpSearch + "\r\n\r\n"
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
-		return "", nil, fmt.Errorf("set SSDP write deadline: %w", err)
+		conn.Close()
+		return nil, fmt.Errorf("set SSDP write deadline: %w", err)
 	}
 	if _, err := conn.WriteToUDP([]byte(request), dst); err != nil {
-		return "", nil, fmt.Errorf("send SSDP search: %w", err)
+		conn.Close()
+		return nil, fmt.Errorf("send SSDP search: %w", err)
 	}
-	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
-		return "", nil, fmt.Errorf("set SSDP read deadline: %w", err)
-	}
-	buf := make([]byte, 4096)
+	return &discovery{
+		conn:     conn,
+		deadline: time.Now().Add(timeout),
+		buffer:   make([]byte, 4096),
+	}, nil
+}
+
+func (d *discovery) Close() error {
+	return d.conn.Close()
+}
+
+// next returns the next responder with a LOCATION header.
+func (d *discovery) next() (gatewayCandidate, error) {
 	for {
-		n, remote, err := conn.ReadFromUDP(buf)
-		if err != nil {
-			return "", nil, fmt.Errorf("read SSDP response: %w", err)
+		if err := d.conn.SetReadDeadline(d.deadline); err != nil {
+			return gatewayCandidate{}, fmt.Errorf("set SSDP read deadline: %w", err)
 		}
-		headers := parseHeaders(string(buf[:n]))
+		n, remote, err := d.conn.ReadFromUDP(d.buffer)
+		if err != nil {
+			return gatewayCandidate{}, fmt.Errorf("read SSDP response: %w", err)
+		}
+		headers := parseHeaders(string(d.buffer[:n]))
 		location := headers["location"]
 		if location == "" {
 			continue
 		}
-		return location, remote.IP, nil
+		return gatewayCandidate{
+			location: location,
+			gateway:  append(net.IP(nil), remote.IP...),
+		}, nil
 	}
 }
 

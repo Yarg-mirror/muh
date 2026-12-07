@@ -58,21 +58,42 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 		timeout = defaultTimeout
 	}
 
-	location, gateway, err := discover(timeout)
+	responders, err := startDiscovery(timeout)
 	if err != nil {
 		return nil, err
 	}
-	service, base, err := fetchService(location, timeout)
+	defer responders.Close()
+
+	var lastErr error
+	for {
+		candidate, err := responders.next()
+		if err != nil {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		mapping, err := mapCandidate(localPort, externalPort, timeout, candidate)
+		if err == nil {
+			return mapping, nil
+		}
+		lastErr = err
+	}
+}
+
+// mapCandidate tries one SSDP responder and returns a working mapping.
+func mapCandidate(localPort, externalPort int, timeout time.Duration,
+	candidate gatewayCandidate) (*Mapping, error) {
+	service, base, err := fetchService(candidate.location, timeout)
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{Timeout: timeout}
 	mapping := &Mapping{
 		controlURL:   base,
 		serviceType:  service,
 		externalPort: externalPort,
 		internalPort: localPort,
-		httpClient:   client,
+		httpClient:   &http.Client{Timeout: timeout},
 	}
 	externalIP, err := mapping.externalAddress()
 	if err != nil {
@@ -82,7 +103,7 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 		return nil, fmt.Errorf("UPnP external address %q is not public", externalIP)
 	}
 	mapping.externalIP = externalIP
-	internalIP, err := localAddress(gateway)
+	internalIP, err := localAddress(candidate.gateway)
 	if err != nil {
 		return nil, err
 	}
