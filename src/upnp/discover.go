@@ -17,6 +17,7 @@ const (
 	ssdpSearch     = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
 	mappingDesc    = "uchat"
 	maxDescription = 1 << 20
+	discoveryDrain = 100 * time.Millisecond
 )
 
 type rootDevice struct {
@@ -102,10 +103,19 @@ func (d *discovery) Close() error {
 	return d.conn.Close()
 }
 
+// readDeadline keeps a short window after the main deadline so responders
+// already buffered while a slow candidate was tried are still readable.
+func (d *discovery) readDeadline() time.Time {
+	if time.Now().After(d.deadline) {
+		return time.Now().Add(discoveryDrain)
+	}
+	return d.deadline
+}
+
 // next returns the next responder with a LOCATION header.
 func (d *discovery) next() (gatewayCandidate, error) {
 	for {
-		if err := d.conn.SetReadDeadline(d.deadline); err != nil {
+		if err := d.conn.SetReadDeadline(d.readDeadline()); err != nil {
 			return gatewayCandidate{}, fmt.Errorf("set SSDP read deadline: %w", err)
 		}
 		n, remote, err := d.conn.ReadFromUDP(d.buffer)
