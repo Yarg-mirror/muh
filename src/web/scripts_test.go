@@ -74,6 +74,24 @@ func TestWebChatScriptUsesEventStream(t *testing.T) {
 	}
 }
 
+func TestWebPeersScriptShowsStreamStatus(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"peers.live", "peers.stream_lost", "peers.load_failed",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebLogsScriptUsesEventStream(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

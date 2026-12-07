@@ -49,6 +49,9 @@ const I18N = {
     "peers.latency": "Latence",
     "peers.mode_server": "serveur",
     "peers.mode_person": "personne",
+    "peers.live": "Mises à jour en direct connectées.",
+    "peers.stream_lost": "Mises à jour en direct indisponibles ; reconnexion…",
+    "peers.load_failed": "Échec du chargement des pairs : {error}",
 
     "logs.page_title": "uchat — journaux",
     "logs.tagline": "Derniers événements journalisés",

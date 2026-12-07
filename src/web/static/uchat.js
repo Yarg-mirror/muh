@@ -644,6 +644,14 @@
 (function initPeers() {
   if (!document.getElementById('peers-table')) return;
 
+  const statusElement = document.getElementById('status');
+
+  function setStatus(text, className) {
+    if (!statusElement) return;
+    statusElement.textContent = text;
+    statusElement.className = 'status ' + className;
+  }
+
   function formatMode(mode) {
     if (!mode) return '-';
     if (mode === 'headless') return t('peers.mode_server', 'server');
@@ -685,10 +693,27 @@
   fetch('/api/v1/peers')
     .then(response => response.json())
     .then(peers => renderPeers(peers))
-    .catch(err => console.error('Failed to fetch peers:', err));
+    .catch(err => {
+      console.error('Failed to fetch peers:', err);
+      setStatus(
+        t('peers.load_failed', 'Failed to load peers: {error}', {
+          error: err.message,
+        }),
+        'error'
+      );
+    });
 
   // Live updates: the server sends named SSE events, not default ones.
   const eventSource = new EventSource('/api/v1/events');
+  eventSource.onopen = function () {
+    setStatus(t('peers.live', 'Live updates connected.'), 'ok');
+  };
+  eventSource.onerror = function () {
+    setStatus(
+      t('peers.stream_lost', 'Live updates unavailable; reconnecting…'),
+      'error'
+    );
+  };
   eventSource.addEventListener('peers', function (event) {
     renderPeers(JSON.parse(event.data));
   });

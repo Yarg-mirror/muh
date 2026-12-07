@@ -180,6 +180,23 @@ func TestWebSharedCSS(t *testing.T) {
 	}
 }
 
+func TestWebPeersPageStatus(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/peers.html", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("peers page status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `id="status"`) ||
+		!strings.Contains(body, `role="status"`) {
+		t.Fatalf("peers page missing status element")
+	}
+}
+
 func TestWebNoWildcardCORS(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
