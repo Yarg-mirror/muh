@@ -190,8 +190,13 @@ func TestWebSharedCSS(t *testing.T) {
 	if cache := rec.Header().Get("Cache-Control"); cache != "no-cache" {
 		t.Fatalf("uchat.css Cache-Control = %q, want no-cache", cache)
 	}
-	if !strings.Contains(rec.Body.String(), ".chat-feed .msg.outgoing") {
+	body := rec.Body.String()
+	if !strings.Contains(body, ".chat-feed .msg.outgoing") {
 		t.Fatal("uchat.css missing outgoing message alignment")
+	}
+	if !strings.Contains(body, "background: var(--error)") ||
+		!strings.Contains(body, "background: var(--ok)") {
+		t.Fatal("uchat.css missing delivery dot colors")
 	}
 }
 

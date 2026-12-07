@@ -195,13 +195,14 @@ button:active { filter: brightness(0.95); }
 }
 
 .msg .delivery {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
 }
 
-.msg .delivery.ok { color: var(--ok); }
-.msg .delivery.pending { color: var(--muted); }
+.msg .delivery.ok { background: var(--ok); }
+.msg .delivery.pending { background: var(--error); }
 
 .msg .times {
   font-size: 0.7rem;

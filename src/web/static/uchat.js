@@ -235,8 +235,9 @@
   }
 
   function setDelivery(delivery, delivered, checksum, receivedAt) {
+    if (!delivery) return;
     delivery.className = 'delivery ' + (delivered ? 'ok' : 'pending');
-    delivery.textContent = deliveryText(delivered);
+    delivery.setAttribute('aria-label', deliveryText(delivered));
     const tooltip = [];
     const received = formatTimestamp(receivedAt);
     if (received) {
@@ -251,10 +252,9 @@
   }
 
   function createMessageElement(message) {
+    const outgoing = Boolean(localName) && message.sender === localName;
     const item = document.createElement('li');
-    item.className = localName && message.sender === localName
-      ? 'msg outgoing'
-      : 'msg';
+    item.className = outgoing ? 'msg outgoing' : 'msg';
 
     const meta = document.createElement('div');
     meta.className = 'meta';
@@ -263,19 +263,22 @@
     sender.className = 'sender';
     sender.textContent = message.sender;
 
-    const delivery = document.createElement('span');
-    setDelivery(
-      delivery,
-      Boolean(message.delivered),
-      message.checksum,
-      message.received_at
-    );
-
-    const right = document.createElement('span');
-    right.className = 'meta-right';
-    right.append(delivery);
-
-    meta.append(sender, right);
+    let delivery = null;
+    if (outgoing) {
+      delivery = document.createElement('span');
+      setDelivery(
+        delivery,
+        Boolean(message.delivered),
+        message.checksum,
+        message.received_at
+      );
+      const right = document.createElement('span');
+      right.className = 'meta-right';
+      right.append(delivery);
+      meta.append(sender, right);
+    } else {
+      meta.append(sender);
+    }
 
     const times = document.createElement('div');
     times.className = 'times';
@@ -361,7 +364,7 @@
       }
     }
     const entry = messageIndex.get(checksum);
-    if (entry) {
+    if (entry && entry.delivery) {
       setDelivery(entry.delivery, Boolean(delivered), checksum, receivedAt);
     }
   }

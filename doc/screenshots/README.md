@@ -5,8 +5,8 @@ Les pages de documentation sont capturées en pleine hauteur.
 
 | Fichier | Contenu |
 |---|---|
-| `chat-live.png` | Nouvelle disposition : sidebar des pairs, `bob` sélectionné et composer rempli. Messages sortants alignés à droite, horodatages mêlant aujourd’hui et jours précédents. Le nœud headless est masqué. |
-| `chat-delivered.png` | Message envoyé et acquitté (`delivered`) dans la vue filtrée sur `bob`. |
+| `chat-live.png` | Nouvelle disposition : sidebar des pairs, `bob` sélectionné et composer rempli. Messages sortants alignés à droite avec pastille verte/rouge, horodatages mêlant aujourd’hui et jours précédents. Le nœud headless est masqué. |
+| `chat-delivered.png` | Message envoyé et acquitté (pastille verte) dans la vue filtrée sur `bob`. |
 | `logs-live.png` | Page de logs alimentée par SSE. |
 | `docs-normal.png` | `/docs.html` en mode normal, avec les limites de déploiement. |
 | `peers-live.png` | `/peers.html` avec bob, carol et le nœud headless. Cette page de diagnostic garde tous les types de pairs. |
