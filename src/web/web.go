@@ -3,6 +3,8 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -77,17 +79,21 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	}
 }
 
-// Start creates the web server, registers broker.Close on shutdown,
-// and starts listening in a goroutine. Returns the http.Server.
+// Start binds the web server, registers broker.Close on shutdown, and serves
+// in a goroutine. It returns the bind error so startup can fail cleanly.
 func Start(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
+	logs LogSource, broker *Broker, name string, apiOnly bool) (*http.Server, error) {
 
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listen %s: %w", addr, err)
+	}
 	webServer := New(addr, sender, messages, peers, logs, broker, name, apiOnly)
 	webServer.RegisterOnShutdown(broker.Close)
 	go func() {
-		if err := webServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := webServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)
 		}
 	}()
-	return webServer
+	return webServer, nil
 }

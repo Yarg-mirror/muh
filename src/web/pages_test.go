@@ -1,10 +1,13 @@
 package web_test
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kane/uchat/src/web"
 )
 
 func TestWebNew(t *testing.T) {
@@ -42,6 +45,25 @@ func TestWebHomepage(t *testing.T) {
 	}
 	if strings.Index(body, `src="/i18n.js"`) > strings.Index(body, `src="/uchat.js"`) {
 		t.Fatalf("i18n script must load before uchat.js")
+	}
+}
+
+func TestStartFailsOnBusyAddress(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	broker := web.NewBroker()
+	defer broker.Close()
+
+	webServer, err := web.Start(listener.Addr().String(), nil, nil, nil, nil,
+		broker, "test", false)
+	if err == nil {
+		if webServer != nil {
+			webServer.Close()
+		}
+		t.Fatal("Start accepted an already bound address")
 	}
 }
 
