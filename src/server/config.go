@@ -79,11 +79,12 @@ const (
 
 // UI event types published by the server.
 const (
-	EventMessage    = "message"
-	EventMessageAck = "message_ack"
-	EventPeer       = "peer"
-	EventPeers      = "peers"
-	EventLog        = "log"
+	EventMessage       = "message"
+	EventMessageAck    = "message_ack"
+	EventMessageFailed = "message_failed"
+	EventPeer          = "peer"
+	EventPeers         = "peers"
+	EventLog           = "log"
 )
 
 // invalidPeerIPRules lists IP classes that cannot be peer destinations.

@@ -228,16 +228,26 @@
     return allMessages.filter(message => messageMatchesPeer(message, peer));
   }
 
-  function deliveryText(delivered) {
-    return delivered
-      ? t('chat.delivered', 'delivered')
-      : t('chat.pending_ack', 'pending MSG_ACK');
+  function deliveryState(message) {
+    if (message.delivered) return 'delivered';
+    return message.failed ? 'failed' : 'retrying';
   }
 
-  function setDelivery(delivery, delivered, checksum, receivedAt) {
+  function deliveryText(state) {
+    switch (state) {
+      case 'delivered':
+        return t('chat.delivered', 'delivered');
+      case 'failed':
+        return t('chat.retry_failed', 'retry abandoned');
+      default:
+        return t('chat.retrying', 'retry in progress');
+    }
+  }
+
+  function setDelivery(delivery, state, checksum, receivedAt) {
     if (!delivery) return;
-    delivery.className = 'delivery ' + (delivered ? 'ok' : 'pending');
-    delivery.setAttribute('aria-label', deliveryText(delivered));
+    delivery.className = 'delivery ' + state;
+    delivery.setAttribute('aria-label', deliveryText(state));
     const tooltip = [];
     const received = formatTimestamp(receivedAt);
     if (received) {
@@ -271,7 +281,7 @@
       delivery = document.createElement('span');
       setDelivery(
         delivery,
-        Boolean(message.delivered),
+        deliveryState(message),
         message.checksum,
         message.received_at
       );
@@ -342,7 +352,7 @@
     if (existing) {
       setDelivery(
         existing.delivery,
-        Boolean(message.delivered),
+        deliveryState(message),
         message.checksum,
         message.received_at
       );
@@ -360,15 +370,34 @@
 
   function updateDelivered(checksum, delivered) {
     let receivedAt = '';
+    let state = 'retrying';
     for (const message of allMessages) {
       if (message.checksum === checksum) {
         message.delivered = delivered;
+        if (delivered) message.failed = false;
         receivedAt = message.received_at;
+        state = deliveryState(message);
       }
     }
     const entry = messageIndex.get(checksum);
     if (entry && entry.delivery) {
-      setDelivery(entry.delivery, Boolean(delivered), checksum, receivedAt);
+      setDelivery(entry.delivery, state, checksum, receivedAt);
+    }
+  }
+
+  function markMessageFailed(checksum) {
+    let receivedAt = '';
+    let state = 'retrying';
+    for (const message of allMessages) {
+      if (message.checksum === checksum && !message.delivered) {
+        message.failed = true;
+        receivedAt = message.received_at;
+        state = deliveryState(message);
+      }
+    }
+    const entry = messageIndex.get(checksum);
+    if (entry && entry.delivery) {
+      setDelivery(entry.delivery, state, checksum, receivedAt);
     }
   }
 
@@ -482,6 +511,12 @@
       const ack = parseEvent(event);
       if (ack && ack.checksum) {
         updateDelivered(ack.checksum, ack.delivered);
+      }
+    });
+    eventSource.addEventListener('message_failed', function (event) {
+      const failed = parseEvent(event);
+      if (failed && failed.checksum) {
+        markMessageFailed(failed.checksum);
       }
     });
     eventSource.addEventListener('peer', function (event) {

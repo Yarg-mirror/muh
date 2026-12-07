@@ -56,6 +56,8 @@ type Server struct {
 	peers          map[string]*peer
 	store          Store
 	mu             sync.RWMutex
+	retryMu        sync.Mutex
+	retries        map[string]*retryEntry
 	sinkMu         sync.RWMutex
 	sink           EventSink
 	stopCh         chan struct{}
@@ -74,6 +76,7 @@ type Server struct {
 type Store interface {
 	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
 	Deliver(checksum string) error
+	Fail(checksum string) (bool, error)
 	Pending(sender, recipient, address string) ([]store.Message, error)
 }
 

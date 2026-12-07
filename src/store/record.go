@@ -23,7 +23,7 @@ func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw 
 	err := s.db.QueryRow(query, timestamp(), sentAt, sender, recipient, message, raw,
 		checksum, checksum, checksum).Scan(
 		&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender, &m.Recipient,
-		&m.Message, &m.RawEnvelope, &m.Checksum, &m.Delivered)
+		&m.Message, &m.RawEnvelope, &m.Checksum, &m.Delivered, &m.Failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		log.Debug("duplicate message ignored", "sender", sender,
 			"recipient", recipient, "checksum", checksum)

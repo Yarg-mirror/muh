@@ -148,7 +148,8 @@ func (b *Broker) dispatch(sub *subscriber) {
 			return
 		case event := <-sub.inbox:
 			switch event.Type {
-			case server.EventMessage, server.EventMessageAck:
+			case server.EventMessage, server.EventMessageAck,
+				server.EventMessageFailed:
 				if !sendEvent(sub, event) {
 					return
 				}

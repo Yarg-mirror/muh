@@ -61,7 +61,9 @@ func (s *Server) SendMsg(server string, msg string) error {
 	s.recordIfChat(env.Sender, recipient, msg, env.Checksum,
 		env.Timestamp.Format(time.RFC3339Nano), data)
 
+	s.trackRetry(env.Checksum, peer.addr, data)
 	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
+		s.retryAck(env.Checksum)
 		log.Error("failed to send message", "peer", server, "error", err)
 		return err
 	}
@@ -71,7 +73,11 @@ func (s *Server) SendMsg(server string, msg string) error {
 
 // markDelivered flags the stored message identified by checksum as delivered.
 func (s *Server) markDelivered(checksum string) {
-	if checksum == "" || s.store == nil {
+	if checksum == "" {
+		return
+	}
+	s.retryAck(checksum)
+	if s.store == nil {
 		return
 	}
 	if err := s.store.Deliver(checksum); err != nil {
@@ -80,6 +86,27 @@ func (s *Server) markDelivered(checksum string) {
 	}
 	log.Debug("message marked delivered", "checksum", checksum)
 	s.publish(EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
+}
+
+// markFailed records that retries were exhausted and publishes the failure.
+func (s *Server) markFailed(checksum string) {
+	if checksum == "" {
+		return
+	}
+	s.retryAck(checksum)
+	if s.store != nil {
+		changed, err := s.store.Fail(checksum)
+		if err != nil {
+			log.Error("failed to mark message failed", "checksum", checksum,
+				"error", err)
+			return
+		}
+		if !changed {
+			return
+		}
+	}
+	log.Warn("message delivery failed", "checksum", checksum)
+	s.publish(EventMessageFailed, ackPayload{Checksum: checksum, Delivered: false})
 }
 
 func (s *Server) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {
@@ -145,7 +172,9 @@ func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 			"bytes", len(message.RawEnvelope), "max", MaxMessageSize)
 		return
 	}
+	s.trackRetry(message.Checksum, remote, message.RawEnvelope)
 	if _, err := s.Conn.WriteToUDP(message.RawEnvelope, remote); err != nil {
+		s.retryAck(message.Checksum)
 		log.Error("failed to resend pending message", "remote", remote.String(),
 			"checksum", message.Checksum, "error", err)
 		return

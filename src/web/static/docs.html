@@ -157,7 +157,8 @@
   "recipient": "bob",
   "message": "hello",
   "checksum": "…",
-  "delivered": true
+  "delivered": true,
+  "failed": false
 }</code></pre>
 
       <h3>Exemples</h3>
@@ -192,6 +193,9 @@ curl -X POST http://127.0.0.1:8080/api/v1/message \
             à un élément de <code>/api/v1/messages</code>.</td></tr>
           <tr><td><code>message_ack</code></td><td>
             <code>{"checksum":"…","delivered":true}</code>.</td></tr>
+          <tr><td><code>message_failed</code></td><td>
+            <code>{"checksum":"…","delivered":false}</code>, après
+            épuisement des retries.</td></tr>
           <tr><td><code>log</code></td><td>Entrée de log, identique à
             <code>/api/v1/logs</code>.</td></tr>
           <tr><td><code>heartbeat</code></td><td><code>{}</code>.</td></tr>
@@ -205,7 +209,7 @@ data: [{"address":"127.0.0.1:34569","name":"bob","mode":"node","peer_count":1,"l
 
 id: 2
 event: message
-data: {"id":1,"received_at":"2026-12-05T10:00:00Z","sent_at":"2026-12-05T09:59:59Z","sender":"alice","recipient":"bob","message":"hello","checksum":"…","delivered":false}
+data: {"id":1,"received_at":"2026-12-05T10:00:00Z","sent_at":"2026-12-05T09:59:59Z","sender":"alice","recipient":"bob","message":"hello","checksum":"…","delivered":false,"failed":false}
 
 event: heartbeat
 data: {}</code></pre>

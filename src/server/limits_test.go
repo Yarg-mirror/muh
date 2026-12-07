@@ -108,6 +108,8 @@ func (r *limitRecorder) Record(sender, recipient, message, checksum, sentAt stri
 
 func (r *limitRecorder) Deliver(string) error { return nil }
 
+func (r *limitRecorder) Fail(string) (bool, error) { return true, nil }
+
 func (r *limitRecorder) Pending(_, _, _ string) ([]store.Message, error) {
 	return nil, nil
 }

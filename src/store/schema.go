@@ -21,7 +21,8 @@ func createSchema(db *sql.DB) error {
 		message TEXT NOT NULL,
 		raw_envelope BLOB,
 		checksum TEXT NOT NULL DEFAULT '',
-		delivered INTEGER NOT NULL DEFAULT 0
+		delivered INTEGER NOT NULL DEFAULT 0,
+		failed INTEGER NOT NULL DEFAULT 0
 	)`
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)

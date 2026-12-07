@@ -9,7 +9,7 @@ import (
 
 // messageColumns is the column list selected by every message query.
 const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
-	"raw_envelope, checksum, delivered"
+	"raw_envelope, checksum, delivered, failed"
 
 // Messages returns stored messages in timestamp order with
 // optional limit and offset pagination. If limit is <= 0,
@@ -66,7 +66,7 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 		var m Message
 		if err := rows.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
 			&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
-			&m.Delivered); err != nil {
+			&m.Delivered, &m.Failed); err != nil {
 			log.Error("failed to scan message", "error", err)
 			return nil, fmt.Errorf("scan message: %w", err)
 		}

@@ -133,6 +133,28 @@ func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptShowsRetryStates(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"function deliveryState",
+		"'retrying'",
+		"'failed'",
+		"'message_failed'",
+		"markMessageFailed",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

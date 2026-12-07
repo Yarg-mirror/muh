@@ -259,6 +259,50 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	}
 }
 
+func TestStoreFailAndDeliver(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer messageStore.Close()
+
+	if _, _, err := messageStore.Record("alice", "bob", "hello", "sum", "", nil); err != nil {
+		t.Fatalf("record failed: %v", err)
+	}
+	changed, err := messageStore.Fail("sum")
+	if err != nil {
+		t.Fatalf("fail failed: %v", err)
+	}
+	if !changed {
+		t.Fatal("Fail must report the changed row")
+	}
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages failed: %v", err)
+	}
+	if !msgs[0].Failed || msgs[0].Delivered {
+		t.Fatalf("message must be failed and undelivered: %+v", msgs[0])
+	}
+
+	if err := messageStore.Deliver("sum"); err != nil {
+		t.Fatalf("deliver failed: %v", err)
+	}
+	msgs, err = messageStore.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages failed: %v", err)
+	}
+	if msgs[0].Failed || !msgs[0].Delivered {
+		t.Fatalf("delivery must clear failure: %+v", msgs[0])
+	}
+	changed, err = messageStore.Fail("sum")
+	if err != nil {
+		t.Fatalf("fail after delivery: %v", err)
+	}
+	if changed {
+		t.Fatal("Fail must not change a delivered message")
+	}
+}
+
 func TestStoreMigratesLegacySchema(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", dbPath)

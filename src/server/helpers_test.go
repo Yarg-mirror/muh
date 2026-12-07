@@ -120,6 +120,8 @@ func (r *senderRecorder) Record(sender, _, _, _, _ string, _ []byte) (store.Mess
 
 func (r *senderRecorder) Deliver(string) error { return nil }
 
+func (r *senderRecorder) Fail(string) (bool, error) { return true, nil }
+
 func (r *senderRecorder) Pending(_, _, _ string) ([]store.Message, error) {
 	return nil, nil
 }
@@ -152,6 +154,8 @@ func (r *recordingRecorder) Record(sender, recipient, message, checksum, sentAt 
 func (r *recordingRecorder) Deliver(checksum string) error {
 	return nil
 }
+
+func (r *recordingRecorder) Fail(string) (bool, error) { return true, nil }
 
 func (r *recordingRecorder) Pending(_, _, _ string) ([]store.Message, error) {
 	return nil, nil

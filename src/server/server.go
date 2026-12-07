@@ -25,6 +25,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		Port:      port,
 		Conn:      conn,
 		peers:     make(map[string]*peer),
+		retries:   make(map[string]*retryEntry),
 		store:     store,
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),

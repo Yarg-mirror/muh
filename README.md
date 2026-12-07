@@ -109,14 +109,22 @@ Chaque message est enregistré dans une base SQLite (`uchat_<port>.db` par défa
 `synchronous=NORMAL` et un `busy_timeout` de 30 secondes.
 
 Un message stocké porte : `sender`, `recipient`, `message`, `checksum`,
-`raw_envelope`, `received_at` (insertion locale), `sent_at` (enveloppe) et
-`delivered`. Les checksums non vides sont uniques : une enveloppe déjà stockée
-est ignorée, mais son `MSG_ACK` est quand même renvoyé. Une base existante migre
-`timestamp` vers `received_at` et ajoute les colonnes manquantes.
+`raw_envelope`, `received_at` (insertion locale), `sent_at` (enveloppe),
+`delivered` et `failed`. Les checksums non vides sont uniques : une enveloppe
+déjà stockée est ignorée, mais son `MSG_ACK` est quand même renvoyé. Une base
+existante migre `timestamp` vers `received_at` et ajoute les colonnes
+manquantes.
 
 À la réception d'un `MSG`, le nœud stocke le message, répond un `MSG_ACK`
 contenant le checksum et passe le message à `delivered=true`. L'expéditeur fait
-de même à la réception de l'accusé.
+de même à la réception de l'accusé et efface `failed`.
+
+Un message envoyé non acquitté est retenté en mémoire avec le checksum comme
+clé : premières tentatives après 2 s, 4 s puis 8 s, avec trois retransmissions
+maximum. Un `MSG_ACK` arrête le retry. Après la dernière tentative et un court
+délai de grâce, le message passe à `failed=true` et l'interface affiche une
+pastille rouge ; `failed` est remis à `false` si un accusé arrive plus tard. Une
+reprise après handshake peut également retenter un message échoué.
 
 ## Interface web
 

@@ -208,9 +208,14 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, ".chat-feed .msg.outgoing") {
 		t.Fatal("uchat.css missing outgoing message alignment")
 	}
-	if !strings.Contains(body, "background: var(--error)") ||
-		!strings.Contains(body, "background: var(--ok)") {
-		t.Fatal("uchat.css missing delivery dot colors")
+	for _, want := range []string{
+		"background: var(--ok)",
+		"background: var(--warn)",
+		"background: var(--error)",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.css missing delivery dot color %q", want)
+		}
 	}
 	if !strings.Contains(body, ".peer-item.all") ||
 		!strings.Contains(body, "text-align: center") {

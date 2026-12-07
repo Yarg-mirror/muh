@@ -35,6 +35,7 @@ func runMigrations(db *sql.DB) error {
 		{"raw_envelope", "ALTER TABLE message ADD COLUMN raw_envelope BLOB"},
 		{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
 		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
+		{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
 		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, migration := range migrations {

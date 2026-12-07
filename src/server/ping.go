@@ -10,7 +10,7 @@ import (
 	"github.com/kane/uchat/src/log"
 )
 
-// StartPing starts the periodic peer liveness check loop.
+// StartPing starts the periodic peer liveness and message retry loop.
 func (s *Server) StartPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
 		"check_interval", pingCheckInterval.String(),
@@ -29,6 +29,7 @@ func (s *Server) StartPing(interval time.Duration) {
 				return
 			case now := <-ticker.C:
 				s.checkPeers(now, interval)
+				s.retryDue(now)
 			}
 		}
 	}()

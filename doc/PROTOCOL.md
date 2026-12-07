@@ -50,7 +50,8 @@ toutes les connexions réseau.
 
 ## Ce que UDP ne garantit pas
 
-- **Livraison** : un datagramme MSG perdu ne sera pas renvoyé automatiquement.
+- **Livraison** : UDP ne garantit pas la livraison ; l'application retente
+  trois fois puis abandonne.
 - **Ordre** : deux messages peuvent arriver inversés.
 - **Déduplication réseau** : le dédoublonnage applicatif existe par checksum,
   mais le réseau peut dupliquer un paquet.
@@ -63,42 +64,43 @@ toutes les connexions réseau.
 
 ## Fiabilité actuelle
 
-Le code actuel fait déjà :
+Le transport reste best-effort, mais l'application ajoute un retry borné :
 
-- un enregistrement local avant l'envoi ;
-- un `MSG_ACK` contenant le checksum ;
-- un dédoublonnage par checksum ;
-- une reprise des messages non livrés après un **handshake**.
+- enregistrement local avant l'envoi ;
+- `MSG_ACK` contenant le checksum ;
+- dédoublonnage applicatif par checksum ;
+- reprise des messages non livrés après un **handshake** ;
+- retry en mémoire, indexé par checksum, avec le datagramme brut et l'adresse ;
+- délais de 2 s, 4 s puis 8 s, limités à trois retransmissions ;
+- un `MSG_ACK` supprime immédiatement l'entrée de retry ;
+- après la dernière tentative et un délai de grâce, `failed = 1` est persisté
+  et un événement `message_failed` est publié ;
+- un ACK tardif remet `failed = 0` et le message repasse à `delivered = 1`.
 
-Mais il manque la retransmission périodique :
+L'interface affiche :
 
-- `SendMsg` écrit le datagramme **une seule fois** ;
-- si le MSG est perdu, le message reste `delivered = 0` ;
-- si le MSG_ACK est perdu, l'expéditeur ne renvoie pas le message ;
-- `resendPending` n'est appelé qu'après un HELLO/HELLO_ACK, pas pendant une
-  connexion stable ;
-- `Seq` vaut actuellement `0` et l'affichage se fait par date de réception,
-  pas par ordre d'envoi.
+- **orange** : retry en cours ;
+- **rouge** : retry abandonné (`failed = true`) ;
+- **vert** : message livré.
 
-Conséquence : un message peut rester indéfiniment avec une pastille rouge sans
-être retenté. Le ACK existe, mais sans timer il n'apporte pas de garantie de
-livraison.
+Un message échoué reste `delivered = 0` : une nouvelle reprise après handshake
+peut le retenter, et il repasse au vert si un ACK arrive.
 
-## Évolution recommandée
+## Limites restantes
 
-Garder UDP et ajouter une petite couche de fiabilité applicative :
+- `Seq` vaut toujours `0` ; l'ordre d'affichage reste basé sur `received_at`.
+- L'état de retry n'est pas persisté au redémarrage : la base conserve
+  seulement `delivered`, `failed` et l'enveloppe brute, et un handshake peut
+  relancer la reprise.
+- Il n'y a pas encore de fenêtre par pair : un pair très sollicité peut
+  recevoir plusieurs retries rapprochés.
+- Pas de NACK : un trou de séquence ne déclenche pas de renvoi ciblé.
+- Pas d'authentification cryptographique : le checksum ne protège pas contre
+  l'usurpation.
 
-1. armer un retry pour chaque message non acquitté ;
-2. utiliser un backoff simple (par exemple 2 s, 4 s, 8 s, 3 à 5 essais) ;
-3. arrêter au `MSG_ACK` ;
-4. limiter les messages en vol par pair (par exemple 4) pour éviter les
-   rafales ;
-5. conserver la pastille rouge et exposer un état d'échec après la dernière
-   tentative ;
-6. ajouter un numéro de séquence par pair si l'ordre doit être garanti.
-
-C'est peu de code, cela reste compatible avec le format binaire actuel et cela
-corrige le vrai point faible sans perdre le hole punching UDP.
+Prochaines étapes possibles : séquence par pair et colonne `seq`, fenêtre de
+messages en vol, puis éventuellement QUIC si l'ordre et le chiffrement doivent
+être fournis par le transport.
 
 ## Alternatives
 
@@ -115,11 +117,10 @@ corrige le vrai point faible sans perdre le hole punching UDP.
 ## Verdict
 
 UDP est un bon choix pour le transport, le NAT traversal et le mesh sans état.
-Ce n'est pas un choix suffisant, à lui seul, pour garantir la livraison des
-messages. La priorité n'est donc pas de passer à TCP, mais d'ajouter un retry
-borné avec backoff et, si nécessaire, une séquence par pair.
+Le retry borné couvre maintenant la perte et l'ACK perdu sans sacrifier le hole
+punching UDP. Ce n'est toujours pas une garantie de livraison : les retries
+sont bornés et l'ordre n'est pas garanti.
 
-TCP devient préférable si la livraison fiable prime et que la connectivité
-directe est assurée ou relayée. QUIC devient préférable si la fiabilité,
-l'ordre et le chiffrement doivent être fournis par le transport sans
-abandonner UDP.
+TCP devient préférable si la livraison fiable et l'ordre priment, avec des
+pairs joignables ou relayés. QUIC devient préférable si fiabilité, ordre et
+chiffrement doivent être fournis par le transport sans abandonner UDP.

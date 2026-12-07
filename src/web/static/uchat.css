@@ -201,8 +201,9 @@ button:active { filter: brightness(0.95); }
   flex: none;
 }
 
-.msg .delivery.ok { background: var(--ok); }
-.msg .delivery.pending { background: var(--error); }
+.msg .delivery.delivered { background: var(--ok); }
+.msg .delivery.retrying { background: var(--warn); }
+.msg .delivery.failed { background: var(--error); }
 
 .msg .times {
   font-size: 0.7rem;

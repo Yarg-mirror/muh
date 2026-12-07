@@ -39,6 +39,7 @@ type Message struct {
 	RawEnvelope []byte `json:"-"`
 	Checksum    string `json:"checksum"`
 	Delivered   bool   `json:"delivered"`
+	Failed      bool   `json:"failed"`
 }
 
 const maxOpenConns = 16
