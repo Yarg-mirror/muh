@@ -636,6 +636,16 @@ body.chat-page {
 .chat-feed .msg .meta { margin-bottom: 0.15rem; }
 .chat-feed .msg .times { margin-bottom: 0.25rem; }
 
+.chat-feed .msg.outgoing .meta {
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.chat-feed .msg.outgoing .times,
+.chat-feed .msg.outgoing .body {
+  text-align: right;
+}
+
 .compose {
   display: flex;
   flex-direction: column;

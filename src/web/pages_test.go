@@ -39,6 +39,7 @@ func TestWebHomepage(t *testing.T) {
 		`id="peer-list"`,
 		`id="peer-form"`,
 		`id="chat-title"`,
+		`id="node-name-value"`,
 		`data-i18n="chat.all_messages"`,
 		`id="send-form"`,
 		`id="message"`,
@@ -185,6 +186,12 @@ func TestWebSharedCSS(t *testing.T) {
 	}
 	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/css") {
 		t.Fatalf("uchat.css content-type: got %q", contentType)
+	}
+	if cache := rec.Header().Get("Cache-Control"); cache != "no-cache" {
+		t.Fatalf("uchat.css Cache-Control = %q, want no-cache", cache)
+	}
+	if !strings.Contains(rec.Body.String(), ".chat-feed .msg.outgoing") {
+		t.Fatal("uchat.css missing outgoing message alignment")
 	}
 }
 

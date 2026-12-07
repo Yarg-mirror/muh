@@ -95,6 +95,25 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptMarksOutgoingMessages(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"node-name-value",
+		"'msg outgoing'",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

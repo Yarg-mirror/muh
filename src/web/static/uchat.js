@@ -4,6 +4,8 @@
 
   const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
   const BINARY_HEADER_SIZE = {{BINARY_HEADER_SIZE}};
+  const localName =
+    document.getElementById('node-name-value')?.textContent.trim() || '';
 
   function byteLength(text) {
     return new TextEncoder().encode(text).length;
@@ -250,7 +252,9 @@
 
   function createMessageElement(message) {
     const item = document.createElement('li');
-    item.className = 'msg';
+    item.className = localName && message.sender === localName
+      ? 'msg outgoing'
+      : 'msg';
 
     const meta = document.createElement('div');
     meta.className = 'meta';
