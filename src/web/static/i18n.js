@@ -34,7 +34,6 @@ const I18N = {
     "chat.delivered": "livré",
     "chat.pending_ack": "en attente de MSG_ACK",
     "chat.checksum": "somme de contrôle : {checksum}",
-    "chat.sent_at": "envoyé : {time}",
     "chat.sent_unknown": "envoyé : inconnu",
     "chat.received_at": "reçu : {time}",
     "peers.page_title": "uchat — pairs",

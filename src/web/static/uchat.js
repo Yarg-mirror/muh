@@ -9,6 +9,35 @@
     return new TextEncoder().encode(text).length;
   }
 
+  const timeFormat = new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  // UTC timestamps become local times in the user's locale.
+  function formatTimestamp(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '';
+    const now = new Date();
+    const sameDay =
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate();
+    return (sameDay ? timeFormat : dateTimeFormat).format(date);
+  }
+
   // The wire envelope is a 102-byte binary header followed by the raw payload.
   function envelopeBytes(message) {
     return BINARY_HEADER_SIZE + byteLength(message);
@@ -203,14 +232,20 @@
       : t('chat.pending_ack', 'pending MSG_ACK');
   }
 
-  function setDelivery(delivery, delivered, checksum) {
+  function setDelivery(delivery, delivered, checksum, receivedAt) {
     delivery.className = 'delivery ' + (delivered ? 'ok' : 'pending');
     delivery.textContent = deliveryText(delivered);
-    if (checksum) {
-      delivery.title = t('chat.checksum', 'checksum: {checksum}', {
-        checksum,
-      });
+    const tooltip = [];
+    const received = formatTimestamp(receivedAt);
+    if (received) {
+      tooltip.push(t('chat.received_at', 'received: {time}', {
+        time: received,
+      }));
     }
+    if (checksum) {
+      tooltip.push(t('chat.checksum', 'checksum: {checksum}', { checksum }));
+    }
+    delivery.title = tooltip.join('\n');
   }
 
   function createMessageElement(message) {
@@ -225,7 +260,12 @@
     sender.textContent = message.sender;
 
     const delivery = document.createElement('span');
-    setDelivery(delivery, Boolean(message.delivered), message.checksum);
+    setDelivery(
+      delivery,
+      Boolean(message.delivered),
+      message.checksum,
+      message.received_at
+    );
 
     const right = document.createElement('span');
     right.className = 'meta-right';
@@ -235,13 +275,9 @@
 
     const times = document.createElement('div');
     times.className = 'times';
-    const sent = message.sent_at
-      ? t('chat.sent_at', 'sent: {time}', { time: message.sent_at })
-      : t('chat.sent_unknown', 'sent: unknown');
-    const received = t('chat.received_at', 'received: {time}', {
-      time: message.received_at,
-    });
-    times.textContent = sent + ' · ' + received;
+    const sent = formatTimestamp(message.sent_at);
+    times.textContent = sent ||
+      t('chat.sent_unknown', 'sent: unknown');
 
     const body = document.createElement('p');
     body.className = 'body';
@@ -294,7 +330,12 @@
     }
     const existing = messageIndex.get(key);
     if (existing) {
-      setDelivery(existing.delivery, Boolean(message.delivered), message.checksum);
+      setDelivery(
+        existing.delivery,
+        Boolean(message.delivered),
+        message.checksum,
+        message.received_at
+      );
       return;
     }
     const list = document.getElementById('messages');
@@ -308,14 +349,16 @@
   }
 
   function updateDelivered(checksum, delivered) {
+    let receivedAt = '';
     for (const message of allMessages) {
       if (message.checksum === checksum) {
         message.delivered = delivered;
+        receivedAt = message.received_at;
       }
     }
     const entry = messageIndex.get(checksum);
     if (entry) {
-      setDelivery(entry.delivery, Boolean(delivered), checksum);
+      setDelivery(entry.delivery, Boolean(delivered), checksum, receivedAt);
     }
   }
 

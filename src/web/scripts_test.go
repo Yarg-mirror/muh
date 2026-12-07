@@ -95,6 +95,27 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"function formatTimestamp",
+		"Intl.DateTimeFormat",
+		"hourCycle: 'h23'",
+		"message.received_at",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("uchat.js missing %q", want)
+		}
+	}
+}
+
 func TestWebPeersScriptShowsStreamStatus(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
