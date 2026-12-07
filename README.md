@@ -24,7 +24,8 @@ avec un MTU de 1300 en IPv6 (`1252 + 8 UDP + 40 IPv6 = 1300`). Tout datagramme
 qui ne commence pas par la signature `UCHT` est ignoré.
 
 Le format complet (offsets, validation, exemple de référence) est décrit dans
-[`doc/FORMAT.md`](doc/FORMAT.md).
+[`doc/FORMAT.md`](doc/FORMAT.md). Le choix d'UDP, ses compromis et les limites
+actuelles de fiabilité sont expliqués dans [`doc/PROTOCOL.md`](doc/PROTOCOL.md).
 
 ### Enveloppes
 
