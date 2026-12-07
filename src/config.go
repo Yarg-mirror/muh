@@ -41,7 +41,6 @@ func parseFlags() config {
 	if exeErr == nil {
 		exeDir = filepath.Dir(exePath)
 	}
-	defaultDbPath := filepath.Join(exeDir, fmt.Sprintf("uchat_%d.db", defaultPort))
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	bootstrap := flag.String("bootstrap", "",
 		"comma-separated bootstrap peers (ip:port)")
@@ -50,7 +49,8 @@ func parseFlags() config {
 	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
 	webAddr := flag.String("web-addr", "127.0.0.1",
 		"HTTP web server listen address (0.0.0.0 for all interfaces)")
-	dbPath := flag.String("db", "", fmt.Sprintf("SQLite database path (default: %s)", defaultDbPath))
+	dbPath := flag.String("db", "",
+		"SQLite database path (default: uchat_<port>.db next to the binary)")
 	logLevel := flag.String("log-level", "info",
 		"log level: debug, info, warn, error")
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
