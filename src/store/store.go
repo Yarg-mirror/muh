@@ -4,10 +4,24 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/kane/uchat/src/log"
 )
+
+// pragmas keeps WAL, NORMAL synchronous mode and the busy timeout on every
+// pooled connection, not only on the first one opened.
+const pragmas = "_pragma=busy_timeout(30000)" +
+	"&_pragma=journal_mode(WAL)" +
+	"&_pragma=synchronous(NORMAL)"
+
+func dataSourceName(path string) string {
+	if strings.Contains(path, "?") {
+		return path + "&" + pragmas
+	}
+	return path + "?" + pragmas
+}
 
 type Store struct {
 	db      *sql.DB
@@ -31,28 +45,20 @@ const maxOpenConns = 16
 
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dataSourceName(path))
 	if err != nil {
 		log.Error("failed to open database", "path", path, "error", err)
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 
-	// Set connection limits and enable WAL mode
+	// Set connection limits. The DSN applies WAL, synchronous=NORMAL and the
+	// busy timeout to every new pool connection; NORMAL avoids a full fsync
+	// per message while keeping the database crash-safe at process level.
 	db.SetMaxOpenConns(maxOpenConns)
-	// WAL with NORMAL avoids a full fsync on every committed message while
-	// keeping the database crash-safe at process level. A power loss can lose
-	// the most recent transactions.
-	pragmas := []struct{ label, query string }{
-		{"enable WAL mode", "PRAGMA journal_mode=WAL"},
-		{"set synchronous mode", "PRAGMA synchronous=NORMAL"},
-		{"set busy_timeout", "PRAGMA busy_timeout=30000"},
-	}
-	for _, pragma := range pragmas {
-		if _, err := db.Exec(pragma.query); err != nil {
-			log.Error("failed to "+pragma.label, "error", err)
-			db.Close()
-			return nil, fmt.Errorf("%s: %w", pragma.label, err)
-		}
+	if err := db.Ping(); err != nil {
+		log.Error("failed to open database", "path", path, "error", err)
+		db.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 
 	if err := createSchema(db); err != nil {
