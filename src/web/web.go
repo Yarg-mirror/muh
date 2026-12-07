@@ -91,6 +91,7 @@ func Start(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	}
 	webServer := New(addr, sender, messages, peers, logs, broker, name, apiOnly)
 	webServer.RegisterOnShutdown(broker.Close)
+	log.Info("web server listening", "address", listener.Addr().String())
 	go func() {
 		if err := webServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 			log.Error("web server error", "error", err)
