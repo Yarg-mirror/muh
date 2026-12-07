@@ -153,7 +153,7 @@ func TestBrokerClose(t *testing.T) {
 
 func TestWriteEventFrame(t *testing.T) {
 	rec := httptest.NewRecorder()
-	err := writeEvent(rec, rec, Event{
+	err := writeEvent(rec, rec, nil, Event{
 		ID:   7,
 		Type: server.EventMessage,
 		Data: json.RawMessage(`{"id":1}`),
@@ -167,7 +167,7 @@ func TestWriteEventFrame(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	if err := writeEvent(rec, rec, Event{Type: "heartbeat"}); err != nil {
+	if err := writeEvent(rec, rec, nil, Event{Type: "heartbeat"}); err != nil {
 		t.Fatalf("writeEvent heartbeat: %v", err)
 	}
 	if got, want := rec.Body.String(), "event: heartbeat\ndata: {}\n\n"; got != want {

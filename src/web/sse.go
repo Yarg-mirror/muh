@@ -40,22 +40,16 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 	headers.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	responseController := http.NewResponseController(w)
-	refreshDeadline := func() {
-		_ = responseController.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
-	}
-	refreshDeadline()
-	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
+	controller := http.NewResponseController(w)
+	if err := writeFrame(w, flusher, controller, []byte("retry: 3000\n\n")); err != nil {
 		return
 	}
-	flusher.Flush()
 
 	peerID := b.nextEventID()
 	data, err := json.Marshal(peers.PeerInfos())
 	if err == nil {
 		event := Event{ID: peerID, Type: server.EventPeers, Data: data}
-		refreshDeadline()
-		if err := writeEvent(w, flusher, event); err != nil {
+		if err := writeEvent(w, flusher, controller, event); err != nil {
 			return
 		}
 	}
@@ -70,22 +64,21 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 			if !open {
 				return
 			}
-			refreshDeadline()
-			if err := writeEvent(w, flusher, event); err != nil {
+			if err := writeEvent(w, flusher, controller, event); err != nil {
 				return
 			}
 		case <-ticker.C:
-			refreshDeadline()
-			if _, err := fmt.Fprint(w, "event: heartbeat\ndata: {}\n\n"); err != nil {
+			frame := []byte("event: heartbeat\ndata: {}\n\n")
+			if err := writeFrame(w, flusher, controller, frame); err != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }
 
 // writeEvent emits one SSE frame. data must be a single-line JSON value.
-func writeEvent(w http.ResponseWriter, flusher http.Flusher, event Event) error {
+func writeEvent(w http.ResponseWriter, flusher http.Flusher,
+	controller *http.ResponseController, event Event) error {
 	var frame bytes.Buffer
 	if event.ID != 0 {
 		fmt.Fprintf(&frame, "id: %d\n", event.ID)
@@ -98,7 +91,18 @@ func writeEvent(w http.ResponseWriter, flusher http.Flusher, event Event) error 
 		frame.Write(event.Data)
 	}
 	frame.WriteString("\n\n")
-	if _, err := w.Write(frame.Bytes()); err != nil {
+	return writeFrame(w, flusher, controller, frame.Bytes())
+}
+
+// writeFrame writes and flushes one frame under a short write deadline. The
+// deadline is cleared afterwards so an idle stream never keeps a stale one.
+func writeFrame(w http.ResponseWriter, flusher http.Flusher,
+	controller *http.ResponseController, frame []byte) error {
+	if controller != nil {
+		_ = controller.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
+		defer controller.SetWriteDeadline(time.Time{})
+	}
+	if _, err := w.Write(frame); err != nil {
 		return err
 	}
 	flusher.Flush()
