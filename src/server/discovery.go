@@ -49,6 +49,9 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 			continue
 		}
 		if reply.Type != envelope.ENDPOINT_REPLY {
+			// Serve is not running yet, so process the packet here instead
+			// of dropping it during the discovery window.
+			s.handleDatagram(remote, buf[:bytesRead])
 			continue
 		}
 		if !sameEndpoint(remote, addr) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/kane/uchat/src/envelope"
 )
@@ -60,6 +61,74 @@ func TestDiscoverEndpoint(t *testing.T) {
 		t.Fatalf("discovered endpoint = %v, want loopback:%d",
 			client.advertised, srvPort)
 	}
+}
+
+func TestDiscoverEndpointProcessesOtherPackets(t *testing.T) {
+	observer, err := net.ListenUDP("udp4",
+		&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen observer: %v", err)
+	}
+	defer observer.Close()
+
+	client, err := New(0, nil, "client", ModeNode)
+	if err != nil {
+		t.Fatalf("New client failed: %v", err)
+	}
+	defer client.Close()
+
+	peer, err := net.ListenUDP("udp4",
+		&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer: %v", err)
+	}
+	defer peer.Close()
+
+	querySeen := make(chan struct{})
+	go func() {
+		buf := make([]byte, 2048)
+		observer.SetReadDeadline(time.Now().Add(time.Second))
+		if _, _, err := observer.ReadFromUDP(buf); err == nil {
+			close(querySeen)
+		}
+	}()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- client.DiscoverEndpoint(observer.LocalAddr().String())
+	}()
+	select {
+	case <-querySeen:
+	case <-time.After(time.Second):
+		t.Fatal("endpoint query not sent")
+	}
+
+	payload, err := envelope.EncodeHello(ModeNode, "during", 0)
+	if err != nil {
+		t.Fatalf("encode hello: %v", err)
+	}
+	hello := &envelope.Envelope{Type: envelope.HELLO, Payload: payload}
+	hello.SenderID = envelope.Fingerprint(peer.LocalAddr().String())
+	raw, err := hello.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal hello: %v", err)
+	}
+	dst := &net.UDPAddr{
+		IP:   net.IPv4(127, 0, 0, 1),
+		Port: client.Conn.LocalAddr().(*net.UDPAddr).Port,
+	}
+	if _, err := peer.WriteToUDP(raw, dst); err != nil {
+		t.Fatalf("write hello: %v", err)
+	}
+
+	<-done
+	for _, info := range client.PeerInfos() {
+		if info.Name == "during" {
+			return
+		}
+	}
+	t.Fatalf("HELLO received during discovery was dropped: %+v",
+		client.PeerInfos())
 }
 
 func TestDiscoverEndpointRejectsInvalidObserver(t *testing.T) {
