@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,30 @@ import (
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
 	"github.com/kane/uchat/src/web"
 )
+
+type failingBackend struct{}
+
+func (failingBackend) SendMsg(string, string) error {
+	return errors.New("secret sender detail")
+}
+
+func (failingBackend) Messages(int, int) ([]store.Message, error) {
+	return nil, errors.New("secret messages detail")
+}
+
+func (failingBackend) MessagesDesc(int, int) ([]store.Message, error) {
+	return nil, errors.New("secret messages detail")
+}
+
+func (failingBackend) PeerInfos() []server.PeerInfo { return nil }
+func (failingBackend) Connect(string) error {
+	return errors.New("secret peer detail")
+}
+func (failingBackend) Recent(int) []json.RawMessage { return nil }
 
 func TestWebAPIRequiresJSON(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
@@ -189,6 +211,42 @@ func TestWebAPIMessageErrors(t *testing.T) {
 		if strings.TrimSpace(rec.Body.String()) != tc.body {
 			t.Fatalf("%s: body = %q, want %q", tc.address,
 				rec.Body.String(), tc.body)
+		}
+	}
+}
+
+func TestWebAPIInternalErrorsAreGeneric(t *testing.T) {
+	broker := web.NewBroker()
+	defer broker.Close()
+	webServer := web.New("", failingBackend{}, failingBackend{},
+		failingBackend{}, failingBackend{}, broker, "test", false)
+
+	requests := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/api/v1/messages", ""},
+		{http.MethodPost, "/api/v1/peer", `{"address":"127.0.0.1:59999"}`},
+		{http.MethodPost, "/api/v1/message",
+			`{"address":"127.0.0.1:59999","message":"hello"}`},
+	}
+	for _, tc := range requests {
+		req := httptest.NewRequest(tc.method, tc.path,
+			strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s %s: status = %d, want 500", tc.method, tc.path, rec.Code)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "secret") {
+			t.Fatalf("%s %s leaked detail: %q", tc.method, tc.path, body)
+		}
+		if strings.TrimSpace(body) != "internal server error" {
+			t.Fatalf("%s %s body = %q", tc.method, tc.path, body)
 		}
 	}
 }

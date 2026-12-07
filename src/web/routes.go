@@ -57,7 +57,7 @@ func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Error("web api messages error", "error", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, msgs)
@@ -104,7 +104,7 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "peer limit reached", http.StatusConflict)
 		default:
 			log.Error("web api peer add error", "address", request.Address, "error", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 		}
 		return
 	}
@@ -139,7 +139,7 @@ func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "peer not found", http.StatusNotFound)
 		default:
 			log.Error("web api message send error", "address", request.Address, "error", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 		}
 		return
 	}
