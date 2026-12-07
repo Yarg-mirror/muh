@@ -276,7 +276,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 |---|---|---|
 | `-port` | `34568` | port UDP d'écoute |
 | `-bootstrap` | vide | pairs bootstrap (`ip:port`, virgules ou espaces) |
-| `-ping-interval` | `120s` | intervalle des pings (minimum 25s) |
+| `-ping-interval` | `25s` | intervalle des pings (minimum 15s) |
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-web-addr` | `127.0.0.1` | adresse d'écoute HTTP (`0.0.0.0` pour toutes les interfaces) |
 | `-db` | à côté du binaire | chemin de la base SQLite |

@@ -12,8 +12,8 @@ import (
 const (
 	defaultPort         = 34568
 	defaultWebPort      = 8080
-	pingMinimalInterval = 25 * time.Second
-	pingDefaultInterval = 120 * time.Second
+	pingMinimalInterval = 15 * time.Second
+	pingDefaultInterval = 25 * time.Second
 	webShutdownTimeout  = 5 * time.Second
 	nameLength          = 16
 )
