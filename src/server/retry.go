@@ -18,7 +18,6 @@ const (
 // retryEntry keeps the raw datagram of an unacknowledged outgoing message.
 // The checksum is the map key and matches the MSG_ACK payload.
 type retryEntry struct {
-	checksum string
 	addr     *net.UDPAddr
 	data     []byte
 	attempts int
@@ -36,10 +35,9 @@ func (s *Server) trackRetry(checksum string, addr *net.UDPAddr, data []byte) {
 		s.retries = make(map[string]*retryEntry)
 	}
 	s.retries[checksum] = &retryEntry{
-		checksum: checksum,
-		addr:     addr,
-		data:     data,
-		nextAt:   time.Now().Add(retryBase),
+		addr:   addr,
+		data:   data,
+		nextAt: time.Now().Add(retryBase),
 	}
 	s.retryMu.Unlock()
 	log.Debug("message retry scheduled", "remote", addr.String(),

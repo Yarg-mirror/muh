@@ -34,23 +34,23 @@ func TestRetryResendsThenFails(t *testing.T) {
 	data := []byte("retry payload")
 	srv.trackRetry("sum", remote, data)
 
-	first := time.Now().Add(3 * time.Second)
-	srv.retryDue(first)
+	firstRetryAt := time.Now().Add(3 * time.Second)
+	srv.retryDue(firstRetryAt)
 	readRetryPacket(t, peerConn, data)
 	assertRetryAttempt(t, srv, 1)
 
-	second := first.Add(5 * time.Second)
-	srv.retryDue(second)
+	secondRetryAt := firstRetryAt.Add(5 * time.Second)
+	srv.retryDue(secondRetryAt)
 	readRetryPacket(t, peerConn, data)
 	assertRetryAttempt(t, srv, 2)
 
-	third := second.Add(9 * time.Second)
-	srv.retryDue(third)
+	thirdRetryAt := secondRetryAt.Add(9 * time.Second)
+	srv.retryDue(thirdRetryAt)
 	readRetryPacket(t, peerConn, data)
 	assertRetryAttempt(t, srv, retryMaxAttempts)
 
 	// One grace tick after the last retry declares the delivery failed.
-	srv.retryDue(third.Add(3 * time.Second))
+	srv.retryDue(thirdRetryAt.Add(3 * time.Second))
 	expectNoRetryPacket(t, peerConn)
 	srv.retryMu.Lock()
 	_, exists := srv.retries["sum"]
