@@ -39,6 +39,20 @@ func TestRunRejectsInvalidName(t *testing.T) {
 	}
 }
 
+func TestSetupEndpointRejectsInvalidAdvertise(t *testing.T) {
+	srv, err := server.New(0, nil, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+	defer srv.Close()
+
+	mapping, err := setupEndpoint(srv,
+		config{advertise: "not-an-address", upnpEnabled: false})
+	if err == nil || !strings.Contains(err.Error(), "advertise") {
+		t.Fatalf("setupEndpoint = %v, %v; want advertise error", mapping, err)
+	}
+}
+
 func TestConnectBootstrap(t *testing.T) {
 	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
