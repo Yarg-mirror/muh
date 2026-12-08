@@ -443,6 +443,7 @@
   let openedOnce = false;
   let lastHeartbeatAt = 0;
   let reconnectTimer = 0;
+  let notificationAsked = false;
 
   function streamOpen() {
     return eventSource && eventSource.readyState === EventSource.OPEN;
@@ -492,6 +493,14 @@
     }
     eventSource = new EventSource('/api/v1/events');
     eventSource.onopen = function () {
+      if (
+        !notificationAsked &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'default'
+      ) {
+        notificationAsked = true;
+        Notification.requestPermission();
+      }
       stopFallback();
       lastHeartbeatAt = Date.now();
       setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
@@ -514,7 +523,10 @@
     });
     eventSource.addEventListener('message', function (event) {
       const message = parseEvent(event);
-      if (message) appendMessage(message);
+      if (message) {
+        appendMessage(message);
+        notifyMessage(message);
+      }
     });
     eventSource.addEventListener('message_ack', function (event) {
       const ack = parseEvent(event);
@@ -570,6 +582,23 @@
         startStream();
       }
     }, 3000);
+  }
+
+  // Desktop notification for incoming messages while the tab is hidden.
+  // Permission is requested once when the stream first opens; without
+  // it (refused or unsupported) this is a no-op.
+  function notifyMessage(message) {
+    if (!document.hidden) return;
+    if (typeof Notification === 'undefined') return;
+    if (Notification.permission !== 'granted') return;
+    const notification = new Notification(
+      message.sender || localName || 'uchat',
+      { body: message.message || '' }
+    );
+    notification.onclick = function () {
+      window.focus();
+      notification.close();
+    };
   }
 
   document.addEventListener('visibilitychange', function () {
