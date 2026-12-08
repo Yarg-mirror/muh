@@ -441,6 +441,7 @@
   let eventSource = null;
   let fallbackTimer = 0;
   let openedOnce = false;
+  let lastHeartbeatAt = 0;
 
   function streamOpen() {
     return eventSource && eventSource.readyState === EventSource.OPEN;
@@ -491,6 +492,7 @@
     eventSource = new EventSource('/api/v1/events');
     eventSource.onopen = function () {
       stopFallback();
+      lastHeartbeatAt = Date.now();
       setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
         loadMessages();
@@ -504,6 +506,9 @@
       );
       startFallback();
     };
+    eventSource.addEventListener('heartbeat', function () {
+      lastHeartbeatAt = Date.now();
+    });
     eventSource.addEventListener('message', function (event) {
       const message = parseEvent(event);
       if (message) appendMessage(message);
@@ -536,6 +541,15 @@
   function resumeStream() {
     if (!eventSource || typeof EventSource === 'undefined') return;
     if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    } else if (
+      eventSource.readyState === EventSource.OPEN &&
+      lastHeartbeatAt > 0 &&
+      Date.now() - lastHeartbeatAt > 45000
+    ) {
+      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
       eventSource = null;
       startStream();
@@ -765,6 +779,7 @@
   let eventSource = null;
   let fallbackTimer = 0;
   let openedOnce = false;
+  let lastHeartbeatAt = 0;
 
   function selectedSeconds() {
     const select = document.getElementById('refresh');
@@ -843,6 +858,7 @@
     eventSource = new EventSource('/api/v1/events');
     eventSource.onopen = function () {
       stopFallback();
+      lastHeartbeatAt = Date.now();
       setStatus(t('logs.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
         load();
@@ -856,6 +872,9 @@
       );
       startFallback();
     };
+    eventSource.addEventListener('heartbeat', function () {
+      lastHeartbeatAt = Date.now();
+    });
     eventSource.addEventListener('log', function (event) {
       let entry;
       try {
@@ -873,6 +892,15 @@
   function resumeStream() {
     if (!eventSource || typeof EventSource === 'undefined') return;
     if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    } else if (
+      eventSource.readyState === EventSource.OPEN &&
+      lastHeartbeatAt > 0 &&
+      Date.now() - lastHeartbeatAt > 45000
+    ) {
+      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
       eventSource = null;
       startStream();
@@ -966,11 +994,13 @@
 
   // Live updates: the server sends named SSE events, not default ones.
   let eventSource = null;
+  let lastHeartbeatAt = 0;
 
   function startStream() {
     eventSource = new EventSource('/api/v1/events');
     eventSource.onopen = function () {
       setStatus(t('peers.live', 'Live updates connected.'), 'ok');
+      lastHeartbeatAt = Date.now();
     };
     eventSource.onerror = function () {
       setStatus(
@@ -978,6 +1008,9 @@
         'error'
       );
     };
+    eventSource.addEventListener('heartbeat', function () {
+      lastHeartbeatAt = Date.now();
+    });
     eventSource.addEventListener('peers', function (event) {
       renderPeers(JSON.parse(event.data));
     });
@@ -992,6 +1025,15 @@
   function resumeStream() {
     if (!eventSource || typeof EventSource === 'undefined') return;
     if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    } else if (
+      eventSource.readyState === EventSource.OPEN &&
+      lastHeartbeatAt > 0 &&
+      Date.now() - lastHeartbeatAt > 45000
+    ) {
+      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
       eventSource = null;
       startStream();
