@@ -452,8 +452,9 @@
   function setStreamStatus(text, className) {
     const statusElement = document.getElementById('stream-status');
     if (!statusElement) return;
-    statusElement.textContent = text;
-    statusElement.className = 'status ' + className;
+    statusElement.className = 'status-dot ' + className;
+    statusElement.title = text;
+    statusElement.setAttribute('aria-label', text);
   }
 
   function startFallback() {
@@ -1058,18 +1059,26 @@
   let lastHeartbeatAt = 0;
   let reconnectTimer = 0;
 
+  function setStreamDot(connected) {
+    const dot = document.getElementById('stream-dot');
+    if (!dot) return;
+    dot.className = 'status-dot ' + (connected ? 'ok' : 'error');
+    const text = connected
+      ? t('peers.live', 'Live updates connected.')
+      : t('peers.stream_lost', 'Live updates unavailable; reconnecting…');
+    dot.title = text;
+    dot.setAttribute('aria-label', text);
+  }
+
   function startStream() {
     eventSource = new EventSource('/api/v1/events');
     eventSource.onopen = function () {
-      setStatus(t('peers.live', 'Live updates connected.'), 'ok');
+      setStreamDot(true);
       lastHeartbeatAt = Date.now();
     };
     eventSource.onerror = function () {
       const failed = eventSource;
-      setStatus(
-        t('peers.stream_lost', 'Live updates unavailable; reconnecting…'),
-        'error'
-      );
+      setStreamDot(false);
       if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
     };
     eventSource.addEventListener('heartbeat', function () {

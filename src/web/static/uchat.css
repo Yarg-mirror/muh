@@ -135,6 +135,23 @@ button:active { filter: brightness(0.95); }
 .status.ok { color: var(--ok); }
 .status.error { color: var(--error); }
 
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.status-dot.ok { background: var(--ok); }
+.status-dot.error { background: var(--error); }
+
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .counter {
   font-size: 0.8rem;
   color: var(--muted);
