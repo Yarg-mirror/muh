@@ -530,6 +530,23 @@
     });
   }
 
+  // A stream closed while the tab was hidden (throttled or discarded by
+  // the browser) is recreated on return. CONNECTING is left alone: the
+  // browser's native retry is already armed.
+  function resumeStream() {
+    if (!eventSource || typeof EventSource === 'undefined') return;
+    if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) resumeStream();
+  });
+  window.addEventListener('pageshow', resumeStream);
+
   const sendForm = document.getElementById('send-form');
   const peerForm = document.getElementById('peer-form');
   const peerAddressInput = document.getElementById('peer-address');
@@ -850,6 +867,23 @@
     });
   }
 
+  // A stream closed while the tab was hidden (throttled or discarded by
+  // the browser) is recreated on return. CONNECTING is left alone: the
+  // browser's native retry is already armed.
+  function resumeStream() {
+    if (!eventSource || typeof EventSource === 'undefined') return;
+    if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) resumeStream();
+  });
+  window.addEventListener('pageshow', resumeStream);
+
   document.getElementById('refresh').addEventListener('change', function () {
     paused = selectedSeconds() === 0;
     if (renderTimer) {
@@ -931,20 +965,42 @@
     });
 
   // Live updates: the server sends named SSE events, not default ones.
-  const eventSource = new EventSource('/api/v1/events');
-  eventSource.onopen = function () {
-    setStatus(t('peers.live', 'Live updates connected.'), 'ok');
-  };
-  eventSource.onerror = function () {
-    setStatus(
-      t('peers.stream_lost', 'Live updates unavailable; reconnecting…'),
-      'error'
-    );
-  };
-  eventSource.addEventListener('peers', function (event) {
-    renderPeers(JSON.parse(event.data));
+  let eventSource = null;
+
+  function startStream() {
+    eventSource = new EventSource('/api/v1/events');
+    eventSource.onopen = function () {
+      setStatus(t('peers.live', 'Live updates connected.'), 'ok');
+    };
+    eventSource.onerror = function () {
+      setStatus(
+        t('peers.stream_lost', 'Live updates unavailable; reconnecting…'),
+        'error'
+      );
+    };
+    eventSource.addEventListener('peers', function (event) {
+      renderPeers(JSON.parse(event.data));
+    });
+    eventSource.addEventListener('peer', function (event) {
+      updatePeer(JSON.parse(event.data));
+    });
+  }
+
+  // A stream closed while the tab was hidden (throttled or discarded by
+  // the browser) is recreated on return. CONNECTING is left alone: the
+  // browser's native retry is already armed.
+  function resumeStream() {
+    if (!eventSource || typeof EventSource === 'undefined') return;
+    if (eventSource.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) resumeStream();
   });
-  eventSource.addEventListener('peer', function (event) {
-    updatePeer(JSON.parse(event.data));
-  });
+  window.addEventListener('pageshow', resumeStream);
+  startStream();
 })();
