@@ -442,6 +442,7 @@
   let fallbackTimer = 0;
   let openedOnce = false;
   let lastHeartbeatAt = 0;
+  let reconnectTimer = 0;
 
   function streamOpen() {
     return eventSource && eventSource.readyState === EventSource.OPEN;
@@ -500,11 +501,13 @@
       openedOnce = true;
     };
     eventSource.onerror = function () {
+      const failed = eventSource;
       setStreamStatus(
         t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
         'error'
       );
       startFallback();
+      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
     };
     eventSource.addEventListener('heartbeat', function () {
       lastHeartbeatAt = Date.now();
@@ -554,6 +557,19 @@
       eventSource = null;
       startStream();
     }
+  }
+
+  // CLOSED means the browser gave up retrying: recreate once after 3s,
+  // unless resumeStream already replaced this stream in the meantime.
+  function scheduleReconnect(failed) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = 0;
+      if (eventSource === failed) {
+        eventSource = null;
+        startStream();
+      }
+    }, 3000);
   }
 
   document.addEventListener('visibilitychange', function () {
@@ -780,6 +796,7 @@
   let fallbackTimer = 0;
   let openedOnce = false;
   let lastHeartbeatAt = 0;
+  let reconnectTimer = 0;
 
   function selectedSeconds() {
     const select = document.getElementById('refresh');
@@ -866,11 +883,13 @@
       openedOnce = true;
     };
     eventSource.onerror = function () {
+      const failed = eventSource;
       setStatus(
         t('logs.stream_lost', 'Live updates unavailable; reconnecting…'),
         'error'
       );
       startFallback();
+      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
     };
     eventSource.addEventListener('heartbeat', function () {
       lastHeartbeatAt = Date.now();
@@ -905,6 +924,19 @@
       eventSource = null;
       startStream();
     }
+  }
+
+  // CLOSED means the browser gave up retrying: recreate once after 3s,
+  // unless resumeStream already replaced this stream in the meantime.
+  function scheduleReconnect(failed) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = 0;
+      if (eventSource === failed) {
+        eventSource = null;
+        startStream();
+      }
+    }, 3000);
   }
 
   document.addEventListener('visibilitychange', function () {
@@ -995,6 +1027,7 @@
   // Live updates: the server sends named SSE events, not default ones.
   let eventSource = null;
   let lastHeartbeatAt = 0;
+  let reconnectTimer = 0;
 
   function startStream() {
     eventSource = new EventSource('/api/v1/events');
@@ -1003,10 +1036,12 @@
       lastHeartbeatAt = Date.now();
     };
     eventSource.onerror = function () {
+      const failed = eventSource;
       setStatus(
         t('peers.stream_lost', 'Live updates unavailable; reconnecting…'),
         'error'
       );
+      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
     };
     eventSource.addEventListener('heartbeat', function () {
       lastHeartbeatAt = Date.now();
@@ -1038,6 +1073,19 @@
       eventSource = null;
       startStream();
     }
+  }
+
+  // CLOSED means the browser gave up retrying: recreate once after 3s,
+  // unless resumeStream already replaced this stream in the meantime.
+  function scheduleReconnect(failed) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = 0;
+      if (eventSource === failed) {
+        eventSource = null;
+        startStream();
+      }
+    }, 3000);
   }
 
   document.addEventListener('visibilitychange', function () {
