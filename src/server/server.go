@@ -127,8 +127,7 @@ func (s *Server) Close() error {
 		<-s.serveDone
 	}
 	if err != nil {
-		log.Error("failed to close UDP connection", "port", s.Port, "error", err)
-		return err
+		return log.Fail("close UDP connection", err, "port", s.Port)
 	}
 	log.Info("UDP server closed", "port", s.Port)
 	return nil

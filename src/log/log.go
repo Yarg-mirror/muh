@@ -2,6 +2,7 @@
 package log
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -48,6 +49,15 @@ func parseLevel(level string) slog.Level {
 	default:
 		return slog.LevelInfo
 	}
+}
+
+// Fail logs err at error level as "failed to <wrap>" and returns err wrapped
+// as "<wrap>: %w". Extra attrs are logged before the error. Use it where the
+// log line and the returned wrap would otherwise duplicate each other;
+// sentinel errors pass through %w untouched.
+func Fail(wrap string, err error, args ...any) error {
+	Error("failed to "+wrap, append(args, "error", err)...)
+	return fmt.Errorf("%s: %w", wrap, err)
 }
 
 // SetDefault installs logger as the logger used by package-level helpers.

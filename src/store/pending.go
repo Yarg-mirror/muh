@@ -1,10 +1,6 @@
 package store
 
-import (
-	"fmt"
-
-	"github.com/kane/uchat/src/log"
-)
+import "github.com/kane/uchat/src/log"
 
 // Pending returns undelivered outgoing messages for a peer. The recipient
 // may have been stored as the peer name or as its address.
@@ -16,9 +12,8 @@ func (s *Store) Pending(sender, recipient, address string) ([]Message, error) {
 		ORDER BY received_at ASC, id ASC`
 	rows, err := s.db.Query(query, sender, recipient, address)
 	if err != nil {
-		log.Error("failed to query pending messages", "sender", sender,
-			"recipient", recipient, "error", err)
-		return nil, fmt.Errorf("query pending messages: %w", err)
+		return nil, log.Fail("query pending messages", err,
+			"sender", sender, "recipient", recipient)
 	}
 	defer rows.Close()
 

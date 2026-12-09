@@ -28,8 +28,7 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 	query, args := buildMessagesQuery(limit, offset, descending)
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
-		log.Error("failed to query messages", "error", err)
-		return nil, fmt.Errorf("query messages: %w", err)
+		return nil, log.Fail("query messages", err)
 	}
 	defer rows.Close()
 

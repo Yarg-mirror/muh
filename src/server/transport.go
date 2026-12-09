@@ -46,8 +46,7 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 
 func (s *Server) respond(remote *net.UDPAddr, data []byte) error {
 	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
-		log.Error("failed to respond to remote", "remote", remote.String(), "error", err)
-		return err
+		return log.Fail("respond to remote", err, "remote", remote.String())
 	}
 	log.Debug("response sent", "remote", remote.String(), "bytes", len(data))
 	return nil

@@ -175,3 +175,22 @@ func TestStoreConcurrentWriteRecent(t *testing.T) {
 		t.Fatalf("NewStore(0) records = %d, want 0", got)
 	}
 }
+
+func TestFailLogsAndWraps(t *testing.T) {
+	prev := Default()
+	t.Cleanup(func() { SetDefault(prev) })
+	var buf bytes.Buffer
+	SetDefault(NewLogger(&buf, "debug"))
+	sentinel := errors.New("boom")
+	err := Fail("query messages", sentinel, "path", "x.db")
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("Fail err = %v, want wrap of sentinel", err)
+	}
+	if err.Error() != "query messages: boom" {
+		t.Fatalf("Fail err = %q, want %q", err, "query messages: boom")
+	}
+	out := buf.String()
+	if !strings.Contains(out, "failed to query messages") || !strings.Contains(out, "path=x.db") {
+		t.Fatalf("log out = %q, want failed-to line with path attr", out)
+	}
+}

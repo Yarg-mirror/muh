@@ -79,8 +79,7 @@ func (s *Server) sendPreparedMessage(peer *peer, env *envelope.Envelope, data []
 	s.trackRetry(env.Checksum, peer.addr, data)
 	if _, err := s.Conn.WriteToUDP(data, peer.addr); err != nil {
 		s.retryAck(env.Checksum)
-		log.Error("failed to send message", "peer", env.Recipient, "error", err)
-		return err
+		return log.Fail("send message", err, "peer", env.Recipient)
 	}
 	log.Info("message sent", "peer", env.Recipient, "bytes", len(data), "type", env.Type.String())
 	return nil
