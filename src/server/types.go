@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kane/uchat/src/store"
@@ -62,6 +63,7 @@ type Server struct {
 	sink           EventSink
 	stopCh         chan struct{}
 	once           sync.Once
+	pingOnce       sync.Once
 	pingWG         sync.WaitGroup
 	serveMu        sync.Mutex
 	serveDone      chan struct{}
@@ -70,7 +72,7 @@ type Server struct {
 	name           string
 	mode           string
 	jitterMax      time.Duration
-	advertised     *net.UDPAddr
+	advertised     atomic.Pointer[net.UDPAddr]
 	connectedCount int
 }
 type Store interface {

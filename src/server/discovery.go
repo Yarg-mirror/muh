@@ -13,6 +13,9 @@ import (
 // DiscoverEndpoint asks a public uchat node for the source endpoint it
 // observes and uses it as the advertised endpoint.
 func (s *Server) DiscoverEndpoint(observer string) error {
+	if s.isServing() {
+		return fmt.Errorf("endpoint discovery requires Serve to be stopped")
+	}
 	addr, err := net.ResolveUDPAddr("udp", observer)
 	if err != nil || !validPeerTarget(addr) {
 		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, observer)
@@ -84,15 +87,15 @@ func (s *Server) SetAdvertise(endpoint string) error {
 		Port: addr.Port,
 		Zone: addr.Zone,
 	}
-	s.advertised = copied
+	s.advertised.Store(copied)
 	return nil
 }
 
 // endpointID fingerprints the advertised endpoint when configured, otherwise
 // the local endpoint as seen by remote.
 func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
-	if s.advertised != nil {
-		return envelope.Fingerprint(s.advertised.String())
+	if advertised := s.advertised.Load(); advertised != nil {
+		return envelope.Fingerprint(advertised.String())
 	}
 	local := s.localAddressFor(remote)
 	return envelope.Fingerprint(local.String())

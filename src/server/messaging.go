@@ -154,6 +154,8 @@ func (s *Server) recordIfChat(sender, recipient, message, checksum, sentAt strin
 	stored, inserted, err := s.store.Record(
 		sender, recipient, message, checksum, sentAt, raw)
 	if err != nil {
+		log.Error("failed to record message", "sender", sender,
+			"recipient", recipient, "checksum", checksum, "error", err)
 		return
 	}
 	if inserted {

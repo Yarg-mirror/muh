@@ -56,10 +56,11 @@ func TestDiscoverEndpoint(t *testing.T) {
 		t.Fatalf("DiscoverEndpoint failed: %v", err)
 	}
 	srvPort := client.Conn.LocalAddr().(*net.UDPAddr).Port
-	if client.advertised == nil || client.advertised.Port != srvPort ||
-		!client.advertised.IP.IsLoopback() {
+	advertised := client.advertised.Load()
+	if advertised == nil || advertised.Port != srvPort ||
+		!advertised.IP.IsLoopback() {
 		t.Fatalf("discovered endpoint = %v, want loopback:%d",
-			client.advertised, srvPort)
+			advertised, srvPort)
 	}
 }
 
@@ -250,4 +251,33 @@ func TestConnectRejectsWhenFull(t *testing.T) {
 	if err := srv.Connect("127.0.0.1:59999"); !errors.Is(err, ErrPeerLimitReached) {
 		t.Fatalf("full peer list = %v, want ErrPeerLimitReached", err)
 	}
+}
+
+func TestDiscoverEndpointWhileServingFails(t *testing.T) {
+	srv, err := New(0, nil, "disc", ModeNode)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+	go srv.Serve()
+	deadline := time.Now().Add(2 * time.Second)
+	for !srv.isServing() {
+		if time.Now().After(deadline) {
+			t.Fatal("Serve never started")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := srv.DiscoverEndpoint("127.0.0.1:9"); err == nil {
+		t.Fatal("DiscoverEndpoint while serving = nil, want error")
+	}
+}
+
+func TestStartPingTwiceStartsOnce(t *testing.T) {
+	srv, err := New(0, nil, "ping2", ModeNode)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+	srv.StartPing(time.Second)
+	srv.StartPing(time.Second) // must be a no-op, Close waits for one loop
 }

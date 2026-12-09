@@ -8,6 +8,12 @@ import (
 	"github.com/kane/uchat/src/log"
 )
 
+func (s *Server) isServing() bool {
+	s.serveMu.Lock()
+	defer s.serveMu.Unlock()
+	return s.serving
+}
+
 func (s *Server) Serve() {
 	s.serveMu.Lock()
 	if s.closed || s.serving {

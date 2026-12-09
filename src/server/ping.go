@@ -12,6 +12,10 @@ import (
 
 // StartPing starts the periodic peer liveness and message retry loop.
 func (s *Server) StartPing(interval time.Duration) {
+	s.pingOnce.Do(func() { s.startPing(interval) })
+}
+
+func (s *Server) startPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
 		"check_interval", pingCheckInterval.String(),
 		"max_idle", maxIdleIntervals,
