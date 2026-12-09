@@ -443,3 +443,44 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestBrokerFlushesBufferedLogEvents(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	events, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	defer unsubscribe()
+	for n := 1; n <= 3; n++ {
+		broker.Publish(Event{Type: server.EventLog,
+			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))})
+	}
+	for n := 1; n <= 3; n++ {
+		select {
+		case event := <-events:
+			if event.Type != server.EventLog || string(event.Data) != fmt.Sprintf(`{"n":%d}`, n) {
+				t.Fatalf("event %d = %+v, want log n=%d", n, event, n)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for log event %d", n)
+		}
+	}
+}
+
+func TestPendingEventsLogOverflowKeepsNewest(t *testing.T) {
+	pending := newPendingEvents()
+	total := maxPendingLogs + 10
+	for n := range total {
+		pending.addLog(Event{Type: server.EventLog,
+			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))})
+	}
+	if len(pending.logs) != maxPendingLogs {
+		t.Fatalf("buffered logs = %d, want %d", len(pending.logs), maxPendingLogs)
+	}
+	first := string(pending.logs[0].Data)
+	last := string(pending.logs[len(pending.logs)-1].Data)
+	if first != `{"n":10}` || last != fmt.Sprintf(`{"n":%d}`, total-1) {
+		t.Fatalf("kept range %s..%s, want {\"n\":10}..{\"n\":%d}", first, last, total-1)
+	}
+}
