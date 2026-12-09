@@ -1,4 +1,11 @@
 // Chat page
+// Shared tunables (mirror server constants: maxMessagesLimit, SSE retry,
+// coalesce delay, log history are defined in Go; keep values in sync).
+const PAGE_SIZE = 200;
+const STALE_HEARTBEAT_MS = 45000; // 3x the 15s server heartbeat
+const RECONNECT_MS = 3000; // mirrors server SSE retry frame
+const FALLBACK_REFRESH_MS = 60000;
+const COALESCE_MS = 250; // mirrors server event coalesce delay
 (function initChat() {
   if (!document.getElementById('send-form')) return;
 
@@ -165,7 +172,7 @@
       renderPeerList();
       if (changed) renderMessages();
       updateCompose();
-    }, 250);
+    }, COALESCE_MS);
   }
 
   function replacePeers(peers) {
@@ -409,7 +416,7 @@
       let offset = 0;
       for (;;) {
         const page = await loadJSON(
-          '/api/v1/messages?limit=200&offset=' + offset
+          '/api/v1/messages?limit=' + PAGE_SIZE + '&offset=' + offset
         );
         for (const message of page) {
           const key = messageKey(message);
@@ -417,7 +424,7 @@
           seen.add(key);
           loaded.push(message);
         }
-        if (page.length < 200) break;
+        if (page.length < PAGE_SIZE) break;
         offset += page.length;
       }
       const byKey = new Map(
@@ -462,7 +469,7 @@
     if (refreshButton) refreshButton.hidden = false;
     if (!fallbackTimer) {
       refreshAll();
-      fallbackTimer = setInterval(refreshAll, 60000);
+      fallbackTimer = setInterval(refreshAll, FALLBACK_REFRESH_MS);
     }
   }
 
@@ -563,7 +570,7 @@
     } else if (
       eventSource.readyState === EventSource.OPEN &&
       lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > 45000
+      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
     ) {
       // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
@@ -582,7 +589,7 @@
         eventSource = null;
         startStream();
       }
-    }, 3000);
+    }, RECONNECT_MS);
   }
 
   // Desktop notification for incoming messages while the tab is hidden.
@@ -837,7 +844,7 @@
   function scheduleRender() {
     if (paused || renderTimer) return;
     const cadence = selectedSeconds() * 1000;
-    const wait = Math.max(250, cadence - (Date.now() - lastRender));
+    const wait = Math.max(COALESCE_MS, cadence - (Date.now() - lastRender));
     renderTimer = setTimeout(function () {
       renderTimer = 0;
       lastRender = Date.now();
@@ -882,7 +889,7 @@
 
   function startFallback() {
     if (!fallbackTimer) {
-      fallbackTimer = setInterval(load, 60000);
+      fallbackTimer = setInterval(load, FALLBACK_REFRESH_MS);
     }
   }
 
@@ -947,7 +954,7 @@
     } else if (
       eventSource.readyState === EventSource.OPEN &&
       lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > 45000
+      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
     ) {
       // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
@@ -966,7 +973,7 @@
         eventSource = null;
         startStream();
       }
-    }, 3000);
+    }, RECONNECT_MS);
   }
 
   document.addEventListener('visibilitychange', function () {
@@ -1104,7 +1111,7 @@
     } else if (
       eventSource.readyState === EventSource.OPEN &&
       lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > 45000
+      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
     ) {
       // Frozen socket: readyState lies, heartbeats stopped. Recreate.
       eventSource.close();
@@ -1123,7 +1130,7 @@
         eventSource = null;
         startStream();
       }
-    }, 3000);
+    }, RECONNECT_MS);
   }
 
   document.addEventListener('visibilitychange', function () {

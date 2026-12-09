@@ -112,14 +112,14 @@ func mapErrorToStatus(err error) (int, string) {
 // validateFn returns an error if the request is invalid (e.g., missing fields).
 // executeFn performs the action and returns an error.
 // onSuccess is the value to encode as JSON on success.
-func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, target any, validateFn func(any) error, executeFn func() error, onSuccess any) {
+func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, request *messageRequest, validateFn func(*messageRequest) error, executeFn func() error, onSuccess any) {
 	if !requireMethod(w, r, methods...) {
 		return
 	}
-	if !decodeJSON(w, r, target) {
+	if !decodeJSON(w, r, request) {
 		return
 	}
-	if err := validateFn(target); err != nil {
+	if err := validateFn(request); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

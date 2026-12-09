@@ -97,22 +97,20 @@ func (handler apiHandler) events(w http.ResponseWriter, r *http.Request) {
 func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 	var request messageRequest
 	handleMutation(w, r, []string{http.MethodPost, http.MethodPut}, &request,
-		func(v any) error {
-			req := v.(*messageRequest)
-			if req.Address == "" {
-				return fmt.Errorf("address is required")
-			}
-			return nil
-		},
-		func() error {
-			return handler.sender.Connect(request.Address)
-		},
+		validatePeerRequest,
+		func() error { return handler.sender.Connect(request.Address) },
 		map[string]string{"status": "added"})
 }
 
+func validatePeerRequest(req *messageRequest) error {
+	if req.Address == "" {
+		return fmt.Errorf("address is required")
+	}
+	return nil
+}
+
 // validateMessageRequest validates the message request body (basic fields).
-func validateMessageRequest(v any) error {
-	req := v.(*messageRequest)
+func validateMessageRequest(req *messageRequest) error {
 	if req.Address == "" || req.Message == "" {
 		return fmt.Errorf("address and message are required")
 	}
@@ -147,65 +145,4 @@ func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 			return executeSendMessage(handler.sender, request.Address, request.Message)
 		},
 		map[string]string{"status": "sent"})
-}
-
-// staticFiles holds the assets that depend on the node name.
-type staticFiles struct {
-	indexHTML []byte
-	peersHTML []byte
-}
-
-// registerStaticRoutes registers static file and UI routes on the given mux.
-func registerStaticRoutes(mux *http.ServeMux, name string) {
-	files := staticFiles{
-		indexHTML: inject(indexHTMLRaw, name),
-		peersHTML: inject(peersHTMLRaw, name),
-	}
-	mux.HandleFunc("/", files.serveIndex)
-	mux.HandleFunc("/uchat.css", serveCSS)
-	mux.HandleFunc("/uchat.js", files.serveJS)
-	mux.HandleFunc("/i18n.js", serveI18n)
-	mux.HandleFunc("/logs.html", serveLogs)
-	mux.HandleFunc("/docs.html", serveDocs)
-	mux.HandleFunc("/peers.html", files.servePeers)
-}
-
-func (files staticFiles) serveIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(files.indexHTML)
-}
-
-func serveCSS(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Write(uchatCSS)
-}
-
-func (files staticFiles) serveJS(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Write(inject(uchatJSRaw, ""))
-}
-
-func serveI18n(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Write(i18nJS)
-}
-
-func serveLogs(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(logsHTML)
-}
-
-func serveDocs(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(docsHTML)
-}
-
-func (files staticFiles) servePeers(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(files.peersHTML)
 }
