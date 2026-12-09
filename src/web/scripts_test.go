@@ -62,10 +62,10 @@ func TestWebChatScriptUsesEventStream(t *testing.T) {
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
-		!strings.Contains(body, "addEventListener('message'") ||
-		!strings.Contains(body, "addEventListener('message_ack'") ||
-		!strings.Contains(body, "addEventListener('peer'") ||
-		!strings.Contains(body, "addEventListener('peers'") {
+		!strings.Contains(body, "message: function (message)") ||
+		!strings.Contains(body, "message_ack: function (ack)") ||
+		!strings.Contains(body, "peer: function (peer)") ||
+		!strings.Contains(body, "peers: function (peers)") {
 		t.Fatalf("uchat.js missing SSE client code")
 	}
 	if strings.Contains(body, "setInterval(refreshMessages") ||
@@ -146,7 +146,7 @@ func TestWebChatScriptShowsRetryStates(t *testing.T) {
 		"function deliveryState",
 		"'retrying'",
 		"'failed'",
-		"'message_failed'",
+		"message_failed: function (failed)",
 		"markMessageFailed",
 		"if (message.delivered) return",
 	} {
@@ -208,7 +208,7 @@ func TestWebLogsScriptUsesEventStream(t *testing.T) {
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
-		!strings.Contains(body, "addEventListener('log'") {
+		!strings.Contains(body, "log: function (entry)") {
 		t.Fatalf("uchat.js missing logs SSE client code")
 	}
 }

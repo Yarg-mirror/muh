@@ -6,6 +6,112 @@ const STALE_HEARTBEAT_MS = 45000; // 3x the 15s server heartbeat
 const RECONNECT_MS = 3000; // mirrors server SSE retry frame
 const FALLBACK_REFRESH_MS = 60000;
 const COALESCE_MS = 250; // mirrors server event coalesce delay
+
+// EventSource readyState values, compared numerically so the resume
+// decision stays testable without a DOM (see streamAction tests).
+const STREAM_CONNECTING = 0;
+const STREAM_OPEN = 1;
+const STREAM_CLOSED = 2;
+
+// streamAction decides what resumeStream should do with a stream:
+// 'recreate' when the browser gave up (CLOSED) or the socket is a frozen
+// zombie (OPEN but heartbeats stopped), 'wait' otherwise — CONNECTING
+// keeps the browser's native retry. Pure: no DOM, no globals.
+function streamAction(readyState, lastHeartbeatAt, now) {
+  if (readyState === STREAM_CLOSED) return 'recreate';
+  if (
+    readyState === STREAM_OPEN &&
+    lastHeartbeatAt > 0 &&
+    now - lastHeartbeatAt > STALE_HEARTBEAT_MS
+  ) {
+    return 'recreate';
+  }
+  return 'wait';
+}
+
+// parseStreamEvent parses one SSE data payload; malformed frames are
+// skipped (null) instead of throwing inside the listener.
+function parseStreamEvent(event) {
+  try {
+    return JSON.parse(event.data);
+  } catch (err) {
+    return null;
+  }
+}
+
+// connectEvents owns the SSE stream lifecycle shared by all pages:
+// unsupported-browser guard, heartbeat tracking, CLOSED reconnect,
+// resume on visibilitychange/pageshow. Pages supply only callbacks:
+// onUnsupported/onOpen/onError (status + fallback hooks) and handlers
+// (event name -> function(parsedData)). Malformed frames never reach
+// handlers. Returns { isOpen } for pages that gate sends on the stream.
+function connectEvents(options) {
+  let eventSource = null;
+  let reconnectTimer = 0;
+  let lastHeartbeatAt = 0;
+
+  function startStream() {
+    if (typeof EventSource === 'undefined') {
+      if (options.onUnsupported) options.onUnsupported();
+      return;
+    }
+    eventSource = new EventSource('/api/v1/events');
+    eventSource.onopen = function () {
+      lastHeartbeatAt = Date.now();
+      if (options.onOpen) options.onOpen();
+    };
+    eventSource.onerror = function () {
+      const failed = eventSource;
+      if (options.onError) options.onError();
+      if (failed.readyState === STREAM_CLOSED) scheduleReconnect(failed);
+    };
+    eventSource.addEventListener('heartbeat', function () {
+      lastHeartbeatAt = Date.now();
+    });
+    for (const name of Object.keys(options.handlers || {})) {
+      eventSource.addEventListener(name, function (event) {
+        const data = parseStreamEvent(event);
+        if (data !== null) options.handlers[name](data);
+      });
+    }
+  }
+
+  // A stream closed while the tab was hidden (throttled or discarded by
+  // the browser) is recreated on return.
+  function resumeStream() {
+    if (!eventSource || typeof EventSource === 'undefined') return;
+    if (streamAction(eventSource.readyState, lastHeartbeatAt, Date.now()) === 'recreate') {
+      eventSource.close();
+      eventSource = null;
+      startStream();
+    }
+  }
+
+  // CLOSED means the browser gave up retrying: recreate once after the
+  // retry delay, unless resumeStream already replaced this stream.
+  function scheduleReconnect(failed) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = 0;
+      if (eventSource === failed) {
+        eventSource = null;
+        startStream();
+      }
+    }, RECONNECT_MS);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) resumeStream();
+  });
+  window.addEventListener('pageshow', resumeStream);
+  startStream();
+
+  return {
+    isOpen: function () {
+      return !!eventSource && eventSource.readyState === STREAM_OPEN;
+    },
+  };
+}
 (function initChat() {
   if (!document.getElementById('send-form')) return;
 
@@ -445,16 +551,9 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     await refreshPeers();
   }
 
-  let eventSource = null;
   let fallbackTimer = 0;
   let openedOnce = false;
-  let lastHeartbeatAt = 0;
-  let reconnectTimer = 0;
   let notificationAsked = false;
-
-  function streamOpen() {
-    return eventSource && eventSource.readyState === EventSource.OPEN;
-  }
 
   function setStreamStatus(text, className) {
     const statusElement = document.getElementById('stream-status');
@@ -482,25 +581,15 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     }
   }
 
-  function parseEvent(event) {
-    try {
-      return JSON.parse(event.data);
-    } catch (err) {
-      return null;
-    }
-  }
-
-  function startStream() {
-    if (typeof EventSource === 'undefined') {
+  const stream = connectEvents({
+    onUnsupported: function () {
       setStreamStatus(
         t('chat.stream_unsupported', 'Live updates are not supported by this browser.'),
         'error'
       );
       startFallback();
-      return;
-    }
-    eventSource = new EventSource('/api/v1/events');
-    eventSource.onopen = function () {
+    },
+    onOpen: function () {
       if (
         !notificationAsked &&
         typeof Notification !== 'undefined' &&
@@ -510,87 +599,38 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
         Notification.requestPermission();
       }
       stopFallback();
-      lastHeartbeatAt = Date.now();
       setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
         loadMessages();
       }
       openedOnce = true;
-    };
-    eventSource.onerror = function () {
-      const failed = eventSource;
+    },
+    onError: function () {
       setStreamStatus(
         t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
         'error'
       );
       startFallback();
-      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
-    };
-    eventSource.addEventListener('heartbeat', function () {
-      lastHeartbeatAt = Date.now();
-    });
-    eventSource.addEventListener('message', function (event) {
-      const message = parseEvent(event);
-      if (message) {
+    },
+    handlers: {
+      message: function (message) {
         appendMessage(message);
         notifyMessage(message);
-      }
-    });
-    eventSource.addEventListener('message_ack', function (event) {
-      const ack = parseEvent(event);
-      if (ack && ack.checksum) {
-        updateDelivered(ack.checksum, ack.delivered);
-      }
-    });
-    eventSource.addEventListener('message_failed', function (event) {
-      const failed = parseEvent(event);
-      if (failed && failed.checksum) {
-        markMessageFailed(failed.checksum);
-      }
-    });
-    eventSource.addEventListener('peer', function (event) {
-      const peer = parseEvent(event);
-      if (peer) upsertPeer(peer);
-    });
-    eventSource.addEventListener('peers', function (event) {
-      const peers = parseEvent(event);
-      if (peers) replacePeers(peers);
-    });
-  }
-
-  // A stream closed while the tab was hidden (throttled or discarded by
-  // the browser) is recreated on return. CONNECTING is left alone: the
-  // browser's native retry is already armed.
-  function resumeStream() {
-    if (!eventSource || typeof EventSource === 'undefined') return;
-    if (eventSource.readyState === EventSource.CLOSED) {
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    } else if (
-      eventSource.readyState === EventSource.OPEN &&
-      lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
-    ) {
-      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    }
-  }
-
-  // CLOSED means the browser gave up retrying: recreate once after 3s,
-  // unless resumeStream already replaced this stream in the meantime.
-  function scheduleReconnect(failed) {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(function () {
-      reconnectTimer = 0;
-      if (eventSource === failed) {
-        eventSource = null;
-        startStream();
-      }
-    }, RECONNECT_MS);
-  }
+      },
+      message_ack: function (ack) {
+        if (ack.checksum) updateDelivered(ack.checksum, ack.delivered);
+      },
+      message_failed: function (failed) {
+        if (failed.checksum) markMessageFailed(failed.checksum);
+      },
+      peer: function (peer) {
+        upsertPeer(peer);
+      },
+      peers: function (peers) {
+        replacePeers(peers);
+      },
+    },
+  });
 
   // Desktop notification for incoming messages while the tab is hidden.
   // Permission is requested once when the stream first opens; without
@@ -609,10 +649,6 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     };
   }
 
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) resumeStream();
-  });
-  window.addEventListener('pageshow', resumeStream);
 
   const sendForm = document.getElementById('send-form');
   const peerForm = document.getElementById('peer-form');
@@ -685,7 +721,7 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
         peer: address,
       });
       peerStatusElement.className = 'status ok';
-      if (!streamOpen()) {
+      if (!stream.isOpen()) {
         await refreshPeers();
       }
     } catch (err) {
@@ -732,7 +768,7 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
         peer: peerLabel,
       });
       statusElement.className = 'status ok';
-      if (!streamOpen()) {
+      if (!stream.isOpen()) {
         await loadMessages();
       }
     } catch (err) {
@@ -747,7 +783,6 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
   updateCounter(messageInput, counterElement);
   updateCompose();
   refreshAll();
-  startStream();
 })();
 
 // Logs page
@@ -829,11 +864,8 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
   let paused = false;
   let renderTimer = 0;
   let lastRender = 0;
-  let eventSource = null;
   let fallbackTimer = 0;
   let openedOnce = false;
-  let lastHeartbeatAt = 0;
-  let reconnectTimer = 0;
 
   function selectedSeconds() {
     const select = document.getElementById('refresh');
@@ -900,86 +932,32 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     }
   }
 
-  function startStream() {
-    if (typeof EventSource === 'undefined') {
+  connectEvents({
+    onUnsupported: function () {
       setStatus(
         t('logs.stream_unsupported', 'Live updates are not supported by this browser.'),
         'error'
       );
       startFallback();
-      return;
-    }
-    eventSource = new EventSource('/api/v1/events');
-    eventSource.onopen = function () {
+    },
+    onOpen: function () {
       stopFallback();
-      lastHeartbeatAt = Date.now();
       setStatus(t('logs.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
         load();
       }
       openedOnce = true;
-    };
-    eventSource.onerror = function () {
-      const failed = eventSource;
-      setStatus(
-        t('logs.stream_lost', 'Live updates unavailable; reconnecting…'),
-        'error'
-      );
+    },
+    onError: function () {
+      setStatus(t('logs.stream_lost', 'Live updates unavailable; reconnecting…'), 'error');
       startFallback();
-      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
-    };
-    eventSource.addEventListener('heartbeat', function () {
-      lastHeartbeatAt = Date.now();
-    });
-    eventSource.addEventListener('log', function (event) {
-      let entry;
-      try {
-        entry = JSON.parse(event.data);
-      } catch (err) {
-        return;
-      }
-      addEntry(entry);
-    });
-  }
-
-  // A stream closed while the tab was hidden (throttled or discarded by
-  // the browser) is recreated on return. CONNECTING is left alone: the
-  // browser's native retry is already armed.
-  function resumeStream() {
-    if (!eventSource || typeof EventSource === 'undefined') return;
-    if (eventSource.readyState === EventSource.CLOSED) {
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    } else if (
-      eventSource.readyState === EventSource.OPEN &&
-      lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
-    ) {
-      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    }
-  }
-
-  // CLOSED means the browser gave up retrying: recreate once after 3s,
-  // unless resumeStream already replaced this stream in the meantime.
-  function scheduleReconnect(failed) {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(function () {
-      reconnectTimer = 0;
-      if (eventSource === failed) {
-        eventSource = null;
-        startStream();
-      }
-    }, RECONNECT_MS);
-  }
-
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) resumeStream();
+    },
+    handlers: {
+      log: function (entry) {
+        addEntry(entry);
+      },
+    },
   });
-  window.addEventListener('pageshow', resumeStream);
 
   document.getElementById('refresh').addEventListener('change', function () {
     paused = selectedSeconds() === 0;
@@ -995,7 +973,6 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
   });
 
   load();
-  startStream();
 })();
 
 // Peers page
@@ -1062,9 +1039,6 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     });
 
   // Live updates: the server sends named SSE events, not default ones.
-  let eventSource = null;
-  let lastHeartbeatAt = 0;
-  let reconnectTimer = 0;
 
   function setStreamDot(connected) {
     const dot = document.getElementById('stream-dot');
@@ -1077,65 +1051,13 @@ const COALESCE_MS = 250; // mirrors server event coalesce delay
     dot.setAttribute('aria-label', text);
   }
 
-  function startStream() {
-    eventSource = new EventSource('/api/v1/events');
-    eventSource.onopen = function () {
-      setStreamDot(true);
-      lastHeartbeatAt = Date.now();
-    };
-    eventSource.onerror = function () {
-      const failed = eventSource;
-      setStreamDot(false);
-      if (failed.readyState === EventSource.CLOSED) scheduleReconnect(failed);
-    };
-    eventSource.addEventListener('heartbeat', function () {
-      lastHeartbeatAt = Date.now();
-    });
-    eventSource.addEventListener('peers', function (event) {
-      renderPeers(JSON.parse(event.data));
-    });
-    eventSource.addEventListener('peer', function (event) {
-      updatePeer(JSON.parse(event.data));
-    });
-  }
-
-  // A stream closed while the tab was hidden (throttled or discarded by
-  // the browser) is recreated on return. CONNECTING is left alone: the
-  // browser's native retry is already armed.
-  function resumeStream() {
-    if (!eventSource || typeof EventSource === 'undefined') return;
-    if (eventSource.readyState === EventSource.CLOSED) {
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    } else if (
-      eventSource.readyState === EventSource.OPEN &&
-      lastHeartbeatAt > 0 &&
-      Date.now() - lastHeartbeatAt > STALE_HEARTBEAT_MS
-    ) {
-      // Frozen socket: readyState lies, heartbeats stopped. Recreate.
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    }
-  }
-
-  // CLOSED means the browser gave up retrying: recreate once after 3s,
-  // unless resumeStream already replaced this stream in the meantime.
-  function scheduleReconnect(failed) {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(function () {
-      reconnectTimer = 0;
-      if (eventSource === failed) {
-        eventSource = null;
-        startStream();
-      }
-    }, RECONNECT_MS);
-  }
-
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) resumeStream();
+  connectEvents({
+    onUnsupported: () => setStreamDot(false),
+    onOpen: () => setStreamDot(true),
+    onError: () => setStreamDot(false),
+    handlers: {
+      peers: (peers) => renderPeers(peers),
+      peer: (peer) => updatePeer(peer),
+    },
   });
-  window.addEventListener('pageshow', resumeStream);
-  startStream();
 })();
