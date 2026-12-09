@@ -81,10 +81,7 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 	if ack || total >= maxPeers {
 		return
 	}
-	if err := s.sendPeers(remote, true); err != nil {
-		log.Error("failed to send PEERS_ACK", "remote", remote.String(),
-			"error", err)
-	}
+	s.sendPeers(remote, true)
 }
 
 // learnGossipAddrs HELLOs unknown listed addresses, skipping duplicates,

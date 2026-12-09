@@ -63,9 +63,7 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 	} else {
 		log.Info("peer pending handshake", "peer", addr.String())
 	}
-	if err := s.sendHello(target, envelope.HELLO); err != nil {
-		log.Error("failed to send HELLO", "peer", endpoint, "error", err)
-	}
+	s.sendHello(target, envelope.HELLO)
 	return nil
 }
 

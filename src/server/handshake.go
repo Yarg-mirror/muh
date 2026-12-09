@@ -26,9 +26,7 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 		}
 		return
 	}
-	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
-		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
-	}
+	s.sendHello(remote, envelope.HELLO_ACK)
 	s.finishHandshake(remote, info)
 }
 
@@ -36,9 +34,7 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 // measure the peer's RTT, shared by HELLO and HELLO_ACK handling.
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	s.resendPending(remote, info.name)
-	if err := s.sendPing(remote); err != nil {
-		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
-	}
+	s.sendPing(remote)
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
@@ -71,10 +67,7 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 	}
 	log.Info("REJECT received, reconnecting with HELLO",
 		"remote", remote.String(), "reason", reasonName)
-	if err := s.sendHello(remote, envelope.HELLO); err != nil {
-		log.Error("failed to send reconnect HELLO",
-			"remote", remote.String(), "error", err)
-	}
+	s.sendHello(remote, envelope.HELLO)
 }
 
 // claimReconnect stamps lastHello under lock when the cooldown allows a
@@ -151,9 +144,7 @@ func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
 		log.Error("failed to encode REJECT payload", "error", err)
 		return
 	}
-	if err := s.sendPayload(remote, envelope.REJECT, payload); err != nil {
-		log.Error("failed to send REJECT", "remote", remote.String(), "error", err)
-	}
+	s.sendPayload(remote, envelope.REJECT, payload)
 }
 
 // sendHello sends a HELLO or HELLO_ACK envelope to a remote peer.

@@ -261,10 +261,8 @@ func (s *Server) sendMessageAck(remote *net.UDPAddr, checksum string) error {
 func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	s.storeIncomingMessage(remote, env, data)
 	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
-		log.Error("failed to send MSG_ACK", "remote", remote.String(), "error", err)
 		return
 	}
-	log.Info("MSG_ACK sent", "remote", remote.String(), "checksum", env.Checksum)
 	s.markDelivered(env.Checksum)
 }
 

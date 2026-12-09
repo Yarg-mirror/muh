@@ -1,8 +1,6 @@
 package server
 
 import (
-	"fmt"
-
 	"net"
 	"time"
 
@@ -45,7 +43,10 @@ func (s *Server) sendPayload(remote *net.UDPAddr, typ envelope.EnvelopeType, pay
 	return s.send(remote, env)
 }
 
-// send fills the envelope sender and recipient, then writes the binary envelope.
+// send fills the envelope sender and recipient, then writes the binary
+// envelope. It is the single logging point for envelope sends: Debug
+// "<TYPE> sent" on success, Error "failed to send <TYPE>" on failure —
+// callers must not re-log send failures.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name
 	if env.Recipient == "" {
@@ -53,15 +54,17 @@ func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	}
 	data, err := s.encodeEnvelope(remote, env)
 	if err != nil {
-		return fmt.Errorf("marshal envelope: %w", err)
+		return log.Fail("marshal "+env.Type.String()+" envelope", err, "remote", remote.String())
 	}
-	return s.respond(remote, data)
+	if err := s.respond(remote, data); err != nil {
+		return log.Fail("send "+env.Type.String(), err, "remote", remote.String())
+	}
+	log.Debug(env.Type.String()+" sent", "remote", remote.String(), "bytes", len(data))
+	return nil
 }
 
+// respond writes one datagram. Logging lives in send, which knows the type.
 func (s *Server) respond(remote *net.UDPAddr, data []byte) error {
-	if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
-		return log.Fail("respond to remote", err, "remote", remote.String())
-	}
-	log.Debug("response sent", "remote", remote.String(), "bytes", len(data))
-	return nil
+	_, err := s.Conn.WriteToUDP(data, remote)
+	return err
 }

@@ -16,9 +16,7 @@ func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 		log.Error("failed to encode PONG payload", "remote", remote.String(), "error", err)
 		return
 	}
-	if err := s.sendPayload(remote, envelope.PONG, payload); err != nil {
-		log.Error("failed to respond PONG", "remote", remote.String(), "error", err)
-	}
+	s.sendPayload(remote, envelope.PONG, payload)
 }
 
 // handlePong processes a PONG response: updates RTT and peer count, publishes peer change,
@@ -39,9 +37,7 @@ func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 		"rtt", formatDuration(rtt), "peers", peerCount)
 	// Share our list only with peers that have strictly fewer peers than us.
 	if ok && peerCount < maxPeers && peerCount < s.advertisedPeerCount(remote) {
-		if err := s.sendPeers(remote, false); err != nil {
-			log.Error("failed to send PEERS", "remote", remote.String(), "error", err)
-		}
+		s.sendPeers(remote, false)
 	}
 }
 

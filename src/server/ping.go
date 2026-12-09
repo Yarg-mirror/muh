@@ -148,9 +148,7 @@ func (s *Server) expirePeers(checks peerChecks) {
 // retryHellos re-sends HELLO to pending peers.
 func (s *Server) retryHellos(addresses []*net.UDPAddr) {
 	for _, address := range addresses {
-		if err := s.sendHello(address, envelope.HELLO); err != nil {
-			log.Error("failed to retry HELLO", "peer", address.String(), "error", err)
-		}
+		s.sendHello(address, envelope.HELLO)
 	}
 }
 
