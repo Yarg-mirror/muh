@@ -662,3 +662,84 @@ func TestEventStreamReplaysMissedEvents(t *testing.T) {
 		t.Fatalf("live frame after replay = %q, want id3", frame)
 	}
 }
+
+func peerEventForTest(t *testing.T, address, name string) Event {
+	t.Helper()
+	data, err := json.Marshal(server.PeerInfo{Address: address, Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Event{Type: server.EventPeer, Data: data}
+}
+
+func TestPendingEventsCoalescesPeersByAddress(t *testing.T) {
+	pending := newPendingEvents()
+	first := peerEventForTest(t, "1.1.1.1:1", "a")
+	pending.addPeer(first)
+	pending.addPeer(peerEventForTest(t, "2.2.2.2:2", "b"))
+	pending.addPeer(peerEventForTest(t, "1.1.1.1:1", "a-updated"))
+	if len(pending.peers) != 2 {
+		t.Fatalf("peers buffered = %d, want 2 distinct addresses", len(pending.peers))
+	}
+	keyFirst := peerEventKey(first.Data)
+	if len(pending.order) != 2 || pending.order[0] != keyFirst {
+		t.Fatalf("order = %v, want first-seen %q first", pending.order, keyFirst)
+	}
+	var latest server.PeerInfo
+	if err := json.Unmarshal(pending.peers[keyFirst].Data, &latest); err != nil {
+		t.Fatal(err)
+	}
+	if latest.Name != "a-updated" {
+		t.Fatalf("coalesced peer name = %q, want latest update wins", latest.Name)
+	}
+}
+
+func TestPendingEventsFlushPeersBeforeLogs(t *testing.T) {
+	pending := newPendingEvents()
+	pending.addLog(Event{Type: server.EventLog, Data: json.RawMessage(`{"n":1}`)})
+	pending.addPeer(peerEventForTest(t, "1.1.1.1:1", "a"))
+	pending.addLog(Event{Type: server.EventLog, Data: json.RawMessage(`{"n":2}`)})
+	sub := newSubscriber()
+	defer close(sub.quit)
+	if !pending.flush(sub) {
+		t.Fatal("flush = false, want true")
+	}
+	if len(pending.peers) != 0 || len(pending.order) != 0 || len(pending.logs) != 0 {
+		t.Fatalf("pending not drained after flush: %+v", pending)
+	}
+	wantTypes := []string{server.EventPeer, server.EventLog, server.EventLog}
+	for i, want := range wantTypes {
+		select {
+		case got := <-sub.events:
+			if got.Type != want {
+				t.Fatalf("flushed[%d] type = %q, want %q (peers before logs)", i, got.Type, want)
+			}
+		default:
+			t.Fatalf("flushed[%d] missing, want %q", i, want)
+		}
+	}
+}
+
+func TestPendingHandleRoutesImmediateVsBuffered(t *testing.T) {
+	pending := newPendingEvents()
+	sub := newSubscriber()
+	defer close(sub.quit)
+	if !pending.handle(sub, Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)}) {
+		t.Fatal("handle(message) = false")
+	}
+	if len(sub.events) != 1 {
+		t.Fatalf("events after immediate = %d, want 1 queued live", len(sub.events))
+	}
+	if !pending.handle(sub, peerEventForTest(t, "1.1.1.1:1", "a")) {
+		t.Fatal("handle(peer) = false")
+	}
+	if !pending.handle(sub, Event{Type: server.EventLog, Data: json.RawMessage(`{}`)}) {
+		t.Fatal("handle(log) = false")
+	}
+	if len(sub.events) != 1 {
+		t.Fatalf("events after buffered = %d, want still 1 (peer/log coalesced)", len(sub.events))
+	}
+	if len(pending.peers) != 1 || len(pending.logs) != 1 {
+		t.Fatalf("buffered peers=%d logs=%d, want 1,1", len(pending.peers), len(pending.logs))
+	}
+}
