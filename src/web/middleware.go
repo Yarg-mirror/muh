@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -25,11 +24,10 @@ const contentSecurityPolicy = "default-src 'self'; " +
 // withSecurityHeaders adds browser-side hardening to every response.
 func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		headers := w.Header()
-		headers.Set("Content-Security-Policy", contentSecurityPolicy)
-		headers.Set("X-Content-Type-Options", "nosniff")
-		headers.Set("X-Frame-Options", "DENY")
-		headers.Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -58,8 +56,8 @@ func requireJSON(w http.ResponseWriter, r *http.Request) bool {
 
 // requireMethod rejects requests whose method is not one of the allowed ones.
 func requireMethod(w http.ResponseWriter, r *http.Request, methods ...string) bool {
-	for _, method := range methods {
-		if r.Method == method {
+	for _, m := range methods {
+		if r.Method == m {
 			return true
 		}
 	}
@@ -73,16 +71,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(target); err != nil {
-		log.Error("web api decode error", "error", err)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(target); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return false
 	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		log.Error("web api trailing JSON", "error", err)
-		http.Error(w, "request body must contain one JSON value",
-			http.StatusBadRequest)
+	if dec.More() {
+		http.Error(w, "JSON body must contain a single object", http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -91,8 +87,23 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		log.Error("web json encode error", "error", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		log.Error("failed to encode JSON response", "error", err)
+	}
+}
+
+// mapErrorToStatus maps a server error to an HTTP status code and message.
+func mapErrorToStatus(err error) (int, string) {
+	switch {
+	case errors.Is(err, server.ErrInvalidPeerAddress):
+		return http.StatusBadRequest, "invalid peer address"
+	case errors.Is(err, server.ErrPeerNotFound):
+		return http.StatusNotFound, "peer not found"
+	case errors.Is(err, server.ErrPeerLimitReached):
+		return http.StatusConflict, "peer limit reached"
+	case errors.Is(err, server.ErrMessageTooLarge):
+		return http.StatusRequestEntityTooLarge, "message too large"
+	default:
+		return http.StatusInternalServerError, "internal server error"
 	}
 }
 
@@ -113,20 +124,7 @@ func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, ta
 		return
 	}
 	if err := executeFn(); err != nil {
-		var status int
-		var msg string
-		switch {
-		case errors.Is(err, server.ErrInvalidPeerAddress):
-			status, msg = http.StatusBadRequest, "invalid peer address"
-		case errors.Is(err, server.ErrPeerNotFound):
-			status, msg = http.StatusNotFound, "peer not found"
-		case errors.Is(err, server.ErrPeerLimitReached):
-			status, msg = http.StatusConflict, "peer limit reached"
-		case errors.Is(err, server.ErrMessageTooLarge):
-			status, msg = http.StatusRequestEntityTooLarge, "message too large"
-		default:
-			status, msg = http.StatusInternalServerError, "internal server error"
-		}
+		status, msg := mapErrorToStatus(err)
 		http.Error(w, msg, status)
 		return
 	}

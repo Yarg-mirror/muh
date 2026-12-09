@@ -42,5 +42,5 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 type fullPeers struct{}
 
 func (fullPeers) PeerInfos() []server.PeerInfo { return nil }
-
-func (fullPeers) Connect(string) error { return server.ErrPeerLimitReached }
+func (fullPeers) Connect(string) error         { return server.ErrPeerLimitReached }
+func (fullPeers) SendMsg(string, string) error { return server.ErrPeerLimitReached }

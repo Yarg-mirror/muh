@@ -1,0 +1,56 @@
+package web
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/server"
+	"github.com/kane/uchat/src/store"
+)
+
+type fakePeers struct {
+	list []server.PeerInfo
+}
+
+func (f *fakePeers) PeerInfos() []server.PeerInfo { return f.list }
+func (f *fakePeers) Connect(string) error         { return nil }
+
+type fakeSender struct{}
+
+func (fakeSender) SendMsg(string, string) error { return nil }
+func (fakeSender) Connect(string) error         { return nil }
+
+type fakeMessages struct{}
+
+func (fakeMessages) Messages(int, int) ([]store.Message, error) { return nil, nil }
+func (fakeMessages) MessagesDesc(int, int) ([]store.Message, error) {
+	return nil, nil
+}
+
+type fakeLogs struct{}
+
+func (fakeLogs) Recent(int) []json.RawMessage { return nil }
+
+func newEventWeb(t *testing.T, broker *Broker, peers *fakePeers, apiOnly bool) *http.Server {
+	t.Helper()
+	return New("", fakeSender{}, fakeMessages{}, peers, fakeLogs{},
+		broker, "node", apiOnly)
+}
+
+func readLine(t *testing.T, reader *bufio.Reader) string {
+	t.Helper()
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read SSE line: %v", err)
+	}
+	return strings.TrimSuffix(line, "\n")
+}

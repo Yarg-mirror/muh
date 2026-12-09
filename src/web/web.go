@@ -25,6 +25,7 @@ const (
 // Sender is anything able to send a message to a peer address.
 type Sender interface {
 	SendMsg(address, msg string) error
+	Connect(address string) error
 }
 
 // MessageLister lists stored messages with optional pagination.
@@ -36,7 +37,6 @@ type MessageLister interface {
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	PeerInfos() []server.PeerInfo
-	Connect(address string) error
 }
 
 // LogSource returns the most recent JSON log records, oldest first.
@@ -49,12 +49,8 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
-// New builds the HTTP server. Static assets are registered by
-// registerStaticRoutes and the /api/v1 routes by registerAPIRoutes.
-// When apiOnly is true every path outside /api/ returns 404.
-func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
-
+// buildHandler creates the HTTP handler with static routes, API routes, and middleware.
+func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 
 	registerStaticRoutes(mux, name)
@@ -70,10 +66,20 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	if apiOnly {
 		handler = apiOnlyHandler(mux)
 	}
+	return withSecurityHeaders(handler)
+}
+
+// New builds the HTTP server. Static assets are registered by
+// registerStaticRoutes and the /api/v1 routes by registerAPIRoutes.
+// When apiOnly is true every path outside /api/ returns 404.
+func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
+	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
+
+	handler := buildHandler(sender, messages, peers, logs, broker, name, apiOnly)
 
 	return &http.Server{
 		Addr:              addr,
-		Handler:           withSecurityHeaders(handler),
+		Handler:           handler,
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,

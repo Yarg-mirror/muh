@@ -7,14 +7,6 @@ import (
 	"github.com/kane/uchat/src/log"
 )
 
-const (
-	// retryBase is the delay before the first retry. Subsequent retries
-	// double it: 2s, 4s, then 8s.
-	retryBase = 2 * time.Second
-	// retryMaxAttempts is the number of retransmissions after the first send.
-	retryMaxAttempts = 3
-)
-
 // retryEntry keeps the raw datagram of an unacknowledged outgoing message.
 // The checksum is the map key and matches the MSG_ACK payload.
 type retryEntry struct {

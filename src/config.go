@@ -16,6 +16,7 @@ const (
 	pingDefaultInterval = 25 * time.Second
 	webShutdownTimeout  = 5 * time.Second
 	nameLength          = 16 // Stability: max 16 bytes UTF-8 in HELLO payload
+	maxUDPPort          = 65535
 )
 
 type config struct {

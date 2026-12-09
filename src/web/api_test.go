@@ -217,7 +217,7 @@ func TestWebAPIPeerLimit(t *testing.T) {
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	defer broker.Close()
-	webServer := web.New("", nil, messageStore, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("", fullPeers{}, messageStore, fullPeers{}, logs, broker, "test", false)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"127.0.0.1:59999"}`))

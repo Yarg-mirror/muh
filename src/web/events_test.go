@@ -27,6 +27,8 @@ func (f *fakePeers) Connect(string) error         { return nil }
 type fakeSender struct{}
 
 func (fakeSender) SendMsg(string, string) error { return nil }
+func (fakeSender) Connect(string) error         { return nil }
+
 
 type fakeMessages struct{}
 

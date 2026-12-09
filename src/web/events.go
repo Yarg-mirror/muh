@@ -13,10 +13,10 @@ import (
 type Event = server.Event
 
 const (
-	maxEventClients    = 4 // Stability: hard limit; prevents resource exhaustion
+	maxEventClients    = 4
 	eventBufferSize    = 64
 	eventInboxSize     = 512
-	maxPendingLogs     = 80 // Stability: log.HistorySize; fixed ring buffer
+	maxPendingLogs     = 80
 	eventCoalesceDelay = 250 * time.Millisecond
 	eventHeartbeat     = 15 * time.Second
 	eventWriteTimeout  = 4 * time.Second
@@ -193,19 +193,18 @@ func sendEvent(sub *subscriber, event Event) bool {
 	}
 }
 
-func peerEventKey(data json.RawMessage) string {
-	var info struct {
-		Address string `json:"address"`
-	}
-	if err := json.Unmarshal(data, &info); err != nil || info.Address == "" {
-		return string(data)
-	}
-	return info.Address
-}
 
+// nextEventID returns the next event ID for SSE.
 func (b *Broker) nextEventID() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.nextID++
 	return b.nextID
+}
+func peerEventKey(data json.RawMessage) string {
+	var peer server.PeerInfo
+	if json.Unmarshal(data, &peer) == nil {
+		return peer.Address
+	}
+	return ""
 }

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	defaultTimeout = 2 * time.Second
+	DefaultTimeout = 2 * time.Second
 )
 
 // Mapping describes an active UDP port mapping.
@@ -55,7 +55,7 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 		return nil, fmt.Errorf("invalid external port %d", externalPort)
 	}
 	if timeout <= 0 {
-		timeout = defaultTimeout
+		timeout = DefaultTimeout
 	}
 
 	responders, err := startDiscovery(timeout)

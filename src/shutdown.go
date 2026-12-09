@@ -1,0 +1,34 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"os/signal"
+	"syscall"
+
+	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/server"
+)
+
+// waitForShutdown blocks until signal and then shuts down the web server.
+func waitForShutdown(webServer *http.Server, udpServer *server.Server) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	<-ctx.Done()
+
+	log.Info("shutting down")
+	if webServer != nil {
+		shutdownWeb(webServer)
+	}
+	_ = udpServer // silence unused warning if needed
+}
+
+// shutdownWeb gracefully shuts down the HTTP server with timeout.
+func shutdownWeb(webServer *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), webShutdownTimeout)
+	defer cancel()
+	if err := webServer.Shutdown(ctx); err != nil {
+		log.Error("web server shutdown error", "error", err)
+	}
+}
