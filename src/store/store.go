@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/kane/uchat/src/log"
+
+	_ "modernc.org/sqlite" // driver registration for sql.Open("sqlite", ...)
 )
 
 // pragmas keeps WAL, NORMAL synchronous mode and the busy timeout on every
@@ -47,31 +49,37 @@ const maxOpenConns = 16
 
 // Open opens (creating if needed) the SQLite database at path.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", dataSourceName(path))
+	db, err := openDB(path)
 	if err != nil {
-		log.Error("failed to open database", "path", path, "error", err)
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, err
 	}
-
-	// Set connection limits. The DSN applies WAL, synchronous=NORMAL and the
-	// busy timeout to every new pool connection; NORMAL avoids a full fsync
-	// per message while keeping the database crash-safe at process level.
-	db.SetMaxOpenConns(maxOpenConns)
-	if err := db.Ping(); err != nil {
-		log.Error("failed to open database", "path", path, "error", err)
-		db.Close()
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-
 	if err := createSchema(db); err != nil {
 		db.Close()
 		log.Error("failed to create schema", "path", path, "error", err)
 		return nil, err
 	}
-
-	messageStore := &Store{db: db}
 	log.Info("database opened", "path", path)
-	return messageStore, nil
+	return &Store{db: db}, nil
+}
+
+// openDB opens the pool and verifies connectivity. The DSN applies WAL,
+// synchronous=NORMAL and the busy timeout to every new pool connection;
+// NORMAL avoids a full fsync per message while keeping the database
+// crash-safe at process level.
+func openDB(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", dataSourceName(path))
+	if err != nil {
+		log.Error("failed to open database", "path", path, "error", err)
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(maxOpenConns)
+	db.SetMaxIdleConns(maxOpenConns)
+	if err := db.Ping(); err != nil {
+		log.Error("failed to open database", "path", path, "error", err)
+		db.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return db, nil
 }
 
 func (s *Store) Close() error {

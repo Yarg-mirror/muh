@@ -8,50 +8,66 @@ import (
 // runMigrations applies schema migrations for databases created before
 // envelope timestamps and raw envelopes existed.
 func runMigrations(db *sql.DB) error {
-	hasReceivedAt, err := hasColumn(db, "received_at")
-	if err != nil {
+	if err := ensureReceivedAt(db); err != nil {
 		return err
 	}
-	if !hasReceivedAt {
-		hasTimestamp, err := hasColumn(db, "timestamp")
-		if err != nil {
-			return err
-		}
-		if hasTimestamp {
-			if _, err := db.Exec(
-				"ALTER TABLE message RENAME COLUMN timestamp TO received_at",
-			); err != nil {
-				return fmt.Errorf("rename timestamp column: %w", err)
-			}
-		} else if _, err := db.Exec(
-			"ALTER TABLE message ADD COLUMN received_at TEXT NOT NULL DEFAULT ''",
-		); err != nil {
-			return fmt.Errorf("add column received_at: %w", err)
-		}
-	}
-
-	migrations := []struct{ column, ddl string }{
-		{"sent_at", "ALTER TABLE message ADD COLUMN sent_at TEXT NOT NULL DEFAULT ''"},
-		{"raw_envelope", "ALTER TABLE message ADD COLUMN raw_envelope BLOB"},
-		{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
-		{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
-		{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
-		{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
-	}
-	for _, migration := range migrations {
+	for _, migration := range columnMigrations {
 		if err := ensureColumn(db, migration.column, migration.ddl); err != nil {
 			return err
 		}
 	}
+	return ensureIndexes(db)
+}
 
-	indexes := []string{
-		"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
-		"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(sender, delivered, recipient)",
-	}
-	for _, index := range indexes {
+var columnMigrations = []struct{ column, ddl string }{
+	{"sent_at", "ALTER TABLE message ADD COLUMN sent_at TEXT NOT NULL DEFAULT ''"},
+	{"raw_envelope", "ALTER TABLE message ADD COLUMN raw_envelope BLOB"},
+	{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
+	{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
+	{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
+	{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
+}
+
+var schemaIndexes = []string{
+	"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
+	"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(sender, delivered, recipient)",
+}
+
+func ensureIndexes(db *sql.DB) error {
+	for _, index := range schemaIndexes {
 		if _, err := db.Exec(index); err != nil {
 			return fmt.Errorf("create index: %w", err)
 		}
+	}
+	return nil
+}
+
+// ensureReceivedAt renames the legacy timestamp column, or adds received_at
+// when neither exists.
+func ensureReceivedAt(db *sql.DB) error {
+	hasReceivedAt, err := hasColumn(db, "received_at")
+	if err != nil {
+		return err
+	}
+	if hasReceivedAt {
+		return nil
+	}
+	hasTimestamp, err := hasColumn(db, "timestamp")
+	if err != nil {
+		return err
+	}
+	if hasTimestamp {
+		if _, err := db.Exec(
+			"ALTER TABLE message RENAME COLUMN timestamp TO received_at",
+		); err != nil {
+			return fmt.Errorf("rename timestamp column: %w", err)
+		}
+		return nil
+	}
+	if _, err := db.Exec(
+		"ALTER TABLE message ADD COLUMN received_at TEXT NOT NULL DEFAULT ''",
+	); err != nil {
+		return fmt.Errorf("add column received_at: %w", err)
 	}
 	return nil
 }

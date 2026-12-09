@@ -25,6 +25,23 @@ func (s *Store) MessagesDesc(limit, offset int) ([]Message, error) {
 }
 
 func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) {
+	query, args := buildMessagesQuery(limit, offset, descending)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		log.Error("failed to query messages", "error", err)
+		return nil, fmt.Errorf("query messages: %w", err)
+	}
+	defer rows.Close()
+
+	out, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	log.Debug("messages retrieved", "count", len(out))
+	return out, nil
+}
+
+func buildMessagesQuery(limit, offset int, descending bool) (string, []any) {
 	direction := "ASC"
 	if descending {
 		direction = "DESC"
@@ -44,31 +61,16 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 		query += " OFFSET ?"
 		args = append(args, offset)
 	}
-
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		log.Error("failed to query messages", "error", err)
-		return nil, fmt.Errorf("query messages: %w", err)
-	}
-	defer rows.Close()
-
-	out, err := scanMessages(rows)
-	if err != nil {
-		return nil, err
-	}
-	log.Debug("messages retrieved", "count", len(out))
-	return out, nil
+	return query, args
 }
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
 	out := make([]Message, 0)
 	for rows.Next() {
-		var m Message
-		if err := rows.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
-			&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
-			&m.Delivered, &m.Failed); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			log.Error("failed to scan message", "error", err)
-			return nil, fmt.Errorf("scan message: %w", err)
+			return nil, err
 		}
 		out = append(out, m)
 	}
@@ -77,4 +79,16 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 		return nil, fmt.Errorf("scan messages: %w", err)
 	}
 	return out, nil
+}
+
+// scanMessage scans one row in messageColumns order. Single source for the
+// column order shared by Record and the SELECT queries.
+func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
+	var m Message
+	if err := row.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
+		&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
+		&m.Delivered, &m.Failed); err != nil {
+		return Message{}, fmt.Errorf("scan message: %w", err)
+	}
+	return m, nil
 }
