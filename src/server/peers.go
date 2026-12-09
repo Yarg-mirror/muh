@@ -224,10 +224,10 @@ func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCoun
 func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount int, addr *net.UDPAddr) {
 	switch {
 	case update.added:
-		log.Info("peer discovered by HELLO", "peer", update.key, "name", name,
+		log.Info("peer discovered by HELLO", "remote", update.key, "name", name,
 			"mode", mode, "peers", peerCount)
 	case update.found:
-		log.Debug("peer identified", "peer", update.key, "name", name,
+		log.Debug("peer identified", "remote", update.key, "name", name,
 			"mode", mode, "peers", peerCount)
 	default:
 		log.Warn("HELLO from unknown peer ignored: peer limit reached",
@@ -266,7 +266,7 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	if key == "" {
 		return
 	}
-	log.Info("peer dropped", "peer", key, "reason", reason)
+	log.Info("peer dropped", "remote", key, "reason", reason)
 	if connected {
 		s.publish(EventPeers, s.PeerInfos())
 	}

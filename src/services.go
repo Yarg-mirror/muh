@@ -49,7 +49,7 @@ func startWebServer(cfg config, udpServer *server.Server, messageStore *store.St
 func connectBootstrap(udpServer *server.Server, bootstrap string) {
 	for _, bootstrapPeer := range strings.FieldsFunc(bootstrap, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if err := udpServer.Connect(bootstrapPeer); err != nil {
-			log.Error("failed to connect to peer", "peer", bootstrapPeer, "error", err)
+			log.Error("failed to connect to peer", "remote", bootstrapPeer, "error", err)
 		}
 	}
 }

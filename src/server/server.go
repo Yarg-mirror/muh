@@ -48,7 +48,7 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 		return err
 	}
 	if s.isSelf(addr) {
-		log.Warn("refusing to connect to self", "peer", addr.String())
+		log.Warn("refusing to connect to self", "remote", addr.String())
 		return fmt.Errorf("%w: cannot connect to self", ErrInvalidPeerAddress)
 	}
 
@@ -57,11 +57,11 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 		return err
 	}
 	if known {
-		log.Debug("peer already known, re-announcing", "peer", addr.String())
+		log.Debug("peer already known, re-announcing", "remote", addr.String())
 	} else if fromGossip {
-		log.Debug("gossip peer pending handshake", "peer", addr.String())
+		log.Debug("gossip peer pending handshake", "remote", addr.String())
 	} else {
-		log.Info("peer pending handshake", "peer", addr.String())
+		log.Info("peer pending handshake", "remote", addr.String())
 	}
 	s.sendHello(target, envelope.HELLO)
 	return nil
@@ -71,11 +71,11 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 func resolvePeerTarget(endpoint string) (*net.UDPAddr, error) {
 	addr, err := net.ResolveUDPAddr("udp", endpoint)
 	if err != nil {
-		log.Warn("failed to resolve peer", "peer", endpoint, "error", err)
+		log.Warn("failed to resolve peer", "remote", endpoint, "error", err)
 		return nil, fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
 	}
 	if reason := invalidPeerTarget(addr); reason != "" {
-		log.Warn("refusing invalid peer address", "peer", endpoint,
+		log.Warn("refusing invalid peer address", "remote", endpoint,
 			"resolved", addr.String(), "reason", reason)
 		return nil, fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
 	}

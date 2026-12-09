@@ -135,10 +135,10 @@ func pingRecipient(key string, peer *peer) string {
 // expirePeers logs removals and publishes the remaining list.
 func (s *Server) expirePeers(checks peerChecks) {
 	for _, key := range checks.removedPending {
-		log.Info("pending peer removed", "peer", key)
+		log.Info("pending peer removed", "remote", key)
 	}
 	for _, key := range checks.removed {
-		log.Info("peer removed", "peer", key)
+		log.Info("peer removed", "remote", key)
 	}
 	if len(checks.removed) > 0 {
 		s.publish(EventPeers, s.PeerInfos())
@@ -161,13 +161,13 @@ func (s *Server) sendLivenessPings(targets []pingTarget) {
 		env.Recipient = target.recipient
 		data, err := s.encodeEnvelope(target.addr, env)
 		if err != nil {
-			log.Error("failed to encode ping", "peer", target.key, "error", err)
+			log.Error("failed to encode ping", "remote", target.key, "error", err)
 			continue
 		}
 		if _, err := s.Conn.WriteToUDP(data, target.addr); err != nil {
-			log.Error("failed to send ping", "peer", target.key, "error", err)
+			log.Error("failed to send ping", "remote", target.key, "error", err)
 		} else {
-			log.Debug("PING sent", "peer", target.key, "missed", target.missed)
+			log.Debug("PING sent", "remote", target.key, "missed", target.missed)
 		}
 	}
 }

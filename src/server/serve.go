@@ -147,7 +147,7 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 	case envelope.REJECT:
 		s.handleRejectEnvelope(remote, env)
 	default:
-		log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
+		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
 	}
 }
 

@@ -104,7 +104,7 @@ func (s *Server) learnGossipAddrs(remote *net.UDPAddr, addrs []*net.UDPAddr) int
 		}
 		if err := s.connect(key, true); err != nil {
 			log.Debug("gossip connect failed", "remote", remote.String(),
-				"peer", key, "error", err)
+				"target", key, "error", err)
 			continue
 		}
 		added++
