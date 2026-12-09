@@ -27,24 +27,24 @@ func (s *Server) sendPeers(remote *net.UDPAddr, ack bool) error {
 // sharedPeers returns connected peers, excluding remote, sorted by advertised
 // peer count (descending for PEERS, ascending for PEERS_ACK).
 func (s *Server) sharedPeers(remote *net.UDPAddr, ascending bool) []*net.UDPAddr {
-	type entry struct {
-		addr  *net.UDPAddr
-		count int
-	}
 	s.mu.RLock()
-	list := make([]entry, 0, len(s.peers))
+	list := make([]sharedPeerEntry, 0, len(s.peers))
 	for _, peer := range s.peers {
-		if !peer.connected {
-			continue
+		if peer.connected && !sameEndpoint(peer.addr, remote) {
+			list = append(list, sharedPeerEntry{addr: peer.addr, count: peer.peerCount})
 		}
-		if sameEndpoint(peer.addr, remote) {
-			continue
-		}
-		list = append(list, entry{addr: peer.addr, count: peer.peerCount})
 	}
 	s.mu.RUnlock()
+	return sortSharedPeers(list, ascending)
+}
 
-	slices.SortFunc(list, func(a, b entry) int {
+type sharedPeerEntry struct {
+	addr  *net.UDPAddr
+	count int
+}
+
+func sortSharedPeers(list []sharedPeerEntry, ascending bool) []*net.UDPAddr {
+	slices.SortFunc(list, func(a, b sharedPeerEntry) int {
 		if a.count != b.count {
 			if ascending {
 				return cmp.Compare(a.count, b.count)

@@ -57,12 +57,7 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	}
 
 	// Handle endpoint discovery before fingerprint/peer checks.
-	switch env.Type {
-	case envelope.ENDPOINT_QUERY:
-		s.handleEndpointQuery(remote, env)
-		return
-	case envelope.ENDPOINT_REPLY:
-		log.Debug("unsolicited endpoint reply", "remote", remote.String())
+	if s.handleEndpointDatagram(remote, env) {
 		return
 	}
 
@@ -75,6 +70,20 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 
 	log.Debug("message received", "remote", remoteStr, "type", env.Type.String(), "seq", env.Seq)
 	s.dispatchEnvelope(remote, env, data)
+}
+
+// handleEndpointDatagram serves discovery types that bypass peer admission.
+// It reports whether the datagram was consumed.
+func (s *Server) handleEndpointDatagram(remote *net.UDPAddr, env *envelope.Envelope) bool {
+	switch env.Type {
+	case envelope.ENDPOINT_QUERY:
+		s.handleEndpointQuery(remote, env)
+		return true
+	case envelope.ENDPOINT_REPLY:
+		log.Debug("unsolicited endpoint reply", "remote", remote.String())
+		return true
+	}
+	return false
 }
 
 // admitPeer verifies fingerprints and registers the sender when allowed.
@@ -100,14 +109,20 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 		return false
 	}
 	if !known && env.Type != envelope.HELLO {
-		if env.Type == envelope.REJECT {
-			log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
-		} else {
-			s.sendReject(remote, envelope.RejectUnknownPeer)
-		}
+		s.rejectUnknownPeer(remote, env)
 		return false
 	}
 	return true
+}
+
+// rejectUnknownPeer answers a first-contact non-HELLO envelope: REJECT is
+// silently ignored, anything else gets RejectUnknownPeer.
+func (s *Server) rejectUnknownPeer(remote *net.UDPAddr, env *envelope.Envelope) {
+	if env.Type == envelope.REJECT {
+		log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
+		return
+	}
+	s.sendReject(remote, envelope.RejectUnknownPeer)
 }
 
 // dispatchEnvelope calls the handler for the envelope type.
@@ -130,15 +145,19 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 	case envelope.PEERS_ACK:
 		s.handlePeerList(remote, env, true)
 	case envelope.REJECT:
-		reason, err := envelope.DecodeReject(env.Payload)
-		if err != nil {
-			log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
-			break
-		}
-		log.Debug("REJECT received", "remote", remote.String(),
-			"reason", envelope.RejectReasonName(reason))
-		s.handleReject(remote, reason)
+		s.handleRejectEnvelope(remote, env)
 	default:
 		log.Warn("unknown envelope type", "type", env.Type.String(), "remote", remote.String())
 	}
+}
+
+func (s *Server) handleRejectEnvelope(remote *net.UDPAddr, env *envelope.Envelope) {
+	reason, err := envelope.DecodeReject(env.Payload)
+	if err != nil {
+		log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
+		return
+	}
+	log.Debug("REJECT received", "remote", remote.String(),
+		"reason", envelope.RejectReasonName(reason))
+	s.handleReject(remote, reason)
 }
