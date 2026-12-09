@@ -16,8 +16,7 @@ func main() {
 		"headless", cfg.headless, "name", cfg.name)
 
 	if err := run(cfg, logStore); err != nil {
-		log.Error("application failed", "error", err)
-		os.Exit(1)
+		log.Grave("application failed", "error", err)
 	}
 	log.Info("shutdown complete")
 }

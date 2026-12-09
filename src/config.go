@@ -54,7 +54,7 @@ func parseFlags() config {
 	dbPath := flag.String("db", "",
 		"SQLite database path (default: uchat_<port>.db next to the binary)")
 	logLevel := flag.String("log-level", defaultLogLevel,
-		"log level: debug, info, warn, error")
+		"log level: debug, info, warn, error, grave")
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
 	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")

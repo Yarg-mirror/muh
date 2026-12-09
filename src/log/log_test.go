@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -192,5 +194,31 @@ func TestFailLogsAndWraps(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "failed to query messages") || !strings.Contains(out, "path=x.db") {
 		t.Fatalf("log out = %q, want failed-to line with path attr", out)
+	}
+}
+
+func TestGraveExitsWithStatus1(t *testing.T) {
+	if os.Getenv("GO_WANT_GRAVE") == "1" {
+		SetDefault(NewLogger(os.Stderr, "debug"))
+		Grave("invariant broken", "detail", "test")
+		t.Fatal("Grave returned")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=TestGraveExitsWithStatus1")
+	cmd.Env = append(os.Environ(), "GO_WANT_GRAVE=1")
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("exit err = %v, want exit 1; out=%s", err, out)
+	}
+	if !strings.Contains(string(out), "GRAVE") || !strings.Contains(string(out), "invariant broken") {
+		t.Fatalf("out = %q, want GRAVE invariant broken", out)
+	}
+}
+
+func TestParseLevelGraveAliases(t *testing.T) {
+	for _, name := range []string{"grave", "fatal", "GRAVE"} {
+		if got := parseLevel(name); got != LevelGrave {
+			t.Errorf("parseLevel(%q) = %v, want LevelGrave", name, got)
+		}
 	}
 }

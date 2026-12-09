@@ -296,7 +296,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 | `-stun` | vide | observateur uchat pour découvrir l'endpoint (`ip:port`) |
 | `-upnp` | `true` | tentative de redirection UDP via UPnP |
 | `-upnp-external-port` | `0` | port UDP externe UPnP (`0` = port local) |
-| `-log-level` | `info` | `debug`, `info`, `warn` ou `error` |
+| `-log-level` | `info` | `debug`, `info`, `warn`, `error`, `grave` (alias `fatal`) |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul (incompatible avec `-api-only`) |
 | `-name` | aléatoire (16 car.) | nom du nœud, 16 octets UTF-8 max |
