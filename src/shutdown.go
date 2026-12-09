@@ -21,7 +21,11 @@ func waitForShutdown(webServer *http.Server, udpServer *server.Server) {
 	if webServer != nil {
 		shutdownWeb(webServer)
 	}
-	_ = udpServer // silence unused warning if needed
+	if udpServer != nil {
+		if err := udpServer.Close(); err != nil {
+			log.Error("UDP server shutdown error", "error", err)
+		}
+	}
 }
 
 // shutdownWeb gracefully shuts down the HTTP server with timeout.
