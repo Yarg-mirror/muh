@@ -49,47 +49,70 @@ func (s *Server) retryAck(checksum string) {
 // retryDue retransmits messages whose backoff elapsed. It is called from the
 // liveness ticker to avoid another goroutine and lifecycle.
 func (s *Server) retryDue(now time.Time) {
+	for _, checksum := range s.dueChecksums(now) {
+		s.retryOne(checksum, now)
+	}
+}
+
+// dueChecksums collects checksums whose backoff elapsed, under one lock.
+func (s *Server) dueChecksums(now time.Time) []string {
 	s.retryMu.Lock()
-	dueChecksums := make([]string, 0, len(s.retries))
+	defer s.retryMu.Unlock()
+	due := make([]string, 0, len(s.retries))
 	for checksum, entry := range s.retries {
 		if !now.Before(entry.nextAt) {
-			dueChecksums = append(dueChecksums, checksum)
+			due = append(due, checksum)
 		}
 	}
-	s.retryMu.Unlock()
+	return due
+}
 
-	for _, checksum := range dueChecksums {
-		s.retryMu.Lock()
-		entry, ok := s.retries[checksum]
-		if !ok || now.Before(entry.nextAt) {
-			s.retryMu.Unlock()
-			continue
-		}
-		if entry.attempts >= retryMaxAttempts {
-			delete(s.retries, checksum)
-			s.retryMu.Unlock()
-			s.markFailed(checksum)
-			continue
-		}
-		entry.attempts++
-		attempt := entry.attempts
-		if attempt >= retryMaxAttempts {
-			// Keep one grace tick for a late ACK before declaring failure.
-			entry.nextAt = now.Add(retryBase)
-		} else {
-			entry.nextAt = now.Add(retryBackoff(attempt))
-		}
-		remote, data := entry.addr, entry.data
-		s.retryMu.Unlock()
+type retryClaim struct {
+	remote  *net.UDPAddr
+	data    []byte
+	attempt int
+	failed  bool
+}
 
-		if _, err := s.Conn.WriteToUDP(data, remote); err != nil {
-			log.Error("message retry failed", "remote", remote.String(),
-				"checksum", checksum, "attempt", attempt, "error", err)
-			continue
-		}
-		log.Info("message retried", "remote", remote.String(),
-			"checksum", checksum, "attempt", attempt)
+// claimDueRetry advances one entry under retryMu and returns a snapshot to
+// act on after unlocking. failed=true means retries are exhausted.
+func (s *Server) claimDueRetry(checksum string, now time.Time) (retryClaim, bool) {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	entry, ok := s.retries[checksum]
+	if !ok || now.Before(entry.nextAt) {
+		return retryClaim{}, false
 	}
+	if entry.attempts >= retryMaxAttempts {
+		delete(s.retries, checksum)
+		return retryClaim{failed: true}, true
+	}
+	entry.attempts++
+	if entry.attempts >= retryMaxAttempts {
+		// Keep one grace tick for a late ACK before declaring failure.
+		entry.nextAt = now.Add(retryBase)
+	} else {
+		entry.nextAt = now.Add(retryBackoff(entry.attempts))
+	}
+	return retryClaim{remote: entry.addr, data: entry.data, attempt: entry.attempts}, true
+}
+
+func (s *Server) retryOne(checksum string, now time.Time) {
+	claim, ok := s.claimDueRetry(checksum, now)
+	if !ok {
+		return
+	}
+	if claim.failed {
+		s.markFailed(checksum)
+		return
+	}
+	if _, err := s.Conn.WriteToUDP(claim.data, claim.remote); err != nil {
+		log.Error("message retry failed", "remote", claim.remote.String(),
+			"checksum", checksum, "attempt", claim.attempt, "error", err)
+		return
+	}
+	log.Info("message retried", "remote", claim.remote.String(),
+		"checksum", checksum, "attempt", claim.attempt)
 }
 
 // retryBackoff returns the delay after the given retry attempt.

@@ -28,9 +28,13 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	if err := s.sendHello(remote, envelope.HELLO_ACK); err != nil {
 		log.Error("failed to respond HELLO_ACK", "remote", remote.String(), "error", err)
 	}
-	s.resendPending(remote, info.name)
+	s.finishHandshake(remote, info)
+}
 
-	// Send an initial PING to measure this peer's RTT.
+// finishHandshake replays pending messages and sends an initial PING to
+// measure the peer's RTT, shared by HELLO and HELLO_ACK handling.
+func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
+	s.resendPending(remote, info.name)
 	if err := s.sendPing(remote); err != nil {
 		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
 	}
@@ -43,12 +47,7 @@ func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 	if !info.accepted {
 		return
 	}
-	s.resendPending(remote, info.name)
-
-	// Send an initial PING so this side also measures the peer's RTT.
-	if err := s.sendPing(remote); err != nil {
-		log.Error("failed to send initial PING", "remote", remote.String(), "error", err)
-	}
+	s.finishHandshake(remote, info)
 }
 
 // handleReject re-announces this node after a known peer rejected it. The
@@ -59,35 +58,40 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 		s.dropPeer(remote, reasonName)
 		return
 	}
-	now := time.Now()
-	s.mu.Lock()
-	var rejectedPeer *peer
-	for _, candidate := range s.peers {
-		if candidate.addr.IP.Equal(remote.IP) && candidate.addr.Port == remote.Port {
-			rejectedPeer = candidate
-			break
-		}
-	}
-	if rejectedPeer == nil {
-		s.mu.Unlock()
+	known, throttled := s.claimReconnect(remote, time.Now())
+	switch {
+	case !known:
 		log.Debug("REJECT from unknown peer ignored", "remote", remote.String())
 		return
-	}
-	if !rejectedPeer.lastHello.IsZero() && now.Sub(rejectedPeer.lastHello) < helloCooldown {
-		s.mu.Unlock()
+	case throttled:
 		log.Debug("reconnect HELLO throttled", "remote", remote.String(),
 			"reason", reasonName)
 		return
 	}
-	rejectedPeer.lastHello = now
-	s.mu.Unlock()
-
 	log.Info("REJECT received, reconnecting with HELLO",
 		"remote", remote.String(), "reason", reasonName)
 	if err := s.sendHello(remote, envelope.HELLO); err != nil {
 		log.Error("failed to send reconnect HELLO",
 			"remote", remote.String(), "error", err)
 	}
+}
+
+// claimReconnect stamps lastHello under lock when the cooldown allows a
+// reconnect HELLO. Caller must not hold s.mu.
+func (s *Server) claimReconnect(remote *net.UDPAddr, now time.Time) (known, throttled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, candidate := range s.peers {
+		if !sameEndpoint(candidate.addr, remote) {
+			continue
+		}
+		if !candidate.lastHello.IsZero() && now.Sub(candidate.lastHello) < helloCooldown {
+			return true, true
+		}
+		candidate.lastHello = now
+		return true, false
+	}
+	return false, false
 }
 
 // helloInfo is the identity carried by a HELLO or HELLO_ACK.
@@ -126,7 +130,7 @@ func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
 	targetConnected := false
 	for _, peer := range s.peers {
 		if peer.connected {
-			if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
+			if sameEndpoint(peer.addr, remote) {
 				targetConnected = true
 				break
 			}

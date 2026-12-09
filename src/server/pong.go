@@ -31,21 +31,7 @@ func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 	peerCount = clampPeerCount(peerCount)
 	rtt := time.Since(pingTime)
-	var changed PeerInfo
-	s.mu.Lock()
-	peer, ok := s.peers[remote.String()]
-	if ok {
-		peer.rtt = rtt
-		peer.peerCount = peerCount
-		changed = PeerInfo{
-			Address:   remote.String(),
-			Name:      peer.name,
-			Mode:      peer.mode,
-			PeerCount: peer.peerCount,
-			Latency:   formatDuration(peer.rtt),
-		}
-	}
-	s.mu.Unlock()
+	changed, ok := s.recordRtt(remote, rtt, peerCount)
 	if changed.Address != "" {
 		s.publish(EventPeer, changed)
 	}
@@ -57,4 +43,18 @@ func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 			log.Error("failed to send PEERS", "remote", remote.String(), "error", err)
 		}
 	}
+}
+
+// recordRtt stores RTT and peer count for a known peer under lock and
+// returns its updated PeerInfo (zero when the peer is unknown).
+func (s *Server) recordRtt(remote *net.UDPAddr, rtt time.Duration, peerCount int) (PeerInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	peer, ok := s.peers[remote.String()]
+	if !ok {
+		return PeerInfo{}, false
+	}
+	peer.rtt = rtt
+	peer.peerCount = peerCount
+	return peerInfo(remote.String(), peer, true), true
 }

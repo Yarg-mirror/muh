@@ -98,34 +98,38 @@ func (s *Server) collectConnectedPeerChecksLocked(now time.Time, interval time.D
 		if !peer.connected {
 			continue
 		}
-		missed := int(now.Sub(peer.lastActivity) / interval)
-		if missed <= 0 {
-			peer.missed = 0
-			continue
-		}
-		if missed > maxIdleIntervals {
-			delete(s.peers, key)
-			s.connectedCount--
-			checks.removed = append(checks.removed, key)
-			continue
-		}
-		if missed > peer.missed {
-			if now.Before(peer.lastActivity.Add(interval + peer.pingJitter)) {
-				continue
-			}
-			peer.missed = missed
-			recipient := peer.name
-			if recipient == "" {
-				recipient = key
-			}
-			checks.pings = append(checks.pings, pingTarget{
-				key:       key,
-				addr:      peer.addr,
-				recipient: recipient,
-				missed:    missed,
-			})
-		}
+		s.collectConnectedPeerLocked(now, interval, key, peer, checks)
 	}
+}
+
+// collectConnectedPeerLocked decides expiry vs ping for one connected peer.
+// Caller must hold s.mu.
+func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duration, key string, peer *peer, checks *peerChecks) {
+	missed := int(now.Sub(peer.lastActivity) / interval)
+	if missed <= 0 {
+		peer.missed = 0
+		return
+	}
+	if missed > maxIdleIntervals {
+		delete(s.peers, key)
+		s.connectedCount--
+		checks.removed = append(checks.removed, key)
+		return
+	}
+	if missed <= peer.missed || now.Before(peer.lastActivity.Add(interval+peer.pingJitter)) {
+		return
+	}
+	peer.missed = missed
+	checks.pings = append(checks.pings, pingTarget{
+		key: key, addr: peer.addr, recipient: pingRecipient(key, peer), missed: missed,
+	})
+}
+
+func pingRecipient(key string, peer *peer) string {
+	if peer.name != "" {
+		return peer.name
+	}
+	return key
 }
 
 // expirePeers logs removals and publishes the remaining list.

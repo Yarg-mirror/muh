@@ -1,12 +1,13 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
-	"net"
-	"sort"
-
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/log"
+	"net"
+	"slices"
+	"strings"
 )
 
 // sendPeers sends a PEERS or PEERS_ACK envelope to a remote peer.
@@ -36,21 +37,21 @@ func (s *Server) sharedPeers(remote *net.UDPAddr, ascending bool) []*net.UDPAddr
 		if !peer.connected {
 			continue
 		}
-		if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
+		if sameEndpoint(peer.addr, remote) {
 			continue
 		}
 		list = append(list, entry{addr: peer.addr, count: peer.peerCount})
 	}
 	s.mu.RUnlock()
 
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].count != list[j].count {
+	slices.SortFunc(list, func(a, b entry) int {
+		if a.count != b.count {
 			if ascending {
-				return list[i].count < list[j].count
+				return cmp.Compare(a.count, b.count)
 			}
-			return list[i].count > list[j].count
+			return cmp.Compare(b.count, a.count)
 		}
-		return list[i].addr.String() < list[j].addr.String()
+		return strings.Compare(a.addr.String(), b.addr.String())
 	})
 	if len(list) > envelope.MaxSharedPeers {
 		list = list[:envelope.MaxSharedPeers]
@@ -72,7 +73,22 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 		return
 	}
 	s.setPeerCount(remote, total)
+	added := s.learnGossipAddrs(remote, addrs)
+	log.Debug("peer list received", "remote", remote.String(),
+		"type", env.Type.String(), "peers", total, "listed", len(addrs),
+		"added", added)
+	if ack || total >= maxPeers {
+		return
+	}
+	if err := s.sendPeers(remote, true); err != nil {
+		log.Error("failed to send PEERS_ACK", "remote", remote.String(),
+			"error", err)
+	}
+}
 
+// learnGossipAddrs HELLOs unknown listed addresses, skipping duplicates,
+// self, known peers, and stopping when peer slots are full.
+func (s *Server) learnGossipAddrs(remote *net.UDPAddr, addrs []*net.UDPAddr) int {
 	self := s.localAddressFor(remote)
 	seen := make(map[string]struct{}, len(addrs))
 	added := 0
@@ -82,10 +98,7 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 			continue
 		}
 		seen[key] = struct{}{}
-		if addr.IP.Equal(self.IP) && addr.Port == self.Port {
-			continue
-		}
-		if s.hasPeer(addr) {
+		if sameEndpoint(addr, self) || s.hasPeer(addr) {
 			continue
 		}
 		if s.peerSlotsFull() {
@@ -98,14 +111,5 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 		}
 		added++
 	}
-	log.Debug("peer list received", "remote", remote.String(),
-		"type", env.Type.String(), "peers", total, "listed", len(addrs),
-		"added", added)
-	if ack || total >= maxPeers {
-		return
-	}
-	if err := s.sendPeers(remote, true); err != nil {
-		log.Error("failed to send PEERS_ACK", "remote", remote.String(),
-			"error", err)
-	}
+	return added
 }

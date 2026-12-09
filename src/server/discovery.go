@@ -16,14 +16,29 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 	if s.isServing() {
 		return fmt.Errorf("endpoint discovery requires Serve to be stopped")
 	}
-	addr, err := net.ResolveUDPAddr("udp", observer)
-	if err != nil || !validPeerTarget(addr) {
-		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, observer)
+	addr, err := resolvePeerTarget(observer)
+	if err != nil {
+		return err
 	}
+	nonce, err := randomNonce()
+	if err != nil {
+		return err
+	}
+	if err := s.sendEndpointQuery(addr, nonce); err != nil {
+		return err
+	}
+	return s.awaitEndpointReply(addr, nonce)
+}
+
+func randomNonce() ([envelope.EndpointNonceSize]byte, error) {
 	var nonce [envelope.EndpointNonceSize]byte
 	if _, err := crand.Read(nonce[:]); err != nil {
-		return fmt.Errorf("generate discovery nonce: %w", err)
+		return nonce, fmt.Errorf("generate discovery nonce: %w", err)
 	}
+	return nonce, nil
+}
+
+func (s *Server) sendEndpointQuery(addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) error {
 	env := envelope.New(envelope.ENDPOINT_QUERY)
 	env.Payload = envelope.EncodeEndpointQuery(nonce)
 	data, err := s.encodeEnvelope(addr, env)
@@ -33,54 +48,75 @@ func (s *Server) DiscoverEndpoint(observer string) error {
 	if _, err := s.Conn.WriteToUDP(data, addr); err != nil {
 		return fmt.Errorf("send endpoint query: %w", err)
 	}
+	return nil
+}
+
+func (s *Server) awaitEndpointReply(addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) error {
 	if err := s.Conn.SetReadDeadline(time.Now().Add(endpointDiscoveryTimeout)); err != nil {
 		return fmt.Errorf("set discovery deadline: %w", err)
 	}
 	defer s.Conn.SetReadDeadline(time.Time{})
 
-	buf := make([]byte, MaxMessageSize)
+	buf := make([]byte, maxUDPPayload)
 	for {
 		bytesRead, remote, err := s.Conn.ReadFromUDP(buf)
 		if err != nil {
 			return fmt.Errorf("read endpoint reply: %w", err)
 		}
-		reply := &envelope.Envelope{}
-		if err := reply.UnmarshalBinary(buf[:bytesRead]); err != nil {
-			continue
+		done, err := s.processDiscoveryPacket(remote, buf[:bytesRead], addr, nonce)
+		if err != nil {
+			return err
 		}
-		if err := reply.ValidateBinary(); err != nil {
-			continue
+		if done {
+			return nil
 		}
-		if reply.Type != envelope.ENDPOINT_REPLY {
-			// Serve is not running yet, so process the packet here instead
-			// of dropping it during the discovery window.
-			s.handleDatagram(remote, buf[:bytesRead])
-			continue
-		}
-		if !sameEndpoint(remote, addr) {
-			continue
-		}
-		gotNonce, endpoint, err := envelope.DecodeEndpointReply(reply.Payload)
-		if err != nil || gotNonce != nonce {
-			continue
-		}
-		observed, err := net.ResolveUDPAddr("udp", endpoint)
-		if err != nil || !validPeerTarget(observed) {
-			continue
-		}
-		return s.SetAdvertise(observed.String())
 	}
+}
+
+// processDiscoveryPacket handles one datagram during discovery. It reports
+// done=true once our advertised endpoint has been set from a valid reply.
+func (s *Server) processDiscoveryPacket(remote *net.UDPAddr, data []byte, addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) (bool, error) {
+	reply := &envelope.Envelope{}
+	if err := reply.UnmarshalBinary(data); err != nil {
+		return false, nil
+	}
+	if err := reply.ValidateBinary(); err != nil {
+		return false, nil
+	}
+	if reply.Type != envelope.ENDPOINT_REPLY {
+		// Serve is not running yet, so process the packet here instead
+		// of dropping it during the discovery window.
+		s.handleDatagram(remote, data)
+		return false, nil
+	}
+	if !sameEndpoint(remote, addr) {
+		return false, nil
+	}
+	endpoint, ok := endpointFromReply(reply.Payload, nonce)
+	if !ok {
+		return false, nil
+	}
+	return true, s.SetAdvertise(endpoint)
+}
+
+func endpointFromReply(payload []byte, nonce [envelope.EndpointNonceSize]byte) (string, bool) {
+	gotNonce, endpoint, err := envelope.DecodeEndpointReply(payload)
+	if err != nil || gotNonce != nonce {
+		return "", false
+	}
+	observed, err := net.ResolveUDPAddr("udp", endpoint)
+	if err != nil || !validPeerTarget(observed) {
+		return "", false
+	}
+	return observed.String(), true
 }
 
 // SetAdvertise sets the public endpoint used in envelope fingerprints. It is
 // for nodes behind a NAT, a 1:1 NAT or a container port mapping.
 func (s *Server) SetAdvertise(endpoint string) error {
-	addr, err := net.ResolveUDPAddr("udp", endpoint)
+	addr, err := resolvePeerTarget(endpoint)
 	if err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
-	}
-	if !validPeerTarget(addr) {
-		return fmt.Errorf("%w: %s", ErrInvalidPeerAddress, endpoint)
+		return err
 	}
 	copied := &net.UDPAddr{
 		IP:   append(net.IP(nil), addr.IP...),
