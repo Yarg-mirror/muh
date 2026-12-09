@@ -20,6 +20,7 @@ const (
 	eventCoalesceDelay = 250 * time.Millisecond
 	eventHeartbeat     = 15 * time.Second
 	eventWriteTimeout  = 4 * time.Second
+	replayBufferSize   = 256
 )
 
 type subscriber struct {
@@ -93,11 +94,12 @@ func (p *pendingEvents) flush(sub *subscriber) bool {
 // and log bursts are coalesced per client; messages stay immediate. It never
 // blocks: a subscriber whose inbox overflows is closed and removed.
 type Broker struct {
-	mu     sync.Mutex
-	wg     sync.WaitGroup
-	nextID uint64
-	conns  map[*subscriber]struct{}
-	closed bool
+	mu      sync.Mutex
+	wg      sync.WaitGroup
+	nextID  uint64
+	conns   map[*subscriber]struct{}
+	history []Event
+	closed  bool
 }
 
 func NewBroker() *Broker {
@@ -114,6 +116,7 @@ func (b *Broker) Publish(event Event) {
 	}
 	b.nextID++
 	event.ID = b.nextID
+	b.appendHistoryLocked(event)
 	for sub := range b.conns {
 		select {
 		case sub.inbox <- event:
@@ -134,10 +137,22 @@ func (b *Broker) removeLocked(sub *subscriber) {
 // Subscribe registers a client. It returns ok=false when the broker is closed
 // or already serves maxEventClients streams. unsubscribe is idempotent.
 func (b *Broker) Subscribe() (ch <-chan Event, unsubscribe func(), ok bool) {
+	events, _, _, _, unsubscribe, ok := b.subscribeReplay(0, false)
+	return events, unsubscribe, ok
+}
+
+// subscribeReplay registers a subscriber and, atomically under the same
+// lock, snapshots the replay slice for lastID plus a snapshot ID reserved
+// above every ID assigned so far. Events published after registration
+// reach only the live inbox, never the replay slice: no gap, no dup.
+// replayOK is false when lastID cannot be served from history (new
+// client, evicted gap, or an ID from a previous broker incarnation);
+// the caller then sends the initial-peers snapshot with snapshotID.
+func (b *Broker) subscribeReplay(lastID uint64, allocateSnapshot bool) (ch <-chan Event, replay []Event, snapshotID uint64, replayOK bool, unsubscribe func(), ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || len(b.conns) >= maxEventClients {
-		return nil, func() {}, false
+		return nil, nil, 0, false, func() {}, false
 	}
 	sub := newSubscriber()
 	b.conns[sub] = struct{}{}
@@ -148,7 +163,48 @@ func (b *Broker) Subscribe() (ch <-chan Event, unsubscribe func(), ok bool) {
 		b.removeLocked(sub)
 		b.mu.Unlock()
 	}
-	return sub.events, unsubscribe, true
+	if lastID > 0 {
+		replay, replayOK = b.eventsAfterLocked(lastID)
+	}
+	if !replayOK && allocateSnapshot {
+		b.nextID++
+		snapshotID = b.nextID
+	}
+	return sub.events, replay, snapshotID, replayOK, unsubscribe, true
+}
+
+// eventsAfterLocked returns retained events with ID > lastID. ok=false
+// means the client missed events that are no longer retained (or its ID
+// is ahead of this broker), so it needs a fresh snapshot instead.
+// Caller must hold b.mu.
+func (b *Broker) eventsAfterLocked(lastID uint64) ([]Event, bool) {
+	if lastID > b.nextID {
+		return nil, false
+	}
+	if len(b.history) == 0 {
+		return nil, true
+	}
+	if b.history[0].ID > lastID+1 {
+		return nil, false
+	}
+	replay := make([]Event, 0, len(b.history))
+	for _, event := range b.history {
+		if event.ID > lastID {
+			replay = append(replay, event)
+		}
+	}
+	return replay, true
+}
+
+// appendHistoryLocked keeps the last replayBufferSize published events.
+// Caller must hold b.mu.
+func (b *Broker) appendHistoryLocked(event Event) {
+	if len(b.history) == replayBufferSize {
+		copy(b.history, b.history[1:])
+		b.history[len(b.history)-1] = event
+		return
+	}
+	b.history = append(b.history, event)
 }
 
 // Close removes every subscriber and waits for its dispatcher to release the
@@ -219,13 +275,6 @@ func sendEvent(sub *subscriber, event Event) bool {
 	}
 }
 
-// nextEventID returns the next event ID for SSE.
-func (b *Broker) nextEventID() uint64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.nextID++
-	return b.nextID
-}
 func peerEventKey(data json.RawMessage) string {
 	var peer server.PeerInfo
 	if json.Unmarshal(data, &peer) == nil {

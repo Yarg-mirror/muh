@@ -573,3 +573,92 @@ func TestSubscriberCount(t *testing.T) {
 		t.Fatalf("count after unsubscribe = %d, want 0", got)
 	}
 }
+
+func TestBrokerReplayReturnsMissedEventsAtomically(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":1}`)})
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":2}`)})
+	ch, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
+	if !ok || !replayOK || snapshotID != 0 {
+		t.Fatalf("subscribeReplay ok=%v replayOK=%v snapshotID=%d, want true,true,0", ok, replayOK, snapshotID)
+	}
+	defer unsubscribe()
+	if len(replay) != 1 || replay[0].ID != 2 || string(replay[0].Data) != `{"n":2}` {
+		t.Fatalf("replay = %+v, want [event 2]", replay)
+	}
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":3}`)})
+	select {
+	case live := <-ch:
+		if live.ID != 3 {
+			t.Fatalf("live after replay ID = %d, want 3 (no dup of replayed 2)", live.ID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no live event after replay subscribe")
+	}
+}
+
+func TestBrokerReplayGapFallsBackToSnapshot(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	for range replayBufferSize + 10 {
+		broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)})
+	}
+	_, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
+	defer unsubscribe()
+	if !ok || replayOK || replay != nil {
+		t.Fatalf("gap subscribe ok=%v replayOK=%v replay=%v, want snapshot fallback", ok, replayOK, replay)
+	}
+	if want := uint64(replayBufferSize + 11); snapshotID != want {
+		t.Fatalf("snapshotID = %d, want next ID %d", snapshotID, want)
+	}
+	_, _, futureSnapshot, replayOK, unsubscribe2, _ := broker.subscribeReplay(999999, true)
+	defer unsubscribe2()
+	if replayOK || futureSnapshot <= snapshotID {
+		t.Fatalf("future ID replayOK=%v snapshot=%d, want fallback with larger snapshot ID", replayOK, futureSnapshot)
+	}
+}
+
+func TestParseLastEventID(t *testing.T) {
+	for header, want := range map[string]uint64{"": 0, "abc": 0, "-1": 0, " 42 ": 42, "7": 7} {
+		if got := parseLastEventID(header); got != want {
+			t.Errorf("parseLastEventID(%q) = %d, want %d", header, got, want)
+		}
+	}
+}
+
+func TestEventStreamReplaysMissedEvents(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":1}`)})
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":2}`)})
+	webServer := newEventWeb(t, broker, &fakePeers{}, false)
+	testServer := httptest.NewServer(webServer.Handler)
+	defer testServer.Close()
+
+	req, err := http.NewRequest(http.MethodGet, testServer.URL+"/api/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Last-Event-ID", "1")
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET events: %v", err)
+	}
+	defer resp.Body.Close()
+	reader := bufio.NewReader(resp.Body)
+	if got := readFrame(t, reader); len(got) != 1 || got[0] != "retry: 3000" {
+		t.Fatalf("retry frame = %q", got)
+	}
+	frame := readFrame(t, reader)
+	if len(frame) != 3 || frame[0] != "id: 2" || frame[1] != "event: message" ||
+		frame[2] != `data: {"id":2}` {
+		t.Fatalf("replayed frame = %q, want id2 message (no snapshot frame)", frame)
+	}
+	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":3}`)})
+	frame = readFrame(t, reader)
+	if len(frame) != 3 || frame[0] != "id: 3" || frame[2] != `data: {"id":3}` {
+		t.Fatalf("live frame after replay = %q, want id3", frame)
+	}
+}

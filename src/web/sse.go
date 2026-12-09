@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kane/uchat/src/log"
@@ -18,7 +20,8 @@ var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 // handleEvents serves GET /api/v1/events. It sends the full peer list first,
 // then server events, with a heartbeat to detect dead connections.
 func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerLister) {
-	events, unsubscribe, flusher, ok := b.subscribeSSE(w, r)
+	lastID := parseLastEventID(r.Header.Get("Last-Event-ID"))
+	events, replay, snapshotID, replayOK, unsubscribe, flusher, ok := b.subscribeSSE(w, r, lastID)
 	if !ok {
 		return
 	}
@@ -29,31 +32,58 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 		log.Warn("event stream setup write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
-	if err := sendInitialPeers(w, flusher, controller, peers, b); err != nil {
+	if replayOK {
+		if !writeReplay(w, flusher, controller, replay, r) {
+			return
+		}
+	} else if err := sendInitialPeers(w, flusher, controller, peers, snapshotID); err != nil {
 		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
 	eventLoop(w, flusher, controller, events, r)
 }
 
+// parseLastEventID extracts the browser's Last-Event-ID resume cursor.
+// Absent or malformed values mean a fresh client (0).
+func parseLastEventID(header string) uint64 {
+	id, err := strconv.ParseUint(strings.TrimSpace(header), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// writeReplay sends retained events newer than the client's cursor.
+// It returns false when the stream died mid-replay.
+func writeReplay(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, r *http.Request) bool {
+	for _, event := range replay {
+		if err := writeEvent(w, flusher, controller, event); err != nil {
+			log.Warn("event stream replay write failed", "remote", r.RemoteAddr, "error", err)
+			return false
+		}
+	}
+	return true
+}
+
 // subscribeSSE validates the request, upgrades to a stream and registers a
-// subscriber. On failure it has already written the HTTP error response.
-func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request) (<-chan Event, func(), http.Flusher, bool) {
+// subscriber with its replay slice. On failure it has already written the
+// HTTP error response.
+func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (<-chan Event, []Event, uint64, bool, func(), http.Flusher, bool) {
 	if !validateSSERequest(w, r, b) {
-		return nil, nil, nil, false
+		return nil, nil, 0, false, nil, nil, false
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return nil, nil, nil, false
+		return nil, nil, 0, false, nil, nil, false
 	}
-	events, unsubscribe, ok := b.Subscribe()
+	events, replay, snapshotID, replayOK, unsubscribe, ok := b.subscribeReplay(lastID, true)
 	if !ok {
 		log.Warn("event stream refused", "remote", r.RemoteAddr, "active", b.subscriberCount(), "limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
-		return nil, nil, nil, false
+		return nil, nil, 0, false, nil, nil, false
 	}
-	return events, unsubscribe, flusher, true
+	return events, replay, snapshotID, replayOK, unsubscribe, flusher, true
 }
 
 // subscriberCount reports how many streams are currently registered.
@@ -88,8 +118,9 @@ func writeRetryFrame(w http.ResponseWriter, flusher http.Flusher, controller *ht
 	return writeFrame(w, flusher, controller, []byte(fmt.Sprintf("retry: %d\n\n", sseRetryMillis)))
 }
 
-func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerLister, b *Broker) error {
-	peerID := b.nextEventID()
+// sendInitialPeers sends the peer snapshot with the ID reserved at
+// subscribe time, so wire IDs on this connection never go backwards.
+func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerLister, peerID uint64) error {
 	data, err := json.Marshal(peers.PeerInfos())
 	if err != nil {
 		return nil // don't fail if marshal fails
