@@ -115,7 +115,7 @@ func setupSSEHeaders(w http.ResponseWriter) {
 }
 
 func writeRetryFrame(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController) error {
-	return writeFrame(w, flusher, controller, []byte(fmt.Sprintf("retry: %d\n\n", sseRetryMillis)))
+	return writeFrame(w, flusher, controller, fmt.Appendf(nil, "retry: %d\n\n", sseRetryMillis))
 }
 
 // sendInitialPeers sends the peer snapshot with the ID reserved at
