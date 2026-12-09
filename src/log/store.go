@@ -31,7 +31,6 @@ func (s *Store) Write(p []byte) (int, error) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	record := append(json.RawMessage(nil), line...)
 	if len(s.records) == s.max {
 		copy(s.records, s.records[1:])
@@ -39,14 +38,16 @@ func (s *Store) Write(p []byte) (int, error) {
 	} else {
 		s.records = append(s.records, record)
 	}
-	if s.observer != nil {
-		s.observer(record)
+	observer := s.observer
+	s.mu.Unlock()
+	if observer != nil {
+		observer(record)
 	}
 	return len(p), nil
 }
 
-// SetObserver installs a callback invoked for every accepted JSON record. It
-// runs under the store lock and must not block.
+// SetObserver installs a callback invoked for every accepted JSON record.
+// It runs after the store lock is released and must not block.
 func (s *Store) SetObserver(observer func(json.RawMessage)) {
 	s.mu.Lock()
 	s.observer = observer
