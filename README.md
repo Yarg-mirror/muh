@@ -185,6 +185,7 @@ Les logs sont conservés en mémoire (80 derniers événements) et continuent d'
 écrits sur stderr. L'interface est en anglais par défaut et traduite en français
 selon la langue du navigateur ; les traductions sont dans
 `src/web/static/i18n.js`.
+La page `/docs.html` est l'exception : elle est rédigée en français uniquement.
 
 ## Organisation du code
 
@@ -302,14 +303,16 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 
 ### Makefile
 
-- `make build` — compile le binaire dans `bin/uchat` ;
+- `make build` — compile le binaire dans `bin/uchat` (build natif, `CGO_ENABLED=0`) ;
+- `make all` — cross-compile les 6 plateformes (`linux/darwin/windows` × `amd64/arm64`) ;
+- `make <plateforme>` — cross-compile une plateforme, p. ex. `make windows-amd64` ;
 - `make run` — compile puis lance le serveur ;
 - `make vet` — exécute `go vet` ;
-- `make staticcheck` — exécute `staticcheck` ;
+- `make staticcheck` — exécute `staticcheck` (binaire externe requis) ;
 - `make test` — exécute `go test -race` ;
 - `make check` — exécute `vet`, `staticcheck` puis `test` ;
 - `make fmt` — formate le code ;
-- `make clean` — supprime `bin/`.
+- `make clean` — supprime les binaires de `bin/` (les bases SQLite y sont conservées).
 
 ## Limites de déploiement
 

@@ -62,7 +62,7 @@ sequenceDiagram
         L->>L: SetAdvertise(observed endpoint)
     end
 
-    Note over L: no advertise, successful UPnP or STUN<br/>local endpoint kept
+    Note over L: no advertise and UPnP/STUN failed<br/>local endpoint kept
 
     L->>V: bootstrap HELLO
     Note over L,V: sender_id and recipient_id<br/>use the selected endpoint

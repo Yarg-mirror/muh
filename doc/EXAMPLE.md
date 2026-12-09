@@ -79,7 +79,7 @@ nœud domestique. UPnP ou un port forwarding sont nécessaires pour cela.
 Lancer les trois nœuds avec des logs verbeux :
 
 ```bash
--log-level debug
+./bin/uchat -log-level debug # sur chaque nœud
 ```
 
 Sur chaque nœud domestique, vérifier le mapping UPnP :
