@@ -31,12 +31,10 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 }
 
-func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
-	if !requireMethod(w, r, http.MethodGet) {
-		return
-	}
-	limit := defaultMessagesLimit
-	offset := 0
+// parseMessageQuery extracts limit, offset, and order from request query parameters.
+func parseMessageQuery(r *http.Request) (limit, offset int, descending bool) {
+	limit = defaultMessagesLimit
+	offset = 0
 	if query := r.URL.Query(); query.Get("limit") != "" {
 		if value, err := strconv.Atoi(query.Get("limit")); err == nil && value > 0 {
 			limit = min(value, maxMessagesLimit)
@@ -47,15 +45,24 @@ func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 			offset = value
 		}
 	}
-	var (
-		msgs []store.Message
-		err  error
-	)
-	if r.URL.Query().Get("order") == "desc" {
-		msgs, err = handler.messages.MessagesDesc(limit, offset)
-	} else {
-		msgs, err = handler.messages.Messages(limit, offset)
+	descending = r.URL.Query().Get("order") == "desc"
+	return limit, offset, descending
+}
+
+// fetchMessages retrieves messages from the lister with given parameters.
+func fetchMessages(lister MessageLister, limit, offset int, descending bool) ([]store.Message, error) {
+	if descending {
+		return lister.MessagesDesc(limit, offset)
 	}
+	return lister.Messages(limit, offset)
+}
+
+func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	limit, offset, descending := parseMessageQuery(r)
+	msgs, err := fetchMessages(handler.messages, limit, offset, descending)
 	if err != nil {
 		log.Error("web api messages error", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -98,34 +105,43 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 		map[string]string{"status": "added"})
 }
 
+// validateMessageRequest validates the message request body (basic fields).
+func validateMessageRequest(req *messageRequest) error {
+	if req.Address == "" || req.Message == "" {
+		return fmt.Errorf("address and message are required")
+	}
+	return nil
+}
+
+// executeSendMessage sends the message and classifies/log errors.
+func executeSendMessage(sender Sender, address, message string) error {
+	if len(message) > envelope.BinaryMaxPayload {
+		log.Warn("web api message too large", "bytes", len(message),
+			"max", envelope.BinaryMaxPayload)
+		return fmt.Errorf("message too large: %w", server.ErrMessageTooLarge)
+	}
+	err := sender.SendMsg(address, message)
+	if err != nil {
+		switch {
+		case errors.Is(err, server.ErrInvalidPeerAddress):
+			log.Warn("web api message invalid address", "address", address)
+		case errors.Is(err, server.ErrPeerNotFound):
+			log.Warn("web api message unknown peer", "address", address)
+		default:
+			log.Error("web api message send error", "address", address, "error", err)
+		}
+	}
+	return err
+}
+
 func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var request messageRequest
 	handleMutation(w, r, []string{http.MethodPost}, &request,
 		func(v any) error {
-			req := v.(*messageRequest)
-			if req.Address == "" || req.Message == "" {
-				return fmt.Errorf("address and message are required")
-			}
-			return nil
+			return validateMessageRequest(v.(*messageRequest))
 		},
 		func() error {
-			if len(request.Message) > envelope.BinaryMaxPayload {
-				log.Warn("web api message too large", "bytes", len(request.Message),
-					"max", envelope.BinaryMaxPayload)
-				return fmt.Errorf("message too large: %w", server.ErrMessageTooLarge)
-			}
-			err := handler.sender.SendMsg(request.Address, request.Message)
-			if err != nil {
-				switch {
-				case errors.Is(err, server.ErrInvalidPeerAddress):
-					log.Warn("web api message invalid address", "address", request.Address)
-				case errors.Is(err, server.ErrPeerNotFound):
-					log.Warn("web api message unknown peer", "address", request.Address)
-				default:
-					log.Error("web api message send error", "address", request.Address, "error", err)
-				}
-			}
-			return err
+			return executeSendMessage(handler.sender, request.Address, request.Message)
 		},
 		map[string]string{"status": "sent"})
 }
