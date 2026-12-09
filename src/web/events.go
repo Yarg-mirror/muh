@@ -29,6 +29,66 @@ type subscriber struct {
 	once   sync.Once
 }
 
+func newSubscriber() *subscriber {
+	return &subscriber{
+		events: make(chan Event, eventBufferSize),
+		inbox:  make(chan Event, eventInboxSize),
+		quit:   make(chan struct{}),
+	}
+}
+
+// pendingEvents buffers coalescible peer/log events for one subscriber.
+// It is only touched by that subscriber's dispatch goroutine.
+type pendingEvents struct {
+	peers map[string]Event
+	order []string
+	logs  []Event
+}
+
+func newPendingEvents() *pendingEvents {
+	return &pendingEvents{
+		peers: make(map[string]Event),
+		order: make([]string, 0),
+		logs:  make([]Event, 0, maxPendingLogs),
+	}
+}
+
+func (p *pendingEvents) addPeer(event Event) {
+	key := peerEventKey(event.Data)
+	if _, exists := p.peers[key]; !exists {
+		p.order = append(p.order, key)
+	}
+	p.peers[key] = event
+}
+
+func (p *pendingEvents) addLog(event Event) {
+	if len(p.logs) == maxPendingLogs {
+		copy(p.logs, p.logs[1:])
+		p.logs[len(p.logs)-1] = event
+		return
+	}
+	p.logs = append(p.logs, event)
+}
+
+// flush forwards buffered peers (in first-seen order) then logs.
+// It returns false when the subscriber went away mid-flush.
+func (p *pendingEvents) flush(sub *subscriber) bool {
+	for _, key := range p.order {
+		if event, ok := p.peers[key]; ok && !sendEvent(sub, event) {
+			return false
+		}
+	}
+	clear(p.peers)
+	p.order = p.order[:0]
+	for _, event := range p.logs {
+		if !sendEvent(sub, event) {
+			return false
+		}
+	}
+	p.logs = p.logs[:0]
+	return true
+}
+
 // Broker fans server events out to a small, bounded set of SSE clients. Peer
 // and log bursts are coalesced per client; messages stay immediate. It never
 // blocks: a subscriber whose inbox overflows is closed and removed.
@@ -79,11 +139,7 @@ func (b *Broker) Subscribe() (ch <-chan Event, unsubscribe func(), ok bool) {
 	if b.closed || len(b.conns) >= maxEventClients {
 		return nil, func() {}, false
 	}
-	sub := &subscriber{
-		events: make(chan Event, eventBufferSize),
-		inbox:  make(chan Event, eventInboxSize),
-		quit:   make(chan struct{}),
-	}
+	sub := newSubscriber()
 	b.conns[sub] = struct{}{}
 	b.wg.Add(1)
 	go b.dispatch(sub)
@@ -119,69 +175,39 @@ func (b *Broker) dispatch(sub *subscriber) {
 	ticker := time.NewTicker(eventCoalesceDelay)
 	defer ticker.Stop()
 
-	peers := make(map[string]Event)
-	order := make([]string, 0)
-	logs := make([]Event, 0, maxPendingLogs)
-
-	flush := func() bool {
-		for _, key := range order {
-			if event, ok := peers[key]; ok {
-				if !sendEvent(sub, event) {
-					return false
-				}
-			}
-		}
-		clear(peers)
-		order = order[:0]
-		for _, event := range logs {
-			if !sendEvent(sub, event) {
-				return false
-			}
-		}
-		logs = logs[:0]
-		return true
-	}
-
+	pending := newPendingEvents()
 	for {
 		select {
 		case <-sub.quit:
 			return
 		case event := <-sub.inbox:
-			switch event.Type {
-			case server.EventMessage, server.EventMessageAck,
-				server.EventMessageFailed:
-				if !sendEvent(sub, event) {
-					return
-				}
-			case server.EventPeer:
-				key := peerEventKey(event.Data)
-				if _, exists := peers[key]; !exists {
-					order = append(order, key)
-				}
-				peers[key] = event
-			case server.EventLog:
-				if len(logs) == maxPendingLogs {
-					copy(logs, logs[1:])
-					logs[len(logs)-1] = event
-				} else {
-					logs = append(logs, event)
-				}
-			default:
-				if !sendEvent(sub, event) {
-					return
-				}
+			if !pending.handle(sub, event) {
+				return
 			}
-			if len(sub.inbox) == 0 {
-				if !flush() {
-					return
-				}
+			if len(sub.inbox) == 0 && !pending.flush(sub) {
+				return
 			}
 		case <-ticker.C:
-			if !flush() {
+			if !pending.flush(sub) {
 				return
 			}
 		}
 	}
+}
+
+// handle routes one event: immediate types are sent now, peer/log types are
+// buffered. It returns false when the subscriber went away.
+func (p *pendingEvents) handle(sub *subscriber, event Event) bool {
+	switch event.Type {
+	case server.EventPeer:
+		p.addPeer(event)
+	case server.EventLog:
+		p.addLog(event)
+	default:
+		// Messages, acks, failures and unknown types stay immediate.
+		return sendEvent(sub, event)
+	}
+	return true
 }
 
 func sendEvent(sub *subscriber, event Event) bool {

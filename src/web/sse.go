@@ -11,39 +11,47 @@ import (
 	"github.com/kane/uchat/src/server"
 )
 
+const sseRetryMillis = 3000
+
+var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
+
 // handleEvents serves GET /api/v1/events. It sends the full peer list first,
 // then server events, with a heartbeat to detect dead connections.
 func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerLister) {
-	if !validateSSERequest(w, r, b) {
+	events, unsubscribe, flusher, ok := b.subscribeSSE(w, r)
+	if !ok {
 		return
 	}
+	defer unsubscribe()
+	setupSSEHeaders(w)
+	controller := http.NewResponseController(w)
+	if err := writeRetryFrame(w, flusher, controller); err != nil {
+		return
+	}
+	if err := sendInitialPeers(w, flusher, controller, peers, b); err != nil {
+		return
+	}
+	eventLoop(w, flusher, controller, events, r)
+}
 
+// subscribeSSE validates the request, upgrades to a stream and registers a
+// subscriber. On failure it has already written the HTTP error response.
+func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request) (<-chan Event, func(), http.Flusher, bool) {
+	if !validateSSERequest(w, r, b) {
+		return nil, nil, nil, false
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
+		return nil, nil, nil, false
 	}
-
 	events, unsubscribe, ok := b.Subscribe()
 	if !ok {
 		log.Warn("event stream refused", "remote", r.RemoteAddr, "limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
-		return
+		return nil, nil, nil, false
 	}
-	defer unsubscribe()
-
-	setupSSEHeaders(w)
-	controller := http.NewResponseController(w)
-
-	if err := writeRetryFrame(w, flusher, controller); err != nil {
-		return
-	}
-
-	if err := sendInitialPeers(w, flusher, controller, peers, b); err != nil {
-		return
-	}
-
-	eventLoop(w, flusher, controller, events, r)
+	return events, unsubscribe, flusher, true
 }
 
 func validateSSERequest(w http.ResponseWriter, r *http.Request, b *Broker) bool {
@@ -68,7 +76,7 @@ func setupSSEHeaders(w http.ResponseWriter) {
 }
 
 func writeRetryFrame(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController) error {
-	return writeFrame(w, flusher, controller, []byte("retry: 3000\n\n"))
+	return writeFrame(w, flusher, controller, []byte(fmt.Sprintf("retry: %d\n\n", sseRetryMillis)))
 }
 
 func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerLister, b *Broker) error {
@@ -97,8 +105,7 @@ func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.Res
 				return
 			}
 		case <-ticker.C:
-			frame := []byte("event: heartbeat\ndata: {}\n\n")
-			if err := writeFrame(w, flusher, controller, frame); err != nil {
+			if err := writeFrame(w, flusher, controller, heartbeatFrame); err != nil {
 				return
 			}
 		}
@@ -108,6 +115,7 @@ func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.Res
 // writeEvent emits one SSE frame. data must be a single-line JSON value.
 func writeEvent(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, event Event) error {
 	var frame bytes.Buffer
+	frame.Grow(len(event.Data) + 64)
 	if event.ID != 0 {
 		fmt.Fprintf(&frame, "id: %d\n", event.ID)
 	}
