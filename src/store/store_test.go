@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/kane/uchat/src/store"
@@ -381,5 +382,183 @@ func TestDeliverFailEmptyChecksumAreNoOps(t *testing.T) {
 	msgs, err := messageStore.Messages(0, 0)
 	if err != nil || len(msgs) != 1 || msgs[0].Delivered || msgs[0].Failed {
 		t.Fatalf("msgs=%+v err=%v, want 1 undelivered unfailed", msgs, err)
+	}
+}
+
+func TestStoreConcurrentRecordSameChecksumInsertsOnce(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer messageStore.Close()
+	const writers = 8
+	var wg sync.WaitGroup
+	inserted := make([]bool, writers)
+	errs := make([]error, writers)
+	for w := range writers {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			_, ins, err := messageStore.Record("alice", "bob", "hi", "dup-checksum", "2026-01-02T03:04:05Z", nil)
+			inserted[w], errs[w] = ins, err
+		}(w)
+	}
+	wg.Wait()
+	total := 0
+	for w := range writers {
+		if errs[w] != nil {
+			t.Fatalf("writer %d err: %v", w, errs[w])
+		}
+		if inserted[w] {
+			total++
+		}
+	}
+	if total != 1 {
+		t.Fatalf("inserted count = %d, want exactly 1", total)
+	}
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("msgs=%v err=%v, want 1 row", msgs, err)
+	}
+}
+
+func TestStoreDeliverFailNeverBoth(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer messageStore.Close()
+	record := func(checksum string) {
+		t.Helper()
+		if _, _, err := messageStore.Record("alice", "bob", "hi", checksum, "2026-01-02T03:04:05Z", nil); err != nil {
+			t.Fatalf("record %s: %v", checksum, err)
+		}
+	}
+	record("seq-checksum")
+	if err := messageStore.Deliver("seq-checksum"); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	changed, err := messageStore.Fail("seq-checksum")
+	if err != nil || changed {
+		t.Fatalf("fail after deliver changed=%v err=%v, want false,nil (late ACK wins)", changed, err)
+	}
+	record("race-checksum")
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(2)
+		go func() { defer wg.Done(); _ = messageStore.Deliver("race-checksum") }()
+		go func() { defer wg.Done(); _, _ = messageStore.Fail("race-checksum") }()
+	}
+	wg.Wait()
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	for _, m := range msgs {
+		if m.Delivered && m.Failed {
+			t.Fatalf("message %s both delivered and failed: %+v", m.Checksum, m)
+		}
+	}
+}
+
+func TestStoreMigratesSchemaWithoutTimestampColumns(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "ancient.db")
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE message (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, message TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	raw.Close()
+	messageStore, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open migrated: %v", err)
+	}
+	defer messageStore.Close()
+	if _, _, err := messageStore.Record("alice", "bob", "hi", "c1", "2026-01-02T03:04:05Z", nil); err != nil {
+		t.Fatalf("record after migration: %v", err)
+	}
+}
+
+func TestStoreReopenIsIdempotent(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	first, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("first open: %v", err)
+	}
+	if _, _, err := first.Record("alice", "bob", "hi", "c1", "2026-01-02T03:04:05Z", nil); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	second, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer second.Close()
+	msgs, err := second.Messages(0, 0)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("after reopen msgs=%v err=%v, want 1 row", msgs, err)
+	}
+}
+
+func TestStorePaginationEdges(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer messageStore.Close()
+	for i := range 3 {
+		checksum := fmt.Sprintf("c%d", i)
+		if _, _, err := messageStore.Record("alice", "bob", fmt.Sprintf("m%d", i), checksum, "2026-01-02T03:04:05Z", nil); err != nil {
+			t.Fatalf("record %d: %v", i, err)
+		}
+	}
+	if msgs, err := messageStore.Messages(-1, 0); err != nil || len(msgs) != 3 {
+		t.Fatalf("negative limit msgs=%v err=%v, want all 3", msgs, err)
+	}
+	if msgs, err := messageStore.Messages(0, 100); err != nil || msgs == nil || len(msgs) != 0 {
+		t.Fatalf("offset past end msgs=%#v err=%v, want empty non-nil", msgs, err)
+	}
+	if msgs, err := messageStore.Messages(2, 2); err != nil || len(msgs) != 1 || msgs[0].Message != "m2" {
+		t.Fatalf("limit2 offset2 msgs=%v err=%v, want [m2]", msgs, err)
+	}
+	if msgs, err := messageStore.MessagesDesc(1, 0); err != nil || len(msgs) != 1 || msgs[0].Message != "m2" {
+		t.Fatalf("desc first msgs=%v err=%v, want [m2]", msgs, err)
+	}
+}
+
+func TestStoreSameReceivedAtOrdersByID(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	messageStore, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := messageStore.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	for _, msg := range []string{"first", "second"} {
+		if _, err := raw.Exec(`INSERT INTO message
+			(received_at, sent_at, sender, recipient, message, checksum)
+			VALUES ('2026-01-02T03:04:05Z', '', 'alice', 'bob', ?, '')`, msg); err != nil {
+			t.Fatalf("insert %s: %v", msg, err)
+		}
+	}
+	raw.Close()
+	messageStore, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer messageStore.Close()
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil || len(msgs) != 2 || msgs[0].Message != "first" || msgs[1].Message != "second" {
+		t.Fatalf("msgs=%v err=%v, want first,second by id", msgs, err)
 	}
 }
