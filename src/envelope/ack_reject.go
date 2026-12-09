@@ -1,6 +1,7 @@
 package envelope
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 )
@@ -13,20 +14,17 @@ const (
 
 // EncodeAck builds a MSG_ACK payload from a hex checksum.
 func EncodeAck(checksum string) ([]byte, error) {
-	checksumBytes, err := hex.DecodeString(checksum)
+	sum, err := decodeChecksumHex(checksum)
 	if err != nil {
-		return nil, fmt.Errorf("decode checksum: %w", err)
+		return nil, err
 	}
-	if len(checksumBytes) != 32 {
-		return nil, fmt.Errorf("checksum must be 32 bytes, got %d", len(checksumBytes))
-	}
-	return checksumBytes, nil
+	return sum[:], nil
 }
 
 // DecodeAck parses a MSG_ACK payload and returns the hex checksum.
 func DecodeAck(payload []byte) (string, error) {
-	if len(payload) != 32 {
-		return "", fmt.Errorf("ack payload must be 32 bytes, got %d", len(payload))
+	if len(payload) != sha256.Size {
+		return "", fmt.Errorf("ack payload must be %d bytes, got %d", sha256.Size, len(payload))
 	}
 	return hex.EncodeToString(payload), nil
 }

@@ -19,6 +19,11 @@ const (
 // HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes].
 const helloHeaderSize = 4
 
+const (
+	modeNodeByte     = 0
+	modeHeadlessByte = 1
+)
+
 // EncodeHello builds a HELLO or HELLO_ACK payload.
 func EncodeHello(mode, name string, peerCount int) ([]byte, error) {
 	modeB, err := modeByte(mode)
@@ -70,9 +75,9 @@ func DecodeHello(payload []byte) (mode, name string, peerCount int, err error) {
 func modeByte(mode string) (uint8, error) {
 	switch mode {
 	case ModeNode:
-		return 0, nil
+		return modeNodeByte, nil
 	case ModeHeadless:
-		return 1, nil
+		return modeHeadlessByte, nil
 	default:
 		return 0, fmt.Errorf("unknown mode %q", mode)
 	}
@@ -80,9 +85,9 @@ func modeByte(mode string) (uint8, error) {
 
 func modeName(modeByteValue uint8) (string, error) {
 	switch modeByteValue {
-	case 0:
+	case modeNodeByte:
 		return ModeNode, nil
-	case 1:
+	case modeHeadlessByte:
 		return ModeHeadless, nil
 	default:
 		return "", fmt.Errorf("unknown mode byte %d", modeByteValue)

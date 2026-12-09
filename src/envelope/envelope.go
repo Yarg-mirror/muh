@@ -1,11 +1,16 @@
 // Package envelope defines the binary UDP envelope format and its payload codecs.
 package envelope
 
-import "time"
+import (
+	"fmt"
+	"math"
+	"time"
+)
 
 // EnvelopeType identifies the purpose of a message.
 type EnvelopeType int
 
+// Stability: iota order is the wire protocol. Never reorder.
 const (
 	HELLO          EnvelopeType = iota // discovery handshake
 	PING                               // liveness check
@@ -20,34 +25,26 @@ const (
 	ENDPOINT_REPLY                     // observed source endpoint
 )
 
+var envelopeTypeNames = [...]string{
+	HELLO:          "HELLO",
+	PING:           "PING",
+	PONG:           "PONG",
+	MSG:            "MSG",
+	MSG_ACK:        "MSG_ACK",
+	PEERS:          "PEERS",
+	HELLO_ACK:      "HELLO_ACK",
+	REJECT:         "REJECT",
+	PEERS_ACK:      "PEERS_ACK",
+	ENDPOINT_QUERY: "ENDPOINT_QUERY",
+	ENDPOINT_REPLY: "ENDPOINT_REPLY",
+}
+
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	switch typ {
-	case HELLO:
-		return "HELLO"
-	case PING:
-		return "PING"
-	case PONG:
-		return "PONG"
-	case MSG:
-		return "MSG"
-	case MSG_ACK:
-		return "MSG_ACK"
-	case PEERS:
-		return "PEERS"
-	case HELLO_ACK:
-		return "HELLO_ACK"
-	case REJECT:
-		return "REJECT"
-	case PEERS_ACK:
-		return "PEERS_ACK"
-	case ENDPOINT_QUERY:
-		return "ENDPOINT_QUERY"
-	case ENDPOINT_REPLY:
-		return "ENDPOINT_REPLY"
-	default:
+	if typ < HELLO || typ > ENDPOINT_REPLY {
 		return "UNKNOWN"
 	}
+	return envelopeTypeNames[typ]
 }
 
 // Envelope wraps a message payload with its type and binary header metadata.
@@ -65,12 +62,20 @@ type Envelope struct {
 	Flags       uint8
 }
 
-// New creates a new Envelope of the given type with a zero timestamp,
-// zero sequence number, empty sender, and empty payload.
+// New creates a new Envelope of the given type with the current UTC
+// timestamp, zero sequence number, empty sender, and empty payload.
 func New(envelopeType EnvelopeType) *Envelope {
 	return &Envelope{
 		Type:      envelopeType,
 		Payload:   []byte{},
 		Timestamp: time.Now().UTC(),
 	}
+}
+
+// peerCountToU16 bounds a peer count to the uint16 wire field range.
+func peerCountToU16(peerCount int) (uint16, error) {
+	if peerCount < 0 || peerCount > math.MaxUint16 {
+		return 0, fmt.Errorf("peer count %d out of uint16 range", peerCount)
+	}
+	return uint16(peerCount), nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 )
 
@@ -11,12 +12,22 @@ import (
 // At 19 bytes per IPv6 record the payload stays well below BinaryMaxPayload.
 const MaxSharedPeers = 50
 
-// IPv6AddrSize is the length of an IPv6 address in bytes.
-const IPv6AddrSize = 16
+const ipv6AddrSize = 16
 
 // Peer list payload: [total u16][listed u8][records...].
-// Each record: [family u8][port u16][ip 4 or IPv6AddrSize bytes].
-const peerListHeaderSize = 3
+// Each record: [family u8][port u16][ip 4 or ipv6AddrSize bytes].
+const (
+	peerListHeaderSize   = 3
+	peerRecordHeaderSize = 3
+	familyIPv4           = 4
+	familyIPv6           = 6
+)
+
+type peerRecord struct {
+	family byte
+	ip     []byte
+	port   int
+}
 
 // EncodePeerList builds a PEERS or PEERS_ACK payload.
 func EncodePeerList(total int, addrs []*net.UDPAddr) ([]byte, error) {
@@ -27,36 +38,47 @@ func EncodePeerList(total int, addrs []*net.UDPAddr) ([]byte, error) {
 	if len(addrs) > MaxSharedPeers {
 		return nil, fmt.Errorf("peer list exceeds %d addresses", MaxSharedPeers)
 	}
-
-	size := peerListHeaderSize
-	for _, addr := range addrs {
-		_, ip, err := peerIP(addr)
-		if err != nil {
-			return nil, err
-		}
-		size += 3 + len(ip)
+	records, err := collectPeerRecords(addrs)
+	if err != nil {
+		return nil, err
 	}
-	if size > BinaryMaxPayload {
-		return nil, fmt.Errorf("peer list exceeds max payload %d",
-			BinaryMaxPayload)
-	}
+	return encodePeerRecords(count, records), nil
+}
 
-	out := make([]byte, peerListHeaderSize, size)
-	binary.BigEndian.PutUint16(out[0:2], count)
-	out[2] = byte(len(addrs))
-	for _, addr := range addrs {
-		if err := validatePeerPort(addr); err != nil {
-			return nil, err
-		}
+// collectPeerRecords validates IPs (first pass) then ports (second pass),
+// matching the original error precedence. Max payload is unreachable:
+// 3 + 50*(3+16) = 953 < BinaryMaxPayload (1150).
+func collectPeerRecords(addrs []*net.UDPAddr) ([]peerRecord, error) {
+	records := make([]peerRecord, len(addrs))
+	for i, addr := range addrs {
 		family, ip, err := peerIP(addr)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, family)
-		out = binary.BigEndian.AppendUint16(out, uint16(addr.Port))
-		out = append(out, ip...)
+		records[i] = peerRecord{family: family, ip: ip, port: addr.Port}
 	}
-	return out, nil
+	for _, addr := range addrs {
+		if err := validatePeerPort(addr); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
+}
+
+func encodePeerRecords(count uint16, records []peerRecord) []byte {
+	size := peerListHeaderSize
+	for _, rec := range records {
+		size += peerRecordHeaderSize + len(rec.ip)
+	}
+	out := make([]byte, peerListHeaderSize, size)
+	binary.BigEndian.PutUint16(out[0:2], count)
+	out[2] = byte(len(records))
+	for _, rec := range records {
+		out = append(out, rec.family)
+		out = binary.BigEndian.AppendUint16(out, uint16(rec.port))
+		out = append(out, rec.ip...)
+	}
+	return out
 }
 
 // DecodePeerList parses a PEERS or PEERS_ACK payload.
@@ -71,33 +93,9 @@ func DecodePeerList(payload []byte) (int, []*net.UDPAddr, error) {
 		return 0, nil, fmt.Errorf("peer list exceeds %d addresses",
 			MaxSharedPeers)
 	}
-
-	rest := payload[peerListHeaderSize:]
-	addrs := make([]*net.UDPAddr, 0, listed)
-	for range listed {
-		if len(rest) < 3 {
-			return 0, nil, errors.New("peer list record truncated")
-		}
-		family := rest[0]
-		port := int(binary.BigEndian.Uint16(rest[1:3]))
-		if port == 0 {
-			return 0, nil, errors.New("peer list record has port zero")
-		}
-		size := 0
-		switch family {
-		case 4:
-			size = 4
-		case 6:
-			size = IPv6AddrSize
-		default:
-			return 0, nil, fmt.Errorf("invalid peer address family %d", family)
-		}
-		if len(rest) < 3+size {
-			return 0, nil, errors.New("peer list record truncated")
-		}
-		ip := net.IP(append([]byte(nil), rest[3:3+size]...))
-		addrs = append(addrs, &net.UDPAddr{IP: ip, Port: port})
-		rest = rest[3+size:]
+	addrs, rest, err := decodePeerRecords(payload[peerListHeaderSize:], listed)
+	if err != nil {
+		return 0, nil, err
 	}
 	if len(rest) != 0 {
 		return 0, nil, fmt.Errorf("peer list has %d trailing bytes", len(rest))
@@ -105,8 +103,51 @@ func DecodePeerList(payload []byte) (int, []*net.UDPAddr, error) {
 	return total, addrs, nil
 }
 
+func decodePeerRecords(rest []byte, listed int) ([]*net.UDPAddr, []byte, error) {
+	addrs := make([]*net.UDPAddr, 0, listed)
+	for range listed {
+		addr, consumed, err := decodePeerRecord(rest)
+		if err != nil {
+			return nil, nil, err
+		}
+		addrs = append(addrs, addr)
+		rest = rest[consumed:]
+	}
+	return addrs, rest, nil
+}
+
+func decodePeerRecord(rest []byte) (*net.UDPAddr, int, error) {
+	if len(rest) < peerRecordHeaderSize {
+		return nil, 0, errors.New("peer list record truncated")
+	}
+	port := int(binary.BigEndian.Uint16(rest[1:peerRecordHeaderSize]))
+	if port == 0 {
+		return nil, 0, errors.New("peer list record has port zero")
+	}
+	size, err := peerRecordIPSize(rest[0])
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(rest) < peerRecordHeaderSize+size {
+		return nil, 0, errors.New("peer list record truncated")
+	}
+	ip := net.IP(append([]byte(nil), rest[peerRecordHeaderSize:peerRecordHeaderSize+size]...))
+	return &net.UDPAddr{IP: ip, Port: port}, peerRecordHeaderSize + size, nil
+}
+
+func peerRecordIPSize(family byte) (int, error) {
+	switch family {
+	case familyIPv4:
+		return net.IPv4len, nil
+	case familyIPv6:
+		return ipv6AddrSize, nil
+	default:
+		return 0, fmt.Errorf("invalid peer address family %d", family)
+	}
+}
+
 func validatePeerPort(addr *net.UDPAddr) error {
-	if addr == nil || addr.Port <= 0 || addr.Port > 65535 {
+	if addr.Port <= 0 || addr.Port > math.MaxUint16 {
 		return fmt.Errorf("invalid peer port %v", addr)
 	}
 	return nil
@@ -117,10 +158,10 @@ func peerIP(addr *net.UDPAddr) (byte, []byte, error) {
 		return 0, nil, errors.New("peer address has no IP")
 	}
 	if ip4 := addr.IP.To4(); ip4 != nil {
-		return 4, ip4, nil
+		return familyIPv4, ip4, nil
 	}
 	if ip16 := addr.IP.To16(); ip16 != nil {
-		return 6, ip16, nil
+		return familyIPv6, ip16, nil
 	}
 	return 0, nil, fmt.Errorf("invalid peer IP %v", addr.IP)
 }
