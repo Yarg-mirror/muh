@@ -31,7 +31,7 @@ func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw 
 	}
 	if err != nil {
 		log.Error("failed to record message", "sender", sender,
-			"recipient", recipient, "msg", message, "checksum", checksum, "error", err)
+			"recipient", recipient, "checksum", checksum, "error", err)
 		return Message{}, false, err
 	}
 	log.Debug("message recorded", "sender", sender,

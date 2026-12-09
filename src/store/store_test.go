@@ -361,3 +361,25 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 		t.Fatalf("new row recipient = %q, want alice", msgs[1].Recipient)
 	}
 }
+
+func TestDeliverFailEmptyChecksumAreNoOps(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer messageStore.Close()
+	if _, _, err := messageStore.Record("alice", "bob", "hi", "", "2026-01-02T03:04:05Z", nil); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if err := messageStore.Deliver(""); err != nil {
+		t.Fatalf("deliver empty: %v", err)
+	}
+	changed, err := messageStore.Fail("")
+	if err != nil || changed {
+		t.Fatalf("fail empty changed=%v err=%v, want false,nil", changed, err)
+	}
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil || len(msgs) != 1 || msgs[0].Delivered || msgs[0].Failed {
+		t.Fatalf("msgs=%+v err=%v, want 1 undelivered unfailed", msgs, err)
+	}
+}
