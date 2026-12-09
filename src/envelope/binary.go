@@ -36,12 +36,14 @@ func (e *Envelope) validateBinaryFields() error {
 	}
 	return nil
 }
+
 func peerCountToU16(peerCount int) (uint16, error) {
 	if peerCount < 0 || peerCount > 65535 {
 		return 0, fmt.Errorf("peer count %d out of uint16 range", peerCount)
 	}
 	return uint16(peerCount), nil
 }
+
 func (e *Envelope) binaryHeader(checksum [32]byte) []byte {
 	header := make([]byte, BinaryHeaderSize)
 	copy(header[0:4], BinaryMagic)
@@ -80,27 +82,45 @@ func (e *Envelope) SetBinaryChecksum() error {
 	return nil
 }
 
+// validateChecksumFormat checks that the checksum field is non-empty,
+// has the correct length (64 hex chars), and is valid hex.
+// Returns the decoded checksum bytes on success.
+func validateChecksumFormat(checksum string) ([32]byte, error) {
+	if checksum == "" {
+		return [32]byte{}, errors.New("envelope Checksum is empty")
+	}
+	if len(checksum) != 64 {
+		return [32]byte{}, errors.New("checksum length must be 64 hex characters (SHA-256)")
+	}
+	stored, err := hex.DecodeString(checksum)
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("decode checksum: %w", err)
+	}
+	var sum [32]byte
+	copy(sum[:], stored)
+	return sum, nil
+}
+
+// compareChecksums compares the stored checksum with the computed one.
+func compareChecksums(stored, computed [32]byte, typ EnvelopeType) error {
+	if !bytes.Equal(stored[:], computed[:]) {
+		return fmt.Errorf("binary checksum mismatch for envelope type %s",
+			typ.String())
+	}
+	return nil
+}
+
 // ValidateBinary checks that the envelope checksum matches the binary layout.
 func (e *Envelope) ValidateBinary() error {
-	if e.Checksum == "" {
-		return errors.New("envelope Checksum is empty")
-	}
-	if len(e.Checksum) != 64 {
-		return errors.New("checksum length must be 64 hex characters (SHA-256)")
-	}
-	stored, err := hex.DecodeString(e.Checksum)
+	stored, err := validateChecksumFormat(e.Checksum)
 	if err != nil {
-		return fmt.Errorf("decode checksum: %w", err)
+		return err
 	}
 	computed, err := e.binaryChecksum()
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(stored, computed[:]) {
-		return fmt.Errorf("binary checksum mismatch for envelope type %s",
-			e.Type.String())
-	}
-	return nil
+	return compareChecksums(stored, computed, e.Type)
 }
 
 // MarshalBinary encodes the envelope in the fixed binary UDP format.
