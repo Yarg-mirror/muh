@@ -3,34 +3,15 @@ package log
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
-
-func TestLoggerLevels(t *testing.T) {
-	levels := []struct {
-		level slog.Level
-		name  string
-	}{
-		{slog.LevelDebug, "DEBUG"},
-		{slog.LevelInfo, "INFO"},
-		{slog.LevelWarn, "WARN"},
-		{slog.LevelError, "ERROR"},
-	}
-	for _, lv := range levels {
-		t.Logf("--- level %s ---", lv.name)
-		var buf bytes.Buffer
-		logger := NewLogger(&buf, lv.name)
-		logger.Log(context.Background(), lv.level, "test", "marker", lv.name)
-		out := buf.String()
-		t.Logf("output:\n%s", out)
-		want := strings.Contains(out, lv.name)
-		if got := strings.Contains(out, "marker="+lv.name); got != want {
-			t.Errorf("level %q: expected shown=%v, got %v", lv.name, want, got)
-		}
-	}
-}
 
 func TestLoggerWithStore(t *testing.T) {
 	var text bytes.Buffer
@@ -114,5 +95,83 @@ func TestLoggerLevelsThresholds(t *testing.T) {
 				t.Errorf("threshold %s: expected no output, got %q", names[tt.msgLevel], buf.String())
 			}
 		}
+	}
+}
+
+type fakeHandler struct {
+	level slog.Level
+	err   error
+	got   int
+	attrs int
+	group string
+}
+
+func (f *fakeHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= f.level }
+func (f *fakeHandler) Handle(context.Context, slog.Record) error {
+	f.got++
+	return f.err
+}
+func (f *fakeHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &fakeHandler{level: f.level, err: f.err, got: f.got, attrs: len(attrs)}
+}
+func (f *fakeHandler) WithGroup(name string) slog.Handler {
+	return &fakeHandler{level: f.level, err: f.err, got: f.got, group: name}
+}
+
+func TestFanoutEnabledAnyAndFirstError(t *testing.T) {
+	errBoom := errors.New("boom")
+	off := &fakeHandler{level: slog.LevelError}
+	on := &fakeHandler{level: slog.LevelInfo, err: errBoom}
+	f := fanout{off, on}
+	if !f.Enabled(context.Background(), slog.LevelInfo) {
+		t.Fatal("Enabled(info) = false, want any-of true")
+	}
+	if f.Enabled(context.Background(), slog.LevelDebug) {
+		t.Fatal("Enabled(debug) = true, want false")
+	}
+	rec := slog.NewRecord(time.Now(), slog.LevelInfo, "x", 0)
+	if err := f.Handle(context.Background(), rec); !errors.Is(err, errBoom) {
+		t.Fatalf("Handle err = %v, want boom", err)
+	}
+	if off.got != 0 || on.got != 1 {
+		t.Fatalf("got off=%d on=%d, want 0,1", off.got, on.got)
+	}
+	if _, ok := f.WithAttrs(nil).(fanout); !ok {
+		t.Fatal("WithAttrs did not return fanout")
+	}
+	if _, ok := f.WithGroup("g").(fanout); !ok {
+		t.Fatal("WithGroup did not return fanout")
+	}
+}
+
+func TestParseLevelFallbackAndCase(t *testing.T) {
+	if got := parseLevel("bogus"); got != slog.LevelInfo {
+		t.Errorf("parseLevel(bogus) = %v, want Info", got)
+	}
+	if got := parseLevel("DEBUG"); got != slog.LevelDebug {
+		t.Errorf("parseLevel(DEBUG) = %v, want Debug", got)
+	}
+}
+
+func TestStoreConcurrentWriteRecent(t *testing.T) {
+	s := NewStore(10)
+	s.SetObserver(func(json.RawMessage) {})
+	var wg sync.WaitGroup
+	for w := range 4 {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := range 50 {
+				s.Write([]byte(fmt.Sprintf(`{"n":%d}`, w*100+i)))
+				_ = s.Recent(3)
+			}
+		}(w)
+	}
+	wg.Wait()
+	if got := len(s.Recent(0)); got != 10 {
+		t.Fatalf("records = %d, want capped 10", got)
+	}
+	if got := len(NewStore(0).Recent(0)); got != 0 {
+		t.Fatalf("NewStore(0) records = %d, want 0", got)
 	}
 }
