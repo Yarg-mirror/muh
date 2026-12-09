@@ -1,44 +1,30 @@
 package upnp
 
 import (
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
-	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
+	ssdpPort       = 1900
 	ssdpAddress    = "239.255.255.250:1900"
 	ssdpSearch     = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
+	ssdpMX         = 1
+	ssdpBufferSize = 4096
+	routeProbeAddr = "192.0.2.1:9" // TEST-NET-1, documentation range; never routed
 	mappingDesc    = "uchat"
 	maxDescription = 1 << 20
 	discoveryDrain = 100 * time.Millisecond
 )
 
-type rootDevice struct {
-	Device device `xml:"device"`
-}
-
-type device struct {
-	DeviceType string    `xml:"deviceType"`
-	Services   []service `xml:"serviceList>service"`
-	Devices    []device  `xml:"deviceList>device"`
-}
-
-type service struct {
-	ServiceType string `xml:"serviceType"`
-	ControlURL  string `xml:"controlURL"`
-}
-
 // defaultRouteIP returns the local IPv4 address chosen for the default route.
 // A UDP dial performs only a route lookup, so no packet is sent.
 func defaultRouteIP() net.IP {
-	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	conn, err := net.Dial("udp4", routeProbeAddr)
 	if err != nil {
 		return nil
 	}
@@ -75,9 +61,9 @@ func createSSDPSocket(localIP net.IP) (*net.UDPConn, error) {
 // sendMSearch builds and sends the M-SEARCH request.
 func sendMSearch(conn *net.UDPConn, dst *net.UDPAddr, timeout time.Duration) error {
 	request := "M-SEARCH * HTTP/1.1\r\n" +
-		"HOST: 239.255.255.250:1900\r\n" +
+		"HOST: " + ssdpAddress + "\r\n" +
 		"MAN: \"ssdp:discover\"\r\n" +
-		"MX: 1\r\n" +
+		"MX: " + strconv.Itoa(ssdpMX) + "\r\n" +
 		"ST: " + ssdpSearch + "\r\n\r\n"
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
 		conn.Close()
@@ -95,7 +81,7 @@ func newDiscovery(conn *net.UDPConn, timeout time.Duration) *discovery {
 	return &discovery{
 		conn:     conn,
 		deadline: time.Now().Add(timeout),
-		buffer:   make([]byte, 4096),
+		buffer:   make([]byte, ssdpBufferSize),
 	}
 }
 
@@ -169,71 +155,8 @@ func parseHeaders(response string) map[string]string {
 	return headers
 }
 
-// fetchUPnPDescription fetches and parses the UPnP device description XML.
-func fetchUPnPDescription(location string, timeout time.Duration) (*rootDevice, *url.URL, error) {
-	base, err := url.Parse(location)
-	if err != nil {
-		return nil, nil, fmt.Errorf("parse UPnP location: %w", err)
-	}
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Get(location)
-	if err != nil {
-		return nil, nil, fmt.Errorf("fetch UPnP description: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDescription))
-	if err != nil {
-		return nil, nil, fmt.Errorf("read UPnP description: %w", err)
-	}
-	var doc rootDevice
-	if err := xml.Unmarshal(body, &doc); err != nil {
-		return nil, nil, fmt.Errorf("parse UPnP description: %w", err)
-	}
-	return &doc, base, nil
-}
-
-// extractServiceInfo finds the WAN service and builds the control URL.
-func extractServiceInfo(doc *rootDevice, base *url.URL) (string, *url.URL, error) {
-	serviceType, control := findService(doc.Device)
-	if control == "" {
-		return "", nil, errors.New("UPnP WAN connection service not found")
-	}
-	controlURL, err := base.Parse(control)
-	if err != nil {
-		return "", nil, fmt.Errorf("parse UPnP control URL: %w", err)
-	}
-	return serviceType, controlURL, nil
-}
-
-// fetchService fetches the UPnP description and extracts the WAN service info.
-func fetchService(location string, timeout time.Duration) (string, *url.URL, error) {
-	doc, base, err := fetchUPnPDescription(location, timeout)
-	if err != nil {
-		return "", nil, err
-	}
-	return extractServiceInfo(doc, base)
-}
-
-func findService(device device) (string, string) {
-	for _, service := range device.Services {
-		if strings.Contains(service.ServiceType, "WANIPConnection") ||
-			strings.Contains(service.ServiceType, "WANPPPConnection") {
-			return service.ServiceType, service.ControlURL
-		}
-	}
-	for _, child := range device.Devices {
-		if serviceType, control := findService(child); control != "" {
-			return serviceType, control
-		}
-	}
-	return "", ""
-}
-
 func localAddress(gateway net.IP) (string, error) {
-	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: gateway, Port: 1900})
+	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: gateway, Port: ssdpPort})
 	if err != nil {
 		return "", fmt.Errorf("resolve local UPnP address: %w", err)
 	}

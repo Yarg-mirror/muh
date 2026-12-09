@@ -14,6 +14,7 @@ import (
 
 const (
 	DefaultTimeout = 2 * time.Second
+	maxPort        = 65535
 )
 
 // Mapping describes an active UDP port mapping.
@@ -25,6 +26,7 @@ type Mapping struct {
 	internalPort int
 	internalIP   string
 	httpClient   *http.Client
+	closed       bool
 }
 
 // ExternalEndpoint returns the public IP:port of the mapping.
@@ -34,6 +36,10 @@ func (m *Mapping) ExternalEndpoint() string {
 
 // Close removes the mapping from the gateway.
 func (m *Mapping) Close() error {
+	if m.closed {
+		return nil
+	}
+	m.closed = true
 	_, err := m.soap("DeletePortMapping", []argument{
 		{"NewRemoteHost", ""},
 		{"NewExternalPort", strconv.Itoa(m.externalPort)},
@@ -45,25 +51,35 @@ func (m *Mapping) Close() error {
 // MapUDP discovers an Internet Gateway Device and maps a public UDP port to
 // localPort. An externalPort of 0 uses localPort.
 func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error) {
-	if localPort <= 0 || localPort > 65535 {
-		return nil, fmt.Errorf("invalid local port %d", localPort)
+	externalPort, timeout, err := validateMapPorts(localPort, externalPort, timeout)
+	if err != nil {
+		return nil, err
 	}
-	if externalPort == 0 {
-		externalPort = localPort
-	}
-	if externalPort <= 0 || externalPort > 65535 {
-		return nil, fmt.Errorf("invalid external port %d", externalPort)
-	}
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
-
 	responders, err := startDiscovery(timeout)
 	if err != nil {
 		return nil, err
 	}
 	defer responders.Close()
+	return firstMapping(responders, localPort, externalPort, timeout)
+}
 
+func validateMapPorts(localPort, externalPort int, timeout time.Duration) (int, time.Duration, error) {
+	if localPort <= 0 || localPort > maxPort {
+		return 0, 0, fmt.Errorf("invalid local port %d", localPort)
+	}
+	if externalPort == 0 {
+		externalPort = localPort
+	}
+	if externalPort <= 0 || externalPort > maxPort {
+		return 0, 0, fmt.Errorf("invalid external port %d", externalPort)
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	return externalPort, timeout, nil
+}
+
+func firstMapping(responders *discovery, localPort, externalPort int, timeout time.Duration) (*Mapping, error) {
 	var lastErr error
 	for {
 		candidate, err := responders.next()
@@ -84,6 +100,25 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 // mapCandidate tries one SSDP responder and returns a working mapping.
 func mapCandidate(localPort, externalPort int, timeout time.Duration,
 	candidate gatewayCandidate) (*Mapping, error) {
+	mapping, err := gatewayMapping(localPort, externalPort, timeout, candidate)
+	if err != nil {
+		return nil, err
+	}
+	internalIP, err := localAddress(candidate.gateway)
+	if err != nil {
+		return nil, err
+	}
+	mapping.internalIP = internalIP
+	if err := mapping.addMapping(); err != nil {
+		return nil, err
+	}
+	return mapping, nil
+}
+
+// gatewayMapping fetches the service description and verifies a public
+// external address for one candidate.
+func gatewayMapping(localPort, externalPort int, timeout time.Duration,
+	candidate gatewayCandidate) (*Mapping, error) {
 	service, base, err := fetchService(candidate.location, timeout)
 	if err != nil {
 		return nil, err
@@ -103,14 +138,6 @@ func mapCandidate(localPort, externalPort int, timeout time.Duration,
 		return nil, fmt.Errorf("UPnP external address %q is not public", externalIP)
 	}
 	mapping.externalIP = externalIP
-	internalIP, err := localAddress(candidate.gateway)
-	if err != nil {
-		return nil, err
-	}
-	mapping.internalIP = internalIP
-	if err := mapping.addMapping(); err != nil {
-		return nil, err
-	}
 	return mapping, nil
 }
 

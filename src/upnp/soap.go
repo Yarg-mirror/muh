@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -14,22 +13,29 @@ type argument struct {
 	value string
 }
 
-// soap sends a SOAP request to the UPnP gateway and returns the response body.
-func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
+// buildSOAPBody builds the SOAP envelope. serviceType is gateway-supplied,
+// so it is XML-escaped like argument values before entering the attribute.
+func (m *Mapping) buildSOAPBody(action string, args []argument) []byte {
+	var escapedType bytes.Buffer
+	xml.EscapeText(&escapedType, []byte(m.serviceType))
 	var body bytes.Buffer
 	body.WriteString(`<?xml version="1.0"?>`)
 	body.WriteString(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" `)
 	body.WriteString(`s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">`)
-	body.WriteString(`<s:Body><u:` + action + ` xmlns:u="` + m.serviceType + `">`)
+	body.WriteString(`<s:Body><u:` + action + ` xmlns:u="` + escapedType.String() + `">`)
 	for _, arg := range args {
 		body.WriteString("<" + arg.name + ">")
 		xml.EscapeText(&body, []byte(arg.value))
 		body.WriteString("</" + arg.name + ">")
 	}
 	body.WriteString("</u:" + action + "></s:Body></s:Envelope>")
+	return body.Bytes()
+}
 
+// soap sends a SOAP request to the UPnP gateway and returns the response body.
+func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, m.controlURL.String(),
-		bytes.NewReader(body.Bytes()))
+		bytes.NewReader(m.buildSOAPBody(action, args)))
 	if err != nil {
 		return nil, err
 	}
@@ -40,17 +46,28 @@ func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	response, err := io.ReadAll(io.LimitReader(resp.Body, maxDescription))
+	response, err := readLimited(resp.Body, maxDescription)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("UPnP SOAP %s status %d", action, resp.StatusCode)
+		return nil, soapStatusError(action, resp.StatusCode, response)
 	}
 	return response, nil
 }
 
-// elementText extracts the text content of the first XML element with the given name.
+// soapStatusError includes the gateway's SOAP fault text when present.
+func soapStatusError(action string, status int, body []byte) error {
+	fault := elementText(body, "faultstring")
+	if fault == "" {
+		fault = elementText(body, "errorCode")
+	}
+	if fault != "" {
+		return fmt.Errorf("UPnP SOAP %s status %d: %s", action, status, fault)
+	}
+	return fmt.Errorf("UPnP SOAP %s status %d", action, status)
+}
+
 func elementText(body []byte, name string) string {
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	for {
