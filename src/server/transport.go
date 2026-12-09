@@ -4,11 +4,24 @@ import (
 	"fmt"
 
 	"net"
+	"time"
 
 	"github.com/kane/uchat/src/log"
 
 	"github.com/kane/uchat/src/envelope"
 )
+
+// udpSocket is the subset of net.UDPConn the server uses. Production
+// passes a real *net.UDPConn; tests substitute a scripted fake.
+type udpSocket interface {
+	ReadFromUDP([]byte) (int, *net.UDPAddr, error)
+	WriteToUDP([]byte, *net.UDPAddr) (int, error)
+	SetReadDeadline(time.Time) error
+	Close() error
+	LocalAddr() net.Addr
+}
+
+var _ udpSocket = (*net.UDPConn)(nil)
 
 func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
 	env.SenderID = s.endpointID(remote)

@@ -55,7 +55,7 @@ type peer struct {
 
 type Server struct {
 	Port           int
-	Conn           *net.UDPConn
+	Conn           udpSocket
 	peers          map[string]*peer
 	store          Store
 	mu             sync.RWMutex
