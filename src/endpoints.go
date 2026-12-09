@@ -11,7 +11,7 @@ import (
 )
 
 // initUDPEndpoints creates the UDP server and sets up the public endpoint.
-func initUDPEndpoints(cfg config, messageStore *store.Store, logStore *log.Store) (*server.Server, *upnp.Mapping, error) {
+func initUDPEndpoints(cfg config, messageStore *store.Store) (*server.Server, *upnp.Mapping, error) {
 	mode := server.ModeNode
 	if cfg.headless {
 		mode = server.ModeHeadless
@@ -31,10 +31,11 @@ func initUDPEndpoints(cfg config, messageStore *store.Store, logStore *log.Store
 // setupEndpoint configures the public endpoint using priority:
 // -advertise > UPnP > -stun > local.
 func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
-	if mapping, err := tryAdvertise(udpServer, cfg); mapping != nil || err != nil {
-		return mapping, err
+	if err := tryAdvertise(udpServer, cfg); err != nil {
+		return nil, err
 	}
-	if mapping, err := tryUPnP(udpServer, cfg); mapping != nil || err != nil {
+	mapping, err := tryUPnP(udpServer, cfg)
+	if mapping != nil || err != nil {
 		return mapping, err
 	}
 	trySTUN(udpServer, cfg)
@@ -42,14 +43,14 @@ func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) 
 }
 
 // tryAdvertise sets the advertised endpoint from -advertise flag.
-func tryAdvertise(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
+func tryAdvertise(udpServer *server.Server, cfg config) error {
 	if cfg.advertise == "" {
-		return nil, nil
+		return nil
 	}
 	if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
-		return nil, fmt.Errorf("invalid advertise endpoint: %w", err)
+		return fmt.Errorf("invalid advertise endpoint: %w", err)
 	}
-	return nil, nil
+	return nil
 }
 
 // tryUPnP attempts to create a UPnP port mapping.
@@ -57,8 +58,12 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 	if !cfg.upnpEnabled {
 		return nil, nil
 	}
-	localPort := udpServer.Conn.LocalAddr().(*net.UDPAddr).Port
-	mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort, upnp.DefaultTimeout)
+	localAddr, ok := udpServer.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		log.Warn("UPnP mapping unavailable", "error", fmt.Errorf("unexpected local address type %T", udpServer.Conn.LocalAddr()))
+		return nil, nil
+	}
+	mapping, err := upnp.MapUDP(localAddr.Port, cfg.upnpExternalPort, upnp.DefaultTimeout)
 	if err != nil {
 		log.Warn("UPnP mapping unavailable", "error", err)
 		return nil, nil

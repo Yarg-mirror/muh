@@ -23,7 +23,7 @@ func run(cfg config, logStore *log.Store) error {
 	defer messageStore.Close()
 	defer broker.Close()
 
-	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, logStore)
+	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore)
 	if err != nil {
 		return err
 	}
