@@ -6,7 +6,6 @@ import (
 	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 	"github.com/kane/uchat/src/store"
-	"github.com/kane/uchat/src/upnp"
 	"github.com/kane/uchat/src/web"
 )
 
@@ -28,7 +27,13 @@ func run(cfg config, logStore *log.Store) error {
 	if err != nil {
 		return err
 	}
-	setupMappingCleanup(mapping)
+	if mapping != nil {
+		defer func() {
+			if err := mapping.Close(); err != nil {
+				log.Warn("UPnP mapping cleanup failed", "error", err)
+			}
+		}()
+	}
 
 	webServer, err := startServices(cfg, udpServer, messageStore, logStore, broker)
 	if err != nil {
@@ -37,17 +42,6 @@ func run(cfg config, logStore *log.Store) error {
 
 	waitForShutdown(webServer, udpServer)
 	return nil
-}
-
-// setupMappingCleanup registers deferred cleanup for UPnP mapping if present.
-func setupMappingCleanup(mapping *upnp.Mapping) {
-	if mapping != nil {
-		defer func() {
-			if err := mapping.Close(); err != nil {
-				log.Warn("UPnP mapping cleanup failed", "error", err)
-			}
-		}()
-	}
 }
 
 // validateConfig checks the configuration for validity.
