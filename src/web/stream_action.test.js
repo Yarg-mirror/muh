@@ -65,9 +65,9 @@ const fakeClearTimeout = () => {};
 
 const factory = new Function(
   'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
-  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
 );
-const { streamAction, parseStreamEvent, connectEvents } =
+const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey } =
   factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
 
 // --- streamAction decision table ------------------------------------------
@@ -147,3 +147,19 @@ assert.strictEqual(deadStream.isOpen(), false);
 
 Date.now = realDateNow;
 console.log('stream_action.test.js: all assertions passed');
+
+// --- missedIncomingMessages -------------------------------------------------
+
+assert.strictEqual(messageKey({ checksum: 'abc', id: 3 }), 'abc', 'checksum wins as key');
+assert.strictEqual(messageKey({ id: 3 }), 'id:3', 'id fallback key');
+const loaded = [
+  { checksum: 'seen', sender: 'bob', message: 'old' },
+  { checksum: 'new1', sender: 'bob', message: 'missed one' },
+  { checksum: 'own', sender: 'me', message: 'mine' },
+  { checksum: 'new2', sender: 'carol', message: 'missed two' },
+];
+const missed = missedIncomingMessages(loaded, new Set(['seen']), 'me');
+assert.deepStrictEqual(missed.map(m => m.checksum), ['new1', 'new2'],
+  'only unknown incoming messages, order preserved');
+assert.deepStrictEqual(missedIncomingMessages(loaded, new Set(['seen', 'new1', 'new2', 'own']), 'me'), [],
+  'nothing missed when all known');

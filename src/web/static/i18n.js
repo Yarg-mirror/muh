@@ -31,6 +31,7 @@ const I18N = {
     "chat.live": "Mises à jour en direct connectées.",
     "chat.stream_lost": "Mises à jour en direct indisponibles ; reconnexion…",
     "chat.stream_unsupported": "Ce navigateur ne prend pas en charge les mises à jour en direct.",
+    "chat.new_messages_count": "{count} nouveaux messages",
     "chat.delivered": "livré",
     "chat.retrying": "nouvel essai en cours",
     "chat.retry_failed": "retry abandonné",

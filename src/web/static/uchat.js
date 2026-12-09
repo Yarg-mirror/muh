@@ -29,6 +29,24 @@ function streamAction(readyState, lastHeartbeatAt, now) {
   return 'wait';
 }
 
+// messageKey identifies a stored message for dedup: checksum first,
+// then id, then a content composite for checksum-less rows.
+function messageKey(message) {
+  if (message.checksum) return message.checksum;
+  if (message.id) return 'id:' + message.id;
+  return message.sender + '\n' + message.received_at + '\n' + message.message;
+}
+
+// missedIncomingMessages returns loaded messages that are neither already
+// known (knownKeys from before the reload) nor outgoing. Pure: the caller
+// snapshots knownKeys before merging the reload into its feed.
+function missedIncomingMessages(loaded, knownKeys, localName) {
+  return loaded.filter(message =>
+    !knownKeys.has(messageKey(message)) &&
+    !(localName && message.sender === localName)
+  );
+}
+
 // parseStreamEvent parses one SSE data payload; malformed frames are
 // skipped (null) instead of throwing inside the listener.
 function parseStreamEvent(event) {
@@ -316,11 +334,6 @@ function connectEvents(options) {
   let allMessages = [];
   const messageIndex = new Map();
 
-  function messageKey(message) {
-    if (message.checksum) return message.checksum;
-    if (message.id) return 'id:' + message.id;
-    return message.sender + '\n' + message.received_at + '\n' + message.message;
-  }
 
   function compareMessages(first, second) {
     if (first.received_at !== second.received_at) {
@@ -515,7 +528,10 @@ function connectEvents(options) {
     }
   }
 
-  async function loadMessages() {
+  // announceMissed is set only for the reload after a stream reopen:
+  // incoming messages that arrived during the outage (absent from the
+  // in-memory feed before this load) get one grouped notification.
+  async function loadMessages(announceMissed = false) {
     try {
       const loaded = [];
       const seen = new Set();
@@ -533,6 +549,7 @@ function connectEvents(options) {
         if (page.length < PAGE_SIZE) break;
         offset += page.length;
       }
+      const knownBefore = new Set(allMessages.map(message => messageKey(message)));
       const byKey = new Map(
         allMessages.map(message => [messageKey(message), message])
       );
@@ -540,6 +557,9 @@ function connectEvents(options) {
         byKey.set(messageKey(message), message);
       }
       allMessages = Array.from(byKey.values()).sort(compareMessages);
+      if (announceMissed) {
+        notifyMissed(missedIncomingMessages(loaded, knownBefore, localName));
+      }
       renderMessages();
     } catch (err) {
       // keep showing the last known feed
@@ -601,7 +621,7 @@ function connectEvents(options) {
       stopFallback();
       setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
       if (openedOnce) {
-        loadMessages();
+        loadMessages(true);
       }
       openedOnce = true;
     },
@@ -637,12 +657,27 @@ function connectEvents(options) {
   // it (refused or unsupported) this is a no-op.
   function notifyMessage(message) {
     if (!document.hidden) return;
+    notifyDesktop(message.sender || localName || 'uchat', message.message || '');
+  }
+
+  // Grouped notification for messages that arrived during an outage and
+  // were just reloaded on stream reopen. Unlike notifyMessage this fires
+  // while visible: telling the returning user what they missed is the
+  // point. One notification, first sender as title.
+  function notifyMissed(messages) {
+    if (!messages.length) return;
+    notifyDesktop(
+      messages[0].sender || localName || 'uchat',
+      t('chat.new_messages_count', '{count} new messages', {
+        count: messages.length,
+      })
+    );
+  }
+
+  function notifyDesktop(title, body) {
     if (typeof Notification === 'undefined') return;
     if (Notification.permission !== 'granted') return;
-    const notification = new Notification(
-      message.sender || localName || 'uchat',
-      { body: message.message || '' }
-    );
+    const notification = new Notification(title, { body });
     notification.onclick = function () {
       window.focus();
       notification.close();
