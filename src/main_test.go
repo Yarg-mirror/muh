@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -134,5 +140,132 @@ func TestConnectBootstrapEmpty(t *testing.T) {
 	peers := srv.PeerInfos()
 	if len(peers) != 0 {
 		t.Fatalf("expected 0 peers for empty input, got %d", len(peers))
+	}
+}
+
+func TestWithDefaultsClampsAndFills(t *testing.T) {
+	cfg := withDefaults(config{port: 34568, pingInterval: time.Second}, "/some/dir", true)
+	if cfg.pingInterval != pingMinimalInterval {
+		t.Fatalf("ping = %v, want clamp to %v", cfg.pingInterval, pingMinimalInterval)
+	}
+	if want := filepath.Join("/some/dir", "uchat_34568.db"); cfg.dbPath != want {
+		t.Fatalf("dbPath = %q, want %q", cfg.dbPath, want)
+	}
+	if len(cfg.name) != nameLength {
+		t.Fatalf("generated name %q len %d, want %d", cfg.name, len(cfg.name), nameLength)
+	}
+}
+
+func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
+	in := config{port: 1, pingInterval: 30 * time.Second, dbPath: "custom.db", name: "alice"}
+	out := withDefaults(in, "/some/dir", true)
+	if out != in {
+		t.Fatalf("withDefaults(explicit) = %+v, want unchanged %+v", out, in)
+	}
+}
+
+func TestDefaultDBPathWithoutExecutableDir(t *testing.T) {
+	if got := defaultDBPath(1234, "/ignored", false); got != "uchat_1234.db" {
+		t.Fatalf("defaultDBPath no-exe = %q, want bare filename", got)
+	}
+}
+
+func TestGenerateRandomNameShape(t *testing.T) {
+	for range 50 {
+		name := generateRandomName()
+		if len(name) != nameLength {
+			t.Fatalf("name %q len %d, want %d", name, len(name), nameLength)
+		}
+		for _, r := range name {
+			isAlnum := (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
+			if !isAlnum {
+				t.Fatalf("name %q contains non-alphanumeric %q", name, r)
+			}
+		}
+	}
+}
+
+func TestValidateConfigUPnPPortBounds(t *testing.T) {
+	for _, port := range []int{-1, 65536} {
+		cfg := config{name: "alice", upnpExternalPort: port}
+		if err := validateConfig(cfg); err == nil {
+			t.Fatalf("port %d: validateConfig = nil, want error", port)
+		}
+	}
+	if err := validateConfig(config{name: "alice", upnpExternalPort: 65535}); err != nil {
+		t.Fatalf("port 65535: validateConfig = %v, want nil", err)
+	}
+}
+
+func TestSetupEndpointAcceptsValidAdvertise(t *testing.T) {
+	srv, err := server.New(0, nil, "test", server.ModeNode)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+	mapping, err := setupEndpoint(srv, config{advertise: "127.0.0.1:34568", upnpEnabled: false})
+	if err != nil || mapping != nil {
+		t.Fatalf("setupEndpoint = %v, %v; want nil,nil for valid advertise", mapping, err)
+	}
+}
+
+// TestWaitForShutdownClosesUDPServer drives the real signal path in a child
+// process: SIGTERM must make waitForShutdown return after closing the UDP
+// server (a second Close then fails on the closed conn).
+func TestWaitForShutdownClosesUDPServer(t *testing.T) {
+	if os.Getenv("GO_WANT_SHUTDOWN") == "1" {
+		srv, err := server.New(0, nil, "test", server.ModeNode)
+		if err != nil {
+			os.Exit(2)
+		}
+		go func() {
+			fmt.Println("READY")
+			waitForShutdown(nil, srv)
+			if err := srv.Close(); err == nil {
+				os.Exit(3) // conn was not closed by waitForShutdown
+			}
+			os.Exit(0)
+		}()
+		time.Sleep(time.Hour)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=TestWaitForShutdownClosesUDPServer")
+	cmd.Env = append(os.Environ(), "GO_WANT_SHUTDOWN=1")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start child: %v", err)
+	}
+	defer cmd.Process.Kill()
+	ready := make(chan error, 1)
+	go func() {
+		line, err := bufio.NewReader(stdout).ReadString('\n')
+		if err == nil && line != "READY\n" {
+			err = fmt.Errorf("child first line = %q, want READY", line)
+		}
+		ready <- err
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("child ready: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child never became ready")
+	}
+	time.Sleep(200 * time.Millisecond) // let child enter signal.NotifyContext
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal child: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("child exit = %v, want 0 (3 = UDP not closed)", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not exit after SIGTERM")
 	}
 }
