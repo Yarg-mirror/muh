@@ -35,9 +35,9 @@ test-js:
 
 check: vet staticcheck test
 
-# clean removes only binaries; default databases live in bin/ and are kept.
+# clean removes the whole bin/ directory, including any databases stored there.
 clean:
-	rm -f $(BINDIR)/uchat $(BINDIR)/uchat-*
+	rm -rf ./bin
 
 fmt:
 	goimports -w ./src
