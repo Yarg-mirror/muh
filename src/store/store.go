@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 
 	_ "modernc.org/sqlite" // driver registration for sql.Open("sqlite", ...)
 )

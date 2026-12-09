@@ -4,9 +4,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 
-	"github.com/kane/uchat/src/envelope"
+	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
 // udpSocket is the subset of net.UDPConn the server uses. Production

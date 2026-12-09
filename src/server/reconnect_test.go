@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 func waitPeerName(t *testing.T, srv *Server, name string) {

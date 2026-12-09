@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 func (s *Server) isServing() bool {

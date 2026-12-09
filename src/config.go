@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
+	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
 const (

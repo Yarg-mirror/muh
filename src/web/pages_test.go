@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kane/uchat/src/web"
+	"github.com/Yarg-mirror/muh/src/web"
 )
 
 func TestWebNew(t *testing.T) {

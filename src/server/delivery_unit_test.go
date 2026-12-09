@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 // fakeStore is a scripted Store for delivery branch tests.

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/server"
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 func serverAddress(s *server.Server) string {

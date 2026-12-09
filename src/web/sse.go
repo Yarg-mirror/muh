@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
 )
 
 const sseRetryMillis = 3000

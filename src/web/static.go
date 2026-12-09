@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/server"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 //go:embed static/index.html

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/server"
 )
 
 // Event is shared with the UDP server. The alias keeps the web-facing name

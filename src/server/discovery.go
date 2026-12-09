@@ -6,8 +6,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // DiscoverEndpoint asks a public uchat node for the source endpoint it

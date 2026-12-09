@@ -7,7 +7,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
+	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
 // Error variables

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
+	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
 func TestConnectRejectsUnusableTargets(t *testing.T) {

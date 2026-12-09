@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
-	"github.com/kane/uchat/src/store"
-	"github.com/kane/uchat/src/upnp"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/store"
+	"github.com/Yarg-mirror/muh/src/upnp"
 )
 
 // initUDPEndpoints creates the UDP server and sets up the public endpoint.

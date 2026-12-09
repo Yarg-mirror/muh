@@ -3,7 +3,7 @@ package server
 import (
 	"encoding/json"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // SetEventSink installs the real-time event consumer. It may be called before

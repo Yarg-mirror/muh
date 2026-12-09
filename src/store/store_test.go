@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/store"
 
 	_ "modernc.org/sqlite"
 )

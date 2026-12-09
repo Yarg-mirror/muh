@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // clampPeerCount bounds a peer count advertised by the network.

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 func messageEnvelopeLen(text string) int {

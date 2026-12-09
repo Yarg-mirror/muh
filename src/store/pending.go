@@ -1,6 +1,6 @@
 package store
 
-import "github.com/kane/uchat/src/log"
+import "github.com/Yarg-mirror/muh/src/log"
 
 // Pending returns undelivered outgoing messages for a peer. The recipient
 // may have been stored as the peer name or as its address.

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 // PeerInfo is a live peer address with the identity reported by HELLO.

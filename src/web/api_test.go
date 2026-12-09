@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
-	"github.com/kane/uchat/src/store"
-	"github.com/kane/uchat/src/web"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/store"
+	"github.com/Yarg-mirror/muh/src/web"
 )
 
 type failingBackend struct{}

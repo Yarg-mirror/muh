@@ -9,10 +9,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
-	"github.com/kane/uchat/src/store"
-	"github.com/kane/uchat/src/web"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/store"
+	"github.com/Yarg-mirror/muh/src/web"
 )
 
 // startServices starts the ping loop, bootstrap connections, and web server.

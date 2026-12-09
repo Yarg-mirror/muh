@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/server"
 )
 
 func TestServerNew(t *testing.T) {

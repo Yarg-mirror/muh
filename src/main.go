@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 func main() {

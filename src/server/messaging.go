@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 // validateMessageContent checks that the message is non-empty, valid UTF-8,

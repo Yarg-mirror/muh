@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/store"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 type eventSink struct {

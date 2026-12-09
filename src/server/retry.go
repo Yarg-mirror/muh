@@ -4,7 +4,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // retryEntry keeps the raw datagram of an unacknowledged outgoing message.

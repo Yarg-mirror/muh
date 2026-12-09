@@ -6,8 +6,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // StartPing starts the periodic peer liveness and message retry loop.

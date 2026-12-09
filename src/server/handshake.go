@@ -6,9 +6,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 
-	"github.com/kane/uchat/src/envelope"
+	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {

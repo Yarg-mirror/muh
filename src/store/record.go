@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/kane/uchat/src/log"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 func timestamp() string {

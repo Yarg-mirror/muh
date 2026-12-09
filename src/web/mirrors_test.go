@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
 )
 
 // jsNumericConst extracts `const NAME = <int>;` from the raw uchat.js.

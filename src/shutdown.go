@@ -6,8 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/kane/uchat/src/log"
-	"github.com/kane/uchat/src/server"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/server"
 )
 
 // waitForShutdown blocks until signal and then shuts down the web server.

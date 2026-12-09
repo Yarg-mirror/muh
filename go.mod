@@ -1,4 +1,4 @@
-module github.com/kane/uchat
+module github.com/Yarg-mirror/muh
 
 go 1.27.4
 
