@@ -2,7 +2,10 @@ package web
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -482,5 +485,91 @@ func TestPendingEventsLogOverflowKeepsNewest(t *testing.T) {
 	last := string(pending.logs[len(pending.logs)-1].Data)
 	if first != `{"n":10}` || last != fmt.Sprintf(`{"n":%d}`, total-1) {
 		t.Fatalf("kept range %s..%s, want {\"n\":10}..{\"n\":%d}", first, last, total-1)
+	}
+}
+
+type errWriter struct{ header http.Header }
+
+func (w *errWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+func (w *errWriter) Write([]byte) (int, error) { return 0, errors.New("write boom") }
+func (w *errWriter) WriteHeader(int)           {}
+func (w *errWriter) Flush()                    {}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	prev := log.Default()
+	t.Cleanup(func() { log.SetDefault(prev) })
+	buf := &bytes.Buffer{}
+	log.SetDefault(log.NewLogger(buf, "debug"))
+	return buf
+}
+
+func TestEventLoopLogsClientDisconnect(t *testing.T) {
+	buf := captureLog(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		eventLoop(rec, rec, nil, make(chan Event), req)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("eventLoop did not exit on context cancel")
+	}
+	out := buf.String()
+	if !strings.Contains(out, "event stream closed") || !strings.Contains(out, "client disconnected") {
+		t.Fatalf("log = %q, want client disconnected exit line", out)
+	}
+}
+
+func TestEventLoopLogsBrokerClosed(t *testing.T) {
+	buf := captureLog(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
+	rec := httptest.NewRecorder()
+	events := make(chan Event)
+	close(events)
+	eventLoop(rec, rec, nil, events, req)
+	if out := buf.String(); !strings.Contains(out, "broker closed") {
+		t.Fatalf("log = %q, want broker closed exit line", out)
+	}
+}
+
+func TestEventLoopLogsWriteFailure(t *testing.T) {
+	buf := captureLog(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
+	events := make(chan Event, 1)
+	events <- Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)}
+	eventLoop(&errWriter{}, &errWriter{}, nil, events, req)
+	out := buf.String()
+	if !strings.Contains(out, "event stream write failed") || !strings.Contains(out, "write boom") {
+		t.Fatalf("log = %q, want write failure with error", out)
+	}
+}
+
+func TestSubscriberCount(t *testing.T) {
+	broker := NewBroker()
+	defer broker.Close()
+	if got := broker.subscriberCount(); got != 0 {
+		t.Fatalf("empty count = %d, want 0", got)
+	}
+	_, unsubscribe, ok := broker.Subscribe()
+	if !ok {
+		t.Fatal("subscription refused")
+	}
+	if got := broker.subscriberCount(); got != 1 {
+		t.Fatalf("count after subscribe = %d, want 1", got)
+	}
+	unsubscribe()
+	if got := broker.subscriberCount(); got != 0 {
+		t.Fatalf("count after unsubscribe = %d, want 0", got)
 	}
 }

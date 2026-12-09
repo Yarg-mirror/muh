@@ -26,9 +26,11 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 	setupSSEHeaders(w)
 	controller := http.NewResponseController(w)
 	if err := writeRetryFrame(w, flusher, controller); err != nil {
+		log.Warn("event stream setup write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
 	if err := sendInitialPeers(w, flusher, controller, peers, b); err != nil {
+		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
 	eventLoop(w, flusher, controller, events, r)
@@ -47,11 +49,18 @@ func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request) (<-chan Ev
 	}
 	events, unsubscribe, ok := b.Subscribe()
 	if !ok {
-		log.Warn("event stream refused", "remote", r.RemoteAddr, "limit", maxEventClients)
+		log.Warn("event stream refused", "remote", r.RemoteAddr, "active", b.subscriberCount(), "limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
 		return nil, nil, nil, false
 	}
 	return events, unsubscribe, flusher, true
+}
+
+// subscriberCount reports how many streams are currently registered.
+func (b *Broker) subscriberCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.conns)
 }
 
 func validateSSERequest(w http.ResponseWriter, r *http.Request, b *Broker) bool {
@@ -96,16 +105,20 @@ func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.Res
 	for {
 		select {
 		case <-r.Context().Done():
+			log.Debug("event stream closed", "reason", "client disconnected", "remote", r.RemoteAddr)
 			return
 		case event, open := <-events:
 			if !open {
+				log.Debug("event stream closed", "reason", "broker closed", "remote", r.RemoteAddr)
 				return
 			}
 			if err := writeEvent(w, flusher, controller, event); err != nil {
+				log.Warn("event stream write failed", "remote", r.RemoteAddr, "error", err)
 				return
 			}
 		case <-ticker.C:
 			if err := writeFrame(w, flusher, controller, heartbeatFrame); err != nil {
+				log.Warn("event stream heartbeat write failed", "remote", r.RemoteAddr, "error", err)
 				return
 			}
 		}
