@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/log"
 	"github.com/kane/uchat/src/server"
 )
 
@@ -267,5 +269,82 @@ func TestWaitForShutdownClosesUDPServer(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("child did not exit after SIGTERM")
+	}
+}
+
+// TestRunSubprocessLifecycle drives the full run() lifecycle in a child
+// process: store+UDP startup, then SIGTERM must unwind run() cleanly
+// (exit 0). This covers run/initStoreAndBroker/initUDPEndpoints/
+// startServices/waitForShutdown together, which in-process tests cannot
+// reach because run blocks on signals.
+func TestRunSubprocessLifecycle(t *testing.T) {
+	if os.Getenv("GO_WANT_RUN") == "1" {
+		dbPath := os.Getenv("GO_RUN_DB")
+		logStore := log.NewStore(log.HistorySize)
+		log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "info"))
+		cfg := config{port: 0, name: "runchild", headless: true, dbPath: dbPath}
+		go func() {
+			if err := run(cfg, logStore); err != nil {
+				os.Exit(2)
+			}
+			os.Exit(0)
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(dbPath); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				os.Exit(4) // run never opened the store
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		fmt.Println("READY")
+		time.Sleep(time.Hour)
+	}
+
+	dbPath := filepath.Join(t.TempDir(), "run.db")
+	cmd := exec.Command(os.Args[0], "-test.run=TestRunSubprocessLifecycle")
+	cmd.Env = append(os.Environ(), "GO_WANT_RUN=1", "GO_RUN_DB="+dbPath)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start child: %v", err)
+	}
+	defer cmd.Process.Kill()
+	ready := make(chan error, 1)
+	go func() {
+		line, err := bufio.NewReader(stdout).ReadString('\n')
+		if err == nil && line != "READY\n" {
+			err = fmt.Errorf("child first line = %q, want READY", line)
+		}
+		ready <- err
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("child ready: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("child never became ready")
+	}
+	time.Sleep(300 * time.Millisecond) // let child enter waitForShutdown
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal child: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("child exit = %v, want 0 (2 = run returned error, 4 = store never opened)", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("child did not exit after SIGTERM")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("db file after child exit: %v", err)
 	}
 }
