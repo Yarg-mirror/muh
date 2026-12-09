@@ -30,9 +30,9 @@ func validateMessageContent(msg string) error {
 // resolvePeerAddress parses a server string into a UDP address and returns
 // its canonical string key.
 func resolvePeerAddress(server string) (*net.UDPAddr, string, error) {
-	addr, err := net.ResolveUDPAddr("udp", server)
-	if err != nil || !validPeerTarget(addr) {
-		return nil, "", fmt.Errorf("%w: %s", ErrInvalidPeerAddress, server)
+	addr, err := resolvePeerTarget(server)
+	if err != nil {
+		return nil, "", err
 	}
 	return addr, addr.String(), nil
 }
@@ -184,25 +184,24 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 }
 
 // validatePendingEnvelope checks that a stored raw envelope is valid for resending.
-// Returns the decoded envelope on success.
-func (s *Server) validatePendingEnvelope(raw []byte, checksum string) (*envelope.Envelope, error) {
+func (s *Server) validatePendingEnvelope(raw []byte, checksum string) error {
 	if len(raw) == 0 {
-		return nil, fmt.Errorf("empty raw envelope")
+		return fmt.Errorf("empty raw envelope")
 	}
 	env, err := decodeEnvelope(raw)
 	if err != nil {
-		return nil, fmt.Errorf("decode envelope: %w", err)
+		return fmt.Errorf("decode envelope: %w", err)
 	}
 	if env.Type != envelope.MSG || env.Checksum != checksum {
-		return nil, fmt.Errorf("envelope type or checksum mismatch")
+		return fmt.Errorf("envelope type or checksum mismatch")
 	}
 	if err := env.ValidateBinary(); err != nil {
-		return nil, fmt.Errorf("binary validation: %w", err)
+		return fmt.Errorf("binary validation: %w", err)
 	}
 	if len(raw) > MaxMessageSize {
-		return nil, fmt.Errorf("envelope exceeds max size: %d > %d", len(raw), MaxMessageSize)
+		return fmt.Errorf("envelope exceeds max size: %d > %d", len(raw), MaxMessageSize)
 	}
-	return env, nil
+	return nil
 }
 
 // resendValidatedEnvelope tracks a validated envelope for retry and sends it.
@@ -220,13 +219,11 @@ func (s *Server) resendValidatedEnvelope(remote *net.UDPAddr, checksum string, r
 
 // resendOne validates and writes one stored message.
 func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
-	env, err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum)
-	if err != nil {
+	if err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum); err != nil {
 		log.Warn("cannot resend pending message", "remote", remote.String(),
 			"checksum", message.Checksum, "error", err)
 		return
 	}
-	_ = env // validated, not used further
 	if err := s.resendValidatedEnvelope(remote, message.Checksum, message.RawEnvelope); err != nil {
 		// error already logged
 		return
@@ -260,11 +257,6 @@ func (s *Server) sendMessageAck(remote *net.UDPAddr, checksum string) error {
 	return s.sendPayload(remote, envelope.MSG_ACK, ackData)
 }
 
-// markMessageDelivered marks the message as delivered in the store and publishes the event.
-func (s *Server) markMessageDelivered(checksum string) {
-	s.markDelivered(checksum)
-}
-
 // handleMsg stores the message, sends MSG_ACK, and marks delivered.
 func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	s.storeIncomingMessage(remote, env, data)
@@ -273,7 +265,7 @@ func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []b
 		return
 	}
 	log.Info("MSG_ACK sent", "remote", remote.String(), "checksum", env.Checksum)
-	s.markMessageDelivered(env.Checksum)
+	s.markDelivered(env.Checksum)
 }
 
 // handleMsgAck marks the message as delivered.

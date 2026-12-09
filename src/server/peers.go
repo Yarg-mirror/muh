@@ -19,6 +19,34 @@ func clampPeerCount(count int) int {
 	return count
 }
 
+// peerInfo builds the published PeerInfo for a peer. includeLatency controls
+// the Latency field: callers that never measured RTT omit it (empty string),
+// exactly as before.
+func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
+	info := PeerInfo{
+		Address:   address,
+		Name:      peer.name,
+		Mode:      peer.mode,
+		PeerCount: peer.peerCount,
+	}
+	if includeLatency {
+		info.Latency = formatDuration(peer.rtt)
+	}
+	return info
+}
+
+// peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu (read or write).
+// Keys are addr.String() at insert, but endpoint equality is IP+port, so a
+// differently-spelled address for the same endpoint still matches.
+func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (string, *peer) {
+	for key, candidate := range s.peers {
+		if sameEndpoint(candidate.addr, addr) {
+			return key, candidate
+		}
+	}
+	return "", nil
+}
+
 // setPeerCount stores the peer count advertised by remote and publishes the
 // change when it differs.
 func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
@@ -27,13 +55,7 @@ func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
 	s.mu.Lock()
 	if peer, ok := s.peers[remote.String()]; ok && peer.peerCount != count {
 		peer.peerCount = count
-		changed = PeerInfo{
-			Address:   remote.String(),
-			Name:      peer.name,
-			Mode:      peer.mode,
-			PeerCount: count,
-			Latency:   formatDuration(peer.rtt),
-		}
+		changed = peerInfo(remote.String(), peer, true)
 	}
 	s.mu.Unlock()
 	if changed.Address != "" {
@@ -43,18 +65,10 @@ func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
 
 // hasPeer reports whether addr is already known, pending or connected.
 func (s *Server) hasPeer(addr *net.UDPAddr) bool {
-	key := addr.String()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if _, ok := s.peers[key]; ok {
-		return true
-	}
-	for _, peer := range s.peers {
-		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
-			return true
-		}
-	}
-	return false
+	_, peer := s.peerByAddrLocked(addr)
+	return peer != nil
 }
 
 // peerSlotsFull reports whether the peer map has reached maxPeers.
@@ -106,12 +120,11 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 // updateExistingPeerLocked updates a peer that already exists in the map.
 // Caller must hold s.mu.
 func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time) peerUpdate {
-	for peerAddr, peer := range s.peers {
-		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
-			return s.updatePeerFieldsLocked(peerAddr, peer, name, mode, peerCount, now)
-		}
+	key, peer := s.peerByAddrLocked(addr)
+	if peer == nil {
+		return peerUpdate{}
 	}
-	return peerUpdate{}
+	return s.updatePeerFieldsLocked(key, peer, name, mode, peerCount, now)
 }
 
 // applyPeerFieldUpdates updates the mutable fields of a peer.
@@ -135,12 +148,8 @@ func applyPeerFieldUpdates(peer *peer, name, mode string, peerCount int, now tim
 // or the peer was newly connected. Returns nil if no change.
 func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount int, wasConnected bool, peer *peer) *PeerInfo {
 	if oldName != peer.name || oldMode != peer.mode || oldCount != peer.peerCount || !wasConnected {
-		return &PeerInfo{
-			Address:   peerAddr,
-			Name:      peer.name,
-			Mode:      peer.mode,
-			PeerCount: peer.peerCount,
-		}
+		info := peerInfo(peerAddr, peer, false)
+		return &info
 	}
 	return nil
 }
@@ -192,15 +201,10 @@ func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 	s.peers[key] = peer
 	s.connectedCount++
 	return peerUpdate{
-		key:   key,
-		found: true,
-		added: true,
-		changed: PeerInfo{
-			Address:   key,
-			Name:      peer.name,
-			Mode:      peer.mode,
-			PeerCount: peer.peerCount,
-		},
+		key:     key,
+		found:   true,
+		added:   true,
+		changed: peerInfo(key, peer, false),
 	}
 }
 
@@ -241,18 +245,16 @@ func (s *Server) publishPeerChange(update peerUpdate) {
 
 // removePeerLocked finds and removes a peer, returning its key and whether it was connected.
 // Caller must hold s.mu.
-func (s *Server) removePeerLocked(remote *net.UDPAddr) (key string, connected bool) {
-	for peerAddr, peer := range s.peers {
-		if peer.addr.IP.Equal(remote.IP) && peer.addr.Port == remote.Port {
-			key, connected = peerAddr, peer.connected
-			delete(s.peers, peerAddr)
-			break
-		}
+func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
+	key, peer := s.peerByAddrLocked(remote)
+	if peer == nil {
+		return "", false
 	}
-	if connected {
+	delete(s.peers, key)
+	if peer.connected {
 		s.connectedCount--
 	}
-	return key, connected
+	return key, peer.connected
 }
 
 // dropPeer removes a peer and publishes the remaining list when it was
@@ -277,18 +279,17 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, peer := range s.peers {
-		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
-			if !peer.connected && !allowPending {
-				return true, false
-			}
-			peer.lastActivity = now
-			peer.missed = 0
-			peer.pingJitter = s.newPingJitter()
-			return true, true
-		}
+	_, peer := s.peerByAddrLocked(addr)
+	if peer == nil {
+		return false, false
 	}
-	return false, false
+	if !peer.connected && !allowPending {
+		return true, false
+	}
+	peer.lastActivity = now
+	peer.missed = 0
+	peer.pingJitter = s.newPingJitter()
+	return true, true
 }
 
 // peerLabel returns the known name for address, or address when unknown.
@@ -296,13 +297,9 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 func (s *Server) peerLabel(address string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	// Map keys are addr.String() at every insert site, so lookup suffices.
 	if peer, ok := s.peers[address]; ok && peer.name != "" {
 		return peer.name
-	}
-	for _, peer := range s.peers {
-		if peer.name != "" && peer.addr.String() == address {
-			return peer.name
-		}
 	}
 	return address
 }
@@ -332,13 +329,7 @@ func (s *Server) buildPeerInfosLocked(addrs []string) []PeerInfo {
 	out := make([]PeerInfo, 0, len(addrs))
 	for _, addr := range addrs {
 		peer := s.peers[addr]
-		out = append(out, PeerInfo{
-			Address:   addr,
-			Name:      peer.name,
-			Mode:      peer.mode,
-			PeerCount: peer.peerCount,
-			Latency:   formatDuration(peer.rtt),
-		})
+		out = append(out, peerInfo(addr, peer, true))
 	}
 	return out
 }

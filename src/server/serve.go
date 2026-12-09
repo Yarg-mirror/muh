@@ -44,6 +44,7 @@ func (s *Server) Serve() {
 
 // handleDatagram decodes, validates and routes one received datagram.
 func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
+	remoteStr := remote.String()
 	env, err := decodeEnvelope(data)
 	if err != nil {
 		log.Debug("decode failed", "remote", remote.String(), "error", err)
@@ -69,18 +70,19 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 		return
 	}
 
-	env.Sender = s.peerLabel(remote.String())
+	env.Sender = s.peerLabel(remoteStr)
 	env.Recipient = s.name
 
-	log.Debug("message received", "remote", remote.String(), "type", env.Type.String(), "seq", env.Seq)
+	log.Debug("message received", "remote", remoteStr, "type", env.Type.String(), "seq", env.Seq)
 	s.dispatchEnvelope(remote, env, data)
 }
 
 // admitPeer verifies fingerprints and registers the sender when allowed.
 func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	if env.SenderID != envelope.Fingerprint(remote.String()) {
+	expected := envelope.Fingerprint(remote.String())
+	if env.SenderID != expected {
 		log.Debug("sender ID mismatch", "remote", remote.String(),
-			"got", env.SenderID, "expected", envelope.Fingerprint(remote.String()))
+			"got", env.SenderID, "expected", expected)
 		return false
 	}
 

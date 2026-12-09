@@ -38,6 +38,8 @@ type ackPayload struct {
 }
 
 type peer struct {
+	// addr is immutable after the peer is inserted into Server.peers;
+	// *peer pointers may be used after unlocking s.mu on that basis.
 	addr         *net.UDPAddr
 	name         string
 	mode         string
