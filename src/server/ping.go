@@ -167,7 +167,7 @@ func (s *Server) sendLivenessPings(targets []pingTarget) {
 		if _, err := s.Conn.WriteToUDP(data, target.addr); err != nil {
 			log.Error("failed to send ping", "peer", target.key, "error", err)
 		} else {
-			log.Debug("ping sent", "peer", target.key, "missed", target.missed)
+			log.Debug("PING sent", "peer", target.key, "missed", target.missed)
 		}
 	}
 }

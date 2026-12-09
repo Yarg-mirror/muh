@@ -47,7 +47,7 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	remoteStr := remote.String()
 	env, err := decodeEnvelope(data)
 	if err != nil {
-		log.Debug("decode failed", "remote", remote.String(), "error", err)
+		log.Debug("envelope decode failed", "remote", remote.String(), "error", err)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	env.Sender = s.peerLabel(remoteStr)
 	env.Recipient = s.name
 
-	log.Debug("message received", "remote", remoteStr, "type", env.Type.String(), "seq", env.Seq)
+	log.Debug("envelope received", "remote", remoteStr, "type", env.Type.String(), "sender", env.Sender, "seq", env.Seq)
 	s.dispatchEnvelope(remote, env, data)
 }
 
@@ -157,7 +157,5 @@ func (s *Server) handleRejectEnvelope(remote *net.UDPAddr, env *envelope.Envelop
 		log.Warn("invalid REJECT payload", "remote", remote.String(), "error", err)
 		return
 	}
-	log.Debug("REJECT received", "remote", remote.String(),
-		"reason", envelope.RejectReasonName(reason))
 	s.handleReject(remote, reason)
 }

@@ -36,7 +36,6 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 	if err != nil {
 		return nil, err
 	}
-	log.Debug("messages retrieved", "count", len(out))
 	return out, nil
 }
 

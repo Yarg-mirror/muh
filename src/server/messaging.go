@@ -154,9 +154,7 @@ func (s *Server) recordIfChat(sender, recipient, message, checksum, sentAt strin
 	stored, inserted, err := s.store.Record(
 		sender, recipient, message, checksum, sentAt, raw)
 	if err != nil {
-		log.Error("failed to record message", "sender", sender,
-			"recipient", recipient, "checksum", checksum, "error", err)
-		return
+		return // store already logged the failure
 	}
 	if inserted {
 		s.publish(EventMessage, stored)
@@ -213,14 +211,14 @@ func (s *Server) resendValidatedEnvelope(remote *net.UDPAddr, checksum string, r
 			"checksum", checksum, "error", err)
 		return err
 	}
-	log.Info("pending message resent", "remote", remote.String(), "checksum", checksum)
+	log.Info("message resent", "remote", remote.String(), "checksum", checksum, "reason", "handshake")
 	return nil
 }
 
 // resendOne validates and writes one stored message.
 func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 	if err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum); err != nil {
-		log.Warn("cannot resend pending message", "remote", remote.String(),
+		log.Warn("pending message invalid", "remote", remote.String(),
 			"checksum", message.Checksum, "error", err)
 		return
 	}
@@ -236,7 +234,7 @@ func (s *Server) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelop
 		return
 	}
 	if !utf8.Valid(env.Payload) {
-		log.Warn("invalid UTF-8 MSG payload ignored", "remote", remote.String())
+		log.Warn("invalid UTF-8 MSG payload", "remote", remote.String())
 		return
 	}
 	recipient := env.Recipient

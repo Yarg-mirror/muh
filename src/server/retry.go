@@ -111,8 +111,8 @@ func (s *Server) retryOne(checksum string, now time.Time) {
 			"checksum", checksum, "attempt", claim.attempt, "error", err)
 		return
 	}
-	log.Info("message retried", "remote", claim.remote.String(),
-		"checksum", checksum, "attempt", claim.attempt)
+	log.Info("message resent", "remote", claim.remote.String(),
+		"checksum", checksum, "reason", "retry", "attempt", claim.attempt)
 }
 
 // retryBackoff returns the delay after the given retry attempt.

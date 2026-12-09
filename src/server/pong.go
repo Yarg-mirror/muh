@@ -10,7 +10,6 @@ import (
 
 // handlePing responds to a PING with a PONG containing the timestamp and peer count.
 func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
-	log.Debug("PING received", "remote", remote.String())
 	payload, err := envelope.EncodePong(env.Timestamp, s.advertisedPeerCount(remote))
 	if err != nil {
 		log.Error("failed to encode PONG payload", "remote", remote.String(), "error", err)
@@ -24,7 +23,7 @@ func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 	pingTime, peerCount, err := envelope.DecodePong(env.Payload)
 	if err != nil {
-		log.Warn("invalid PONG payload, ignored", "remote", remote.String(), "error", err)
+		log.Warn("invalid PONG payload", "remote", remote.String(), "error", err)
 		return
 	}
 	peerCount = clampPeerCount(peerCount)

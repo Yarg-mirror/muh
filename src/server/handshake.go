@@ -13,8 +13,6 @@ import (
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	info := s.learnFromHello(remote, env)
-	log.Debug("HELLO received", "remote", remote.String(), "name", info.name,
-		"mode", info.mode, "peers", info.peerCount)
 	if !info.accepted {
 		if s.peerSlotsFull() {
 			log.Info("HELLO rejected, peer list full",
@@ -39,8 +37,6 @@ func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 	info := s.learnFromHello(remote, env)
-	log.Debug("HELLO_ACK received", "remote", remote.String(),
-		"name", info.name, "mode", info.mode, "peers", info.peerCount)
 	if !info.accepted {
 		return
 	}

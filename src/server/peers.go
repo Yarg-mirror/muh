@@ -340,6 +340,5 @@ func (s *Server) PeerInfos() []PeerInfo {
 	addrs := s.collectConnectedPeerAddrsLocked()
 	out := s.buildPeerInfosLocked(addrs)
 	s.mu.RUnlock()
-	log.Debug("peers listed", "count", len(out))
 	return out
 }

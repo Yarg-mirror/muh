@@ -21,7 +21,5 @@ func (s *Store) Pending(sender, recipient, address string) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Debug("pending messages retrieved", "sender", sender,
-		"recipient", recipient, "count", len(out))
 	return out, nil
 }
