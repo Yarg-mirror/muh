@@ -193,7 +193,6 @@ func sendEvent(sub *subscriber, event Event) bool {
 	}
 }
 
-
 // nextEventID returns the next event ID for SSE.
 func (b *Broker) nextEventID() uint64 {
 	b.mu.Lock()
