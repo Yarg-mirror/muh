@@ -8,7 +8,7 @@ all: $(PLATFORMS)
 
 build:
 	mkdir -p $(BINDIR)
-	go build -o $(BINARY) ./src
+	CGO_ENABLED=0 go build -trimpath -o $(BINARY) ./src
 
 # Cross-compile: make <goos>-<goarch>, e.g. make windows-amd64
 $(PLATFORMS): %:
@@ -32,10 +32,11 @@ test:
 
 check: vet staticcheck test
 
+# clean removes only binaries; default databases live in bin/ and are kept.
 clean:
-	rm -rf ./bin
+	rm -f $(BINDIR)/uchat $(BINDIR)/uchat-*
 
 fmt:
-	go fmt ./...
+	go fmt ./src/...
 
 .PHONY: all build run vet staticcheck test check clean fmt $(PLATFORMS)
