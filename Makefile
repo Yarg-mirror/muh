@@ -40,6 +40,6 @@ clean:
 	rm -f $(BINDIR)/uchat $(BINDIR)/uchat-*
 
 fmt:
-	go fmt ./src/...
+	goimports -w ./src
 
 .PHONY: all build run vet staticcheck test test-js check clean fmt $(PLATFORMS)

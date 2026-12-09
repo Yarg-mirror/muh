@@ -2,9 +2,10 @@ package server
 
 import (
 	"fmt"
-	"github.com/kane/uchat/src/log"
 	"net"
 	"time"
+
+	"github.com/kane/uchat/src/log"
 
 	"github.com/kane/uchat/src/envelope"
 )

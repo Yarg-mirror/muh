@@ -3,8 +3,9 @@ package server
 import (
 	"fmt"
 
-	"github.com/kane/uchat/src/log"
 	"net"
+
+	"github.com/kane/uchat/src/log"
 
 	"github.com/kane/uchat/src/envelope"
 )

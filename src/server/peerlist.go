@@ -3,11 +3,12 @@ package server
 import (
 	"cmp"
 	"fmt"
-	"github.com/kane/uchat/src/envelope"
-	"github.com/kane/uchat/src/log"
 	"net"
 	"slices"
 	"strings"
+
+	"github.com/kane/uchat/src/envelope"
+	"github.com/kane/uchat/src/log"
 )
 
 // sendPeers sends a PEERS or PEERS_ACK envelope to a remote peer.
