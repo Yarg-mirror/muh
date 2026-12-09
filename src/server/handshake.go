@@ -14,13 +14,9 @@ import (
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	info := s.learnFromHello(remote, env)
 	if !info.accepted {
+		// learnPeer already logged the rejection (logPeerChange).
 		if s.peerSlotsFull() {
-			log.Info("HELLO rejected, peer list full",
-				"remote", remote.String(), "name", info.name, "mode", info.mode)
 			s.sendReject(remote, envelope.RejectFull)
-		} else {
-			log.Warn("HELLO rejected", "remote", remote.String(),
-				"name", info.name, "mode", info.mode)
 		}
 		return
 	}

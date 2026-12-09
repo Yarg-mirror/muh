@@ -135,7 +135,7 @@ func pingRecipient(key string, peer *peer) string {
 // expirePeers logs removals and publishes the remaining list.
 func (s *Server) expirePeers(checks peerChecks) {
 	for _, key := range checks.removedPending {
-		log.Info("pending peer removed", "remote", key)
+		log.Debug("pending peer removed", "remote", key)
 	}
 	for _, key := range checks.removed {
 		log.Info("peer removed", "remote", key)

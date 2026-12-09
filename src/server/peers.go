@@ -230,8 +230,7 @@ func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount i
 		log.Debug("peer identified", "remote", update.key, "name", name,
 			"mode", mode, "peers", peerCount)
 	default:
-		log.Warn("HELLO from unknown peer ignored: peer limit reached",
-			"remote", addr.String(), "name", name, "mode", mode,
+		log.Warn("HELLO ignored", "remote", addr.String(), "name", name, "mode", mode,
 			"peers", peerCount)
 	}
 }
