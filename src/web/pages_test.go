@@ -298,3 +298,19 @@ func TestWebLogsPage(t *testing.T) {
 		t.Fatalf("logs page contains an inline script blocked by CSP")
 	}
 }
+
+func TestWebPagesServeFaviconLink(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+	for _, path := range []string{"/", "/logs.html", "/peers.html", "/docs.html"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status=%d, want 200", path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), `rel="icon" href="data:image/svg+xml,`) {
+			t.Fatalf("%s misses data-URI favicon link (browsers would 404 /favicon.ico)", path)
+		}
+	}
+}
