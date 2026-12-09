@@ -6,9 +6,12 @@ import (
 	"html"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/kane/uchat/src/envelope"
 	"github.com/kane/uchat/src/server"
+
+	"github.com/kane/uchat/src/log"
 )
 
 //go:embed static/index.html
@@ -27,24 +30,31 @@ var i18nJS []byte
 var logsHTML []byte
 
 //go:embed static/docs.html
-var docsHTML []byte
+var docsHTMLRaw []byte
 
 //go:embed static/peers.html
 var peersHTMLRaw []byte
 
-// inject fills the {{MAX_MESSAGE_SIZE}} and {{BINARY_HEADER_SIZE}}
-// placeholders from the shared constants, and {{NODE_NAME}} with the node name.
+// inject fills {{...}} placeholders from the shared Go constants (single
+// source for numbers also shown in docs.html), and {{NODE_NAME}} last.
 func inject(raw []byte, name string) []byte {
-	out := bytes.ReplaceAll(
-		raw,
-		[]byte("{{MAX_MESSAGE_SIZE}}"),
-		[]byte(strconv.Itoa(server.MaxMessageSize)),
-	)
-	out = bytes.ReplaceAll(
-		out,
-		[]byte("{{BINARY_HEADER_SIZE}}"),
-		[]byte(strconv.Itoa(envelope.BinaryHeaderSize)),
-	)
+	replacements := [][2]string{
+		{"{{MAX_MESSAGE_SIZE}}", strconv.Itoa(server.MaxMessageSize)},
+		{"{{BINARY_HEADER_SIZE}}", strconv.Itoa(envelope.BinaryHeaderSize)},
+		{"{{BINARY_MAX_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxPayload)},
+		{"{{MAX_NAME_SIZE}}", strconv.Itoa(envelope.MaxNameSize)},
+		{"{{MAX_PEERS}}", strconv.Itoa(server.MaxPeers)},
+		{"{{MAX_MESSAGES_LIMIT}}", strconv.Itoa(maxMessagesLimit)},
+		{"{{DEFAULT_MESSAGES_LIMIT}}", strconv.Itoa(defaultMessagesLimit)},
+		{"{{LOG_HISTORY_SIZE}}", strconv.Itoa(log.HistorySize)},
+		{"{{MAX_EVENT_CLIENTS}}", strconv.Itoa(maxEventClients)},
+		{"{{EVENT_HEARTBEAT_S}}", strconv.Itoa(int(eventHeartbeat / time.Second))},
+		{"{{MAX_BODY_MIB}}", strconv.Itoa(maxBodySize / (1024 * 1024))},
+	}
+	out := raw
+	for _, r := range replacements {
+		out = bytes.ReplaceAll(out, []byte(r[0]), []byte(r[1]))
+	}
 	if name == "" {
 		return out
 	}
@@ -55,6 +65,7 @@ func inject(raw []byte, name string) []byte {
 // the JS constants are baked in once, not on every request.
 type staticFiles struct {
 	indexHTML []byte
+	docsHTML  []byte
 	js        []byte
 }
 
@@ -62,6 +73,7 @@ type staticFiles struct {
 func registerStaticRoutes(mux *http.ServeMux, name string) {
 	files := staticFiles{
 		indexHTML: inject(indexHTMLRaw, name),
+		docsHTML:  inject(docsHTMLRaw, ""),
 		js:        inject(uchatJSRaw, ""),
 	}
 	mux.HandleFunc("/", files.serveIndex)
@@ -69,7 +81,7 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 	mux.HandleFunc("/uchat.js", files.serveJS)
 	mux.HandleFunc("/i18n.js", serveI18n)
 	mux.HandleFunc("/logs.html", serveLogs)
-	mux.HandleFunc("/docs.html", serveDocs)
+	mux.HandleFunc("/docs.html", files.serveDocs)
 	mux.HandleFunc("/peers.html", servePeers)
 }
 
@@ -108,8 +120,8 @@ func serveLogs(w http.ResponseWriter, _ *http.Request) {
 	serveBytes(w, "text/html; charset=utf-8", logsHTML)
 }
 
-func serveDocs(w http.ResponseWriter, _ *http.Request) {
-	serveBytes(w, "text/html; charset=utf-8", docsHTML)
+func (files staticFiles) serveDocs(w http.ResponseWriter, _ *http.Request) {
+	serveBytes(w, "text/html; charset=utf-8", files.docsHTML)
 }
 
 func servePeers(w http.ResponseWriter, _ *http.Request) {

@@ -35,6 +35,9 @@ const maxUDPPayload = 65535
 // Stability: hard limit; changing requires protocol version bump.
 const maxPeers = 200
 
+// MaxPeers mirrors maxPeers for documentation and tests outside this package.
+const MaxPeers = maxPeers
+
 // helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
 const helloCooldown = time.Second
 

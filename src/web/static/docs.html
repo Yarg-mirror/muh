@@ -73,12 +73,12 @@
           utiliser <code>-web-addr 0.0.0.0</code> pour l'exposer au réseau.</li>
         <li>La CSP autorise uniquement les scripts et styles servis par le nœud
           lui-même.</li>
-        <li>Un message texte est limité à <code>1150</code> octets, la taille
+        <li>Un message texte est limité à <code>{{BINARY_MAX_PAYLOAD}}</code> octets, la taille
           maximale du payload d'une enveloppe UDP binaire.</li>
-        <li>Le nom d'un nœud est limité à 16 octets UTF-8.</li>
-        <li>Un nœud mémorise au plus 200 pairs UDP.</li>
-        <li>Les 80 derniers événements de log sont conservés en mémoire.</li>
-        <li>Au plus 4 flux SSE simultanés sont acceptés ; le cinquième reçoit
+        <li>Le nom d'un nœud est limité à {{MAX_NAME_SIZE}} octets UTF-8.</li>
+        <li>Un nœud mémorise au plus {{MAX_PEERS}} pairs UDP.</li>
+        <li>Les {{LOG_HISTORY_SIZE}} derniers événements de log sont conservés en mémoire.</li>
+        <li>Au plus {{MAX_EVENT_CLIENTS}} flux SSE simultanés sont acceptés ; le cinquième reçoit
           <code>503</code>.</li>
       </ul>
     </section>
@@ -94,7 +94,7 @@
             <td><code>GET</code></td>
             <td><code>/api/v1/messages</code></td>
             <td>Liste des messages stockés. Paramètres optionnels
-              <code>limit</code> (défaut 50, plafond 200),
+              <code>limit</code> (défaut {{DEFAULT_MESSAGES_LIMIT}}, plafond {{MAX_MESSAGES_LIMIT}}),
               <code>offset</code> (défaut 0) et <code>order</code>
               (<code>asc</code> par défaut, <code>desc</code> pour les plus
               récents d'abord).
@@ -110,7 +110,7 @@
           <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
-            <td>Les 80 derniers événements de log, en JSON, du plus ancien au
+            <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON, du plus ancien au
               plus récent.</td>
           </tr>
           <tr>
@@ -224,13 +224,13 @@ data: {}</code></pre>
           <tr><th>Élément</th><th>Valeur</th></tr>
         </thead>
         <tbody>
-          <tr><td>Enveloppe UDP sérialisée</td><td>1252 octets</td></tr>
-          <tr><td>Nom de nœud</td><td>16 octets UTF-8</td></tr>
-          <tr><td>Pairs mémorisés</td><td>200</td></tr>
-          <tr><td>Flux SSE simultanés</td><td>4</td></tr>
-          <tr><td>Corps HTTP</td><td>1 Mio</td></tr>
-          <tr><td>Logs conservés</td><td>80</td></tr>
-          <tr><td>Heartbeat SSE</td><td>15 s</td></tr>
+          <tr><td>Enveloppe UDP sérialisée</td><td>{{MAX_MESSAGE_SIZE}} octets</td></tr>
+          <tr><td>Nom de nœud</td><td>{{MAX_NAME_SIZE}} octets UTF-8</td></tr>
+          <tr><td>Pairs mémorisés</td><td>{{MAX_PEERS}}</td></tr>
+          <tr><td>Flux SSE simultanés</td><td>{{MAX_EVENT_CLIENTS}}</td></tr>
+          <tr><td>Corps HTTP</td><td>{{MAX_BODY_MIB}} Mio</td></tr>
+          <tr><td>Logs conservés</td><td>{{LOG_HISTORY_SIZE}}</td></tr>
+          <tr><td>Heartbeat SSE</td><td>{{EVENT_HEARTBEAT_S}} s</td></tr>
         </tbody>
       </table>
     </section>
