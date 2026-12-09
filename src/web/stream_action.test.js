@@ -65,9 +65,9 @@ const fakeClearTimeout = () => {};
 
 const factory = new Function(
   'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
-  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
 );
-const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey } =
+const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState } =
   factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
 
 // --- streamAction decision table ------------------------------------------
@@ -163,3 +163,20 @@ assert.deepStrictEqual(missed.map(m => m.checksum), ['new1', 'new2'],
   'only unknown incoming messages, order preserved');
 assert.deepStrictEqual(missedIncomingMessages(loaded, new Set(['seen', 'new1', 'new2', 'own']), 'me'), [],
   'nothing missed when all known');
+
+// --- hoisted pure chat helpers ----------------------------------------------
+
+assert.strictEqual(deliveryState({ delivered: true }), 'delivered');
+assert.strictEqual(deliveryState({ delivered: true, failed: true }), 'delivered', 'delivered wins over failed');
+assert.strictEqual(deliveryState({ failed: true }), 'failed');
+assert.strictEqual(deliveryState({}), 'retrying');
+
+assert.ok(compareMessages({ received_at: '2026-01-01', id: 2 }, { received_at: '2026-01-02', id: 1 }) < 0, 'earlier received_at first');
+assert.ok(compareMessages({ received_at: '2026-01-01', id: 3 }, { received_at: '2026-01-01', id: 1 }) > 0, 'same time falls back to id');
+assert.strictEqual(compareMessages({ received_at: 'x', id: 1 }, { received_at: 'x', id: 1 }), 0);
+
+const bob = { name: 'bob', address: '1.2.3.4:5' };
+assert.strictEqual(messageMatchesPeer({ sender: 'anyone' }, null), true, 'null peer matches all');
+assert.strictEqual(messageMatchesPeer({ sender: 'bob' }, bob), true, 'sender name matches');
+assert.strictEqual(messageMatchesPeer({ recipient: '1.2.3.4:5' }, bob), true, 'recipient address matches');
+assert.strictEqual(messageMatchesPeer({ sender: 'carol', recipient: 'dave' }, bob), false, 'unrelated message filtered out');

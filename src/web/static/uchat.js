@@ -47,6 +47,28 @@ function missedIncomingMessages(loaded, knownKeys, localName) {
   );
 }
 
+// compareMessages orders by received_at then id (feed sort order).
+function compareMessages(first, second) {
+  if (first.received_at !== second.received_at) {
+    return String(first.received_at).localeCompare(String(second.received_at));
+  }
+  return (first.id || 0) - (second.id || 0);
+}
+
+// messageMatchesPeer: null peer (all view) matches everything; otherwise
+// the peer's name or address must appear as sender or recipient.
+function messageMatchesPeer(message, peer) {
+  if (!peer) return true;
+  const values = [peer.name, peer.address].filter(Boolean);
+  return values.includes(message.sender) || values.includes(message.recipient);
+}
+
+// deliveryState maps a message's flags to its UI delivery state.
+function deliveryState(message) {
+  if (message.delivered) return 'delivered';
+  return message.failed ? 'failed' : 'retrying';
+}
+
 // parseStreamEvent parses one SSE data payload; malformed frames are
 // skipped (null) instead of throwing inside the listener.
 function parseStreamEvent(event) {
@@ -335,18 +357,7 @@ function connectEvents(options) {
   const messageIndex = new Map();
 
 
-  function compareMessages(first, second) {
-    if (first.received_at !== second.received_at) {
-      return String(first.received_at).localeCompare(String(second.received_at));
-    }
-    return (first.id || 0) - (second.id || 0);
-  }
 
-  function messageMatchesPeer(message, peer) {
-    if (!peer) return true;
-    const values = [peer.name, peer.address].filter(Boolean);
-    return values.includes(message.sender) || values.includes(message.recipient);
-  }
 
   function visibleMessages() {
     const peer = selectedPeer();
@@ -354,10 +365,6 @@ function connectEvents(options) {
     return allMessages.filter(message => messageMatchesPeer(message, peer));
   }
 
-  function deliveryState(message) {
-    if (message.delivered) return 'delivered';
-    return message.failed ? 'failed' : 'retrying';
-  }
 
   function deliveryText(state) {
     switch (state) {
