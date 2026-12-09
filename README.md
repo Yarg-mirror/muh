@@ -166,6 +166,11 @@ et après chaque retrait (liste complète), puis les événements `message`,
 `message_ack`, `message_failed`, `peer`, `log` et un `heartbeat` toutes les
 15 secondes.
 
+À la reconnexion, si le `Last-Event-ID` du navigateur est encore dans
+l'historique conservé (256 derniers événements), les événements manqués
+sont rejoués au lieu d'un nouveau `peers` complet ; au-delà, le
+snapshot complet s'applique comme à la première connexion.
+
 Les rafales `peer` et `log` sont coalescées côté serveur ; côté navigateur, les
 pairs sont regroupés à 250 ms et les logs suivent la cadence de rendu choisie.
 Les `message`, `message_ack` et `message_failed` restent immédiats. Un nœud

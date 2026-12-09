@@ -179,8 +179,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/message \
         <code>GET /api/v1/events</code> renvoie d'abord un événement
         <code>peers</code> complet, puis les changements en temps réel. Le
         client se reconnecte automatiquement (<code>retry: 3000</code>) et
-        reçoit un nouveau <code>peers</code> complet. Un heartbeat est envoyé
-        toutes les 15 secondes.
+        reçoit les événements manqués depuis son dernier ID (rejeu des
+        {{REPLAY_BUFFER_SIZE}} derniers événements), ou un nouveau <code>peers</code> complet
+        s'il est trop loin derrière ou à la première connexion. Un heartbeat
+        est envoyé toutes les {{EVENT_HEARTBEAT_S}} secondes.
       </p>
       <table>
         <thead>
