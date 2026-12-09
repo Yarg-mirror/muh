@@ -73,8 +73,12 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 	mux.HandleFunc("/peers.html", servePeers)
 }
 
+// serveBytes serves embedded assets uncached: no-cache on every static
+// response makes testing/debugging always see current assets. See the
+// note at the top of notes/UPDATE.md about restoring real caching.
 func serveBytes(w http.ResponseWriter, contentType string, body []byte) {
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(body)
 }
 

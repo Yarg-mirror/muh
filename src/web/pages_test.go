@@ -314,3 +314,19 @@ func TestWebPagesServeFaviconLink(t *testing.T) {
 		}
 	}
 }
+
+func TestWebStaticAssetsServedNoCache(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+	for _, path := range []string{"/", "/uchat.css", "/uchat.js", "/i18n.js", "/logs.html", "/docs.html", "/peers.html"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status=%d, want 200", path, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("%s Cache-Control=%q, want no-cache (testing convenience, see UPDATE.md note)", path, got)
+		}
+	}
+}
