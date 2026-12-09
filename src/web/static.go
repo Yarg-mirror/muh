@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	_ "embed"
+	"html"
 	"strconv"
 
 	"github.com/kane/uchat/src/envelope"
@@ -46,5 +47,5 @@ func inject(raw []byte, name string) []byte {
 	if name == "" {
 		return out
 	}
-	return bytes.ReplaceAll(out, []byte("{{NODE_NAME}}"), []byte(name))
+	return bytes.ReplaceAll(out, []byte("{{NODE_NAME}}"), []byte(html.EscapeString(name)))
 }
