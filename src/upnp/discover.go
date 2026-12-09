@@ -63,22 +63,17 @@ type discovery struct {
 	buffer   []byte
 }
 
-// startDiscovery sends an SSDP M-SEARCH and returns a reader for the
-// responders received before deadline.
-func startDiscovery(timeout time.Duration) (*discovery, error) {
-	localIP := defaultRouteIP()
-	if localIP == nil {
-		localIP = net.IPv4zero
-	}
+// createSSDPSocket creates and configures the UDP socket for SSDP.
+func createSSDPSocket(localIP net.IP) (*net.UDPConn, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: localIP, Port: 0})
 	if err != nil {
 		return nil, fmt.Errorf("listen for SSDP: %w", err)
 	}
-	dst, err := net.ResolveUDPAddr("udp4", ssdpAddress)
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("resolve SSDP: %w", err)
-	}
+	return conn, nil
+}
+
+// sendMSearch builds and sends the M-SEARCH request.
+func sendMSearch(conn *net.UDPConn, dst *net.UDPAddr, timeout time.Duration) error {
 	request := "M-SEARCH * HTTP/1.1\r\n" +
 		"HOST: 239.255.255.250:1900\r\n" +
 		"MAN: \"ssdp:discover\"\r\n" +
@@ -86,17 +81,44 @@ func startDiscovery(timeout time.Duration) (*discovery, error) {
 		"ST: " + ssdpSearch + "\r\n\r\n"
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("set SSDP write deadline: %w", err)
+		return fmt.Errorf("set SSDP write deadline: %w", err)
 	}
 	if _, err := conn.WriteToUDP([]byte(request), dst); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("send SSDP search: %w", err)
+		return fmt.Errorf("send SSDP search: %w", err)
 	}
+	return nil
+}
+
+// newDiscovery creates a discovery reader from a connected socket.
+func newDiscovery(conn *net.UDPConn, timeout time.Duration) *discovery {
 	return &discovery{
 		conn:     conn,
 		deadline: time.Now().Add(timeout),
 		buffer:   make([]byte, 4096),
-	}, nil
+	}
+}
+
+// startDiscovery sends an SSDP M-SEARCH and returns a reader for the
+// responders received before deadline.
+func startDiscovery(timeout time.Duration) (*discovery, error) {
+	localIP := defaultRouteIP()
+	if localIP == nil {
+		localIP = net.IPv4zero
+	}
+	conn, err := createSSDPSocket(localIP)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := net.ResolveUDPAddr("udp4", ssdpAddress)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("resolve SSDP: %w", err)
+	}
+	if err := sendMSearch(conn, dst, timeout); err != nil {
+		return nil, err
+	}
+	return newDiscovery(conn, timeout), nil
 }
 
 func (d *discovery) Close() error {
@@ -147,28 +169,34 @@ func parseHeaders(response string) map[string]string {
 	return headers
 }
 
-func fetchService(location string, timeout time.Duration) (string, *url.URL, error) {
+// fetchUPnPDescription fetches and parses the UPnP device description XML.
+func fetchUPnPDescription(location string, timeout time.Duration) (*rootDevice, *url.URL, error) {
 	base, err := url.Parse(location)
 	if err != nil {
-		return "", nil, fmt.Errorf("parse UPnP location: %w", err)
+		return nil, nil, fmt.Errorf("parse UPnP location: %w", err)
 	}
 	client := &http.Client{Timeout: timeout}
 	resp, err := client.Get(location)
 	if err != nil {
-		return "", nil, fmt.Errorf("fetch UPnP description: %w", err)
+		return nil, nil, fmt.Errorf("fetch UPnP description: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDescription))
 	if err != nil {
-		return "", nil, fmt.Errorf("read UPnP description: %w", err)
+		return nil, nil, fmt.Errorf("read UPnP description: %w", err)
 	}
 	var doc rootDevice
 	if err := xml.Unmarshal(body, &doc); err != nil {
-		return "", nil, fmt.Errorf("parse UPnP description: %w", err)
+		return nil, nil, fmt.Errorf("parse UPnP description: %w", err)
 	}
+	return &doc, base, nil
+}
+
+// extractServiceInfo finds the WAN service and builds the control URL.
+func extractServiceInfo(doc *rootDevice, base *url.URL) (string, *url.URL, error) {
 	serviceType, control := findService(doc.Device)
 	if control == "" {
 		return "", nil, errors.New("UPnP WAN connection service not found")
@@ -178,6 +206,15 @@ func fetchService(location string, timeout time.Duration) (string, *url.URL, err
 		return "", nil, fmt.Errorf("parse UPnP control URL: %w", err)
 	}
 	return serviceType, controlURL, nil
+}
+
+// fetchService fetches the UPnP description and extracts the WAN service info.
+func fetchService(location string, timeout time.Duration) (string, *url.URL, error) {
+	doc, base, err := fetchUPnPDescription(location, timeout)
+	if err != nil {
+		return "", nil, err
+	}
+	return extractServiceInfo(doc, base)
 }
 
 func findService(device device) (string, string) {
