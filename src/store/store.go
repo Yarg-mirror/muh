@@ -12,7 +12,8 @@ import (
 
 // pragmas keeps WAL, NORMAL synchronous mode and the busy timeout on every
 // pooled connection, not only on the first one opened.
-const pragmas = "_pragma=busy_timeout(30000)" +
+const sqliteBusyTimeoutMs = "30000" // 30 seconds in milliseconds
+const pragmas = "_pragma=busy_timeout(" + sqliteBusyTimeoutMs + ")" +
 	"&_pragma=journal_mode(WAL)" +
 	"&_pragma=synchronous(NORMAL)"
 

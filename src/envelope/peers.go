@@ -11,8 +11,11 @@ import (
 // At 19 bytes per IPv6 record the payload stays well below BinaryMaxPayload.
 const MaxSharedPeers = 50
 
+// IPv6AddrSize is the length of an IPv6 address in bytes.
+const IPv6AddrSize = 16
+
 // Peer list payload: [total u16][listed u8][records...].
-// Each record: [family u8][port u16][ip 4 or 16 bytes].
+// Each record: [family u8][port u16][ip 4 or IPv6AddrSize bytes].
 const peerListHeaderSize = 3
 
 // EncodePeerList builds a PEERS or PEERS_ACK payload.
@@ -85,7 +88,7 @@ func DecodePeerList(payload []byte) (int, []*net.UDPAddr, error) {
 		case 4:
 			size = 4
 		case 6:
-			size = 16
+			size = IPv6AddrSize
 		default:
 			return 0, nil, fmt.Errorf("invalid peer address family %d", family)
 		}

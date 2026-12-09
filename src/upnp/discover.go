@@ -251,9 +251,15 @@ func publicIP(ip net.IP) bool {
 		ip.IsLinkLocalUnicast() {
 		return false
 	}
+	// RFC 6598 carrier-grade NAT: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
+	const cgnatFirstOctet = 100
+	const cgnatSecondOctetMin = 64
+	const cgnatSecondOctetMax = 127
 	if ip4 := ip.To4(); ip4 != nil &&
-		ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
-		return false // RFC 6598 carrier-grade NAT
+		ip4[0] == cgnatFirstOctet &&
+		ip4[1] >= cgnatSecondOctetMin &&
+		ip4[1] <= cgnatSecondOctetMax {
+		return false
 	}
 	return true
 }
