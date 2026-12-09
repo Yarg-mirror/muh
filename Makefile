@@ -30,6 +30,9 @@ staticcheck:
 test:
 	go test -race ./src/...
 
+test-js:
+	@if command -v node >/dev/null 2>&1; then node src/web/stream_action.test.js; elif command -v bun >/dev/null 2>&1; then bun src/web/stream_action.test.js; else echo "node/bun not found: JS tests skipped (see doc/JS-SSE-CHECKLIST.md)"; fi
+
 check: vet staticcheck test
 
 # clean removes only binaries; default databases live in bin/ and are kept.
@@ -39,4 +42,4 @@ clean:
 fmt:
 	go fmt ./src/...
 
-.PHONY: all build run vet staticcheck test check clean fmt $(PLATFORMS)
+.PHONY: all build run vet staticcheck test test-js check clean fmt $(PLATFORMS)

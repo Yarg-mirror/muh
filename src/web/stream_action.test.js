@@ -1,0 +1,149 @@
+// Behavioural tests for the SSE lifecycle in uchat.js (streamAction,
+// parseStreamEvent, connectEvents). Run with Node or Bun (not shipped to
+// browsers, no runtime dependency):
+//
+//   node src/web/stream_action.test.js
+//
+// uchat.js is evaluated from the slice between the shared constants and
+// the first page IIFE, with DOM/EventSource/timer stubs. The raw file
+// carries {{...}} inject placeholders inside the chat IIFE only, which
+// the slice excludes.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+const source = fs.readFileSync(path.join(__dirname, 'static', 'uchat.js'), 'utf8');
+const start = source.indexOf('const PAGE_SIZE');
+const end = source.indexOf('(function initChat()');
+assert.ok(start >= 0 && end > start, 'could not slice stream helpers from uchat.js');
+const slice = source.slice(start, end);
+
+// --- stubs ---------------------------------------------------------------
+
+let fakeNow = 1_700_000_000_000;
+const realDateNow = Date.now;
+Date.now = () => fakeNow;
+
+const instances = [];
+class FakeEventSource {
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0; // CONNECTING
+    this.listeners = {};
+    this.closed = false;
+    instances.push(this);
+  }
+  addEventListener(name, fn) {
+    (this.listeners[name] = this.listeners[name] || []).push(fn);
+  }
+  emit(name, data) {
+    for (const fn of this.listeners[name] || []) fn({ data });
+  }
+  close() {
+    this.closed = true;
+    this.readyState = 2;
+  }
+}
+FakeEventSource.CONNECTING = 0;
+FakeEventSource.OPEN = 1;
+FakeEventSource.CLOSED = 2;
+
+const docListeners = {};
+const fakeDocument = {
+  hidden: false,
+  addEventListener: (name, fn) => { docListeners[name] = fn; },
+  getElementById: () => null,
+};
+const winListeners = {};
+const fakeWindow = { addEventListener: (name, fn) => { winListeners[name] = fn; } };
+
+const timers = [];
+const fakeSetTimeout = (cb, delay) => { timers.push({ cb, delay }); return timers.length; };
+const fakeClearTimeout = () => {};
+
+const factory = new Function(
+  'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+);
+const { streamAction, parseStreamEvent, connectEvents } =
+  factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
+
+// --- streamAction decision table ------------------------------------------
+
+assert.strictEqual(streamAction(2, fakeNow, fakeNow), 'recreate', 'CLOSED recreates');
+assert.strictEqual(streamAction(0, 0, fakeNow), 'wait', 'CONNECTING waits (native retry)');
+assert.strictEqual(streamAction(1, 0, fakeNow), 'wait', 'OPEN without heartbeat yet waits');
+assert.strictEqual(streamAction(1, fakeNow - 1000, fakeNow), 'wait', 'OPEN fresh waits');
+assert.strictEqual(streamAction(1, fakeNow - 46000, fakeNow), 'recreate', 'OPEN stale heartbeats recreate');
+assert.strictEqual(streamAction(0, fakeNow - 46000, fakeNow), 'wait', 'CONNECTING never recreates');
+
+// --- parseStreamEvent ------------------------------------------------------
+
+assert.deepStrictEqual(parseStreamEvent({ data: '{"x":1}' }), { x: 1 });
+assert.strictEqual(parseStreamEvent({ data: 'not json' }), null);
+assert.strictEqual(parseStreamEvent({ data: '' }), null);
+
+// --- connectEvents lifecycle ------------------------------------------------
+
+const received = [];
+let openCalls = 0;
+let errorCalls = 0;
+const stream = connectEvents({
+  onOpen: () => { openCalls++; },
+  onError: () => { errorCalls++; },
+  handlers: { message: (data) => received.push(data) },
+});
+
+assert.strictEqual(instances.length, 1, 'one stream created');
+assert.strictEqual(stream.isOpen(), false, 'CONNECTING is not open');
+instances[0].readyState = 1;
+instances[0].onopen();
+assert.strictEqual(openCalls, 1);
+assert.strictEqual(stream.isOpen(), true, 'OPEN isOpen');
+
+instances[0].emit('message', '{"n":1}');
+instances[0].emit('message', 'garbage');
+instances[0].emit('message', '{"n":2}');
+assert.deepStrictEqual(received, [{ n: 1 }, { n: 2 }], 'malformed frames skipped, valid in order');
+
+// Fresh heartbeat + visibilitychange: no recreation.
+instances[0].emit('heartbeat');
+fakeNow += 1000;
+docListeners['visibilitychange']();
+assert.strictEqual(instances.length, 1, 'fresh stream survives visibility return');
+
+// Stale heartbeat + visibilitychange: recreated, old closed.
+fakeNow += 46000;
+docListeners['visibilitychange']();
+assert.strictEqual(instances.length, 2, 'stale stream recreated on visibility return');
+assert.strictEqual(instances[0].closed, true, 'stale stream closed');
+
+// CONNECTING left alone by pageshow.
+winListeners['pageshow']();
+assert.strictEqual(instances.length, 2, 'CONNECTING left alone on pageshow');
+
+// CLOSED on error schedules one reconnect after the retry delay.
+instances[1].onerror(); // readyState CONNECTING: no reconnect scheduled
+assert.strictEqual(timers.length, 0, 'no reconnect while CONNECTING');
+instances[1].readyState = 2;
+instances[1].onerror();
+assert.strictEqual(errorCalls, 2);
+assert.strictEqual(timers.length, 1, 'reconnect scheduled');
+assert.strictEqual(timers[0].delay, 3000, 'reconnect delay is RECONNECT_MS');
+timers[0].cb();
+assert.strictEqual(instances.length, 3, 'reconnect timer recreates stream');
+
+// Unsupported browser: onUnsupported called, no throw, isOpen false.
+let unsupportedCalls = 0;
+const noES = new Function(
+  'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
+  slice + '\nreturn { connectEvents };'
+)({ addEventListener: () => {} }, { addEventListener: () => {} }, undefined, fakeSetTimeout, fakeClearTimeout);
+const deadStream = noES.connectEvents({ onUnsupported: () => { unsupportedCalls++; }, handlers: {} });
+assert.strictEqual(unsupportedCalls, 1, 'onUnsupported called without EventSource');
+assert.strictEqual(deadStream.isOpen(), false);
+
+Date.now = realDateNow;
+console.log('stream_action.test.js: all assertions passed');
