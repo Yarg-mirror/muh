@@ -60,19 +60,38 @@ func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 func (s *Server) collectPeerChecks(now time.Time, interval time.Duration) peerChecks {
 	checks := peerChecks{}
 	s.mu.Lock()
+	s.collectPendingPeerChecksLocked(now, &checks)
+	s.collectConnectedPeerChecksLocked(now, interval, &checks)
+	s.mu.Unlock()
+	return checks
+}
+
+// collectPendingPeerChecksLocked processes pending (not connected) peers.
+// Caller must hold s.mu.
+func (s *Server) collectPendingPeerChecksLocked(now time.Time, checks *peerChecks) {
+	for key, peer := range s.peers {
+		if peer.connected {
+			continue
+		}
+		if now.Sub(peer.lastActivity) < helloRetryInterval {
+			continue
+		}
+		if peer.helloRetries >= maxHelloRetries {
+			delete(s.peers, key)
+			checks.removedPending = append(checks.removedPending, key)
+			continue
+		}
+		peer.helloRetries++
+		peer.lastActivity = now
+		checks.hellos = append(checks.hellos, peer.addr)
+	}
+}
+
+// collectConnectedPeerChecksLocked processes connected peers.
+// Caller must hold s.mu.
+func (s *Server) collectConnectedPeerChecksLocked(now time.Time, interval time.Duration, checks *peerChecks) {
 	for key, peer := range s.peers {
 		if !peer.connected {
-			if now.Sub(peer.lastActivity) < helloRetryInterval {
-				continue
-			}
-			if peer.helloRetries >= maxHelloRetries {
-				delete(s.peers, key)
-				checks.removedPending = append(checks.removedPending, key)
-				continue
-			}
-			peer.helloRetries++
-			peer.lastActivity = now
-			checks.hellos = append(checks.hellos, peer.addr)
 			continue
 		}
 		missed := int(now.Sub(peer.lastActivity) / interval)
@@ -103,8 +122,6 @@ func (s *Server) collectPeerChecks(now time.Time, interval time.Duration) peerCh
 			})
 		}
 	}
-	s.mu.Unlock()
-	return checks
 }
 
 // expirePeers logs removals and publishes the remaining list.

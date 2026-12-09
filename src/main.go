@@ -37,35 +37,18 @@ func main() {
 }
 
 func run(cfg config, logStore *log.Store) error {
-	if cfg.headless && cfg.apiOnly {
-		return fmt.Errorf("-headless and -api-only are mutually exclusive")
-	}
-	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > 65535 {
-		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
-	}
-	if err := server.ValidateName(cfg.name); err != nil {
-		return fmt.Errorf("invalid node name: %w", err)
+	if err := validateConfig(cfg); err != nil {
+		return err
 	}
 
-	messageStore, err := store.Open(cfg.dbPath)
+	messageStore, broker, err := initStoreAndBroker(cfg.dbPath)
 	if err != nil {
-		return fmt.Errorf("open store: %w", err)
+		return err
 	}
 	defer messageStore.Close()
-
-	broker := web.NewBroker()
 	defer broker.Close()
 
-	mode := server.ModeNode
-	if cfg.headless {
-		mode = server.ModeHeadless
-	}
-	udpServer, err := server.New(cfg.port, messageStore, cfg.name, mode)
-	if err != nil {
-		return fmt.Errorf("create server: %w", err)
-	}
-	defer udpServer.Close()
-	mapping, err := setupEndpoint(udpServer, cfg)
+	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, logStore)
 	if err != nil {
 		return err
 	}
@@ -77,19 +60,77 @@ func run(cfg config, logStore *log.Store) error {
 		}()
 	}
 
-	var webServer *http.Server
-	if !cfg.headless {
-		webServer, err = startWebServer(cfg, udpServer, messageStore, logStore, broker)
-		if err != nil {
-			return fmt.Errorf("start web server: %w", err)
-		}
+	webServer, err := startServices(cfg, udpServer, messageStore, logStore, broker)
+	if err != nil {
+		return err
 	}
 
+	waitForShutdown(webServer, udpServer)
+	return nil
+}
+
+// validateConfig checks the configuration for validity.
+func validateConfig(cfg config) error {
+	if cfg.headless && cfg.apiOnly {
+		return fmt.Errorf("-headless and -api-only are mutually exclusive")
+	}
+	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > 65535 {
+		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
+	}
+	if err := server.ValidateName(cfg.name); err != nil {
+		return fmt.Errorf("invalid node name: %w", err)
+	}
+	return nil
+}
+
+// initStoreAndBroker opens the message store and creates the event broker.
+func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
+	messageStore, err := store.Open(dbPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open store: %w", err)
+	}
+	broker := web.NewBroker()
+	return messageStore, broker, nil
+}
+
+// initUDPEndpoints creates the UDP server and sets up the public endpoint.
+func initUDPEndpoints(cfg config, messageStore *store.Store, logStore *log.Store) (*server.Server, *upnp.Mapping, error) {
+	mode := server.ModeNode
+	if cfg.headless {
+		mode = server.ModeHeadless
+	}
+	udpServer, err := server.New(cfg.port, messageStore, cfg.name, mode)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create server: %w", err)
+	}
+	mapping, err := setupEndpoint(udpServer, cfg)
+	if err != nil {
+		udpServer.Close()
+		return nil, nil, err
+	}
+	return udpServer, mapping, nil
+}
+
+// startServices starts the ping loop, bootstrap connections, and web server.
+func startServices(cfg config, udpServer *server.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
 	udpServer.StartPing(cfg.pingInterval)
 	connectBootstrap(udpServer, cfg.bootstrap)
 
 	go udpServer.Serve()
 
+	var webServer *http.Server
+	if !cfg.headless {
+		var err error
+		webServer, err = startWebServer(cfg, udpServer, messageStore, logStore, broker)
+		if err != nil {
+			return nil, fmt.Errorf("start web server: %w", err)
+		}
+	}
+	return webServer, nil
+}
+
+// waitForShutdown blocks until signal and then shuts down the web server.
+func waitForShutdown(webServer *http.Server, udpServer *server.Server) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -99,7 +140,7 @@ func run(cfg config, logStore *log.Store) error {
 	if webServer != nil {
 		shutdownWeb(webServer)
 	}
-	return nil
+	_ = udpServer // silence unused warning if needed
 }
 
 func startWebServer(cfg config, udpServer *server.Server, messageStore *store.Store,
@@ -113,35 +154,59 @@ func startWebServer(cfg config, udpServer *server.Server, messageStore *store.St
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
+// setupEndpoint configures the public endpoint using priority:
+// -advertise > UPnP > -stun > local.
 func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
-	if cfg.advertise != "" {
-		if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
-			return nil, fmt.Errorf("invalid advertise endpoint: %w", err)
-		}
+	if mapping, err := tryAdvertise(udpServer, cfg); mapping != nil || err != nil {
+		return mapping, err
+	}
+	if mapping, err := tryUPnP(udpServer, cfg); mapping != nil || err != nil {
+		return mapping, err
+	}
+	trySTUN(udpServer, cfg)
+	return nil, nil
+}
+
+// tryAdvertise sets the advertised endpoint from -advertise flag.
+func tryAdvertise(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
+	if cfg.advertise == "" {
 		return nil, nil
 	}
-	if cfg.upnpEnabled {
-		localPort := udpServer.Conn.LocalAddr().(*net.UDPAddr).Port
-		mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort,
-			2*time.Second)
-		if err != nil {
-			log.Warn("UPnP mapping unavailable", "error", err)
-		} else if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
-			log.Warn("UPnP endpoint rejected",
-				"endpoint", mapping.ExternalEndpoint(), "error", err)
-			_ = mapping.Close()
-		} else {
-			log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
-			return mapping, nil
-		}
-	}
-	if cfg.stun != "" {
-		if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
-			log.Warn("endpoint discovery failed", "observer", cfg.stun,
-				"error", err)
-		}
+	if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
+		return nil, fmt.Errorf("invalid advertise endpoint: %w", err)
 	}
 	return nil, nil
+}
+
+// tryUPnP attempts to create a UPnP port mapping.
+func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
+	if !cfg.upnpEnabled {
+		return nil, nil
+	}
+	localPort := udpServer.Conn.LocalAddr().(*net.UDPAddr).Port
+	mapping, err := upnp.MapUDP(localPort, cfg.upnpExternalPort, 2*time.Second)
+	if err != nil {
+		log.Warn("UPnP mapping unavailable", "error", err)
+		return nil, nil
+	}
+	if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
+		log.Warn("UPnP endpoint rejected",
+			"endpoint", mapping.ExternalEndpoint(), "error", err)
+		_ = mapping.Close()
+		return nil, nil
+	}
+	log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
+	return mapping, nil
+}
+
+// trySTUN attempts endpoint discovery via a uchat observer.
+func trySTUN(udpServer *server.Server, cfg config) {
+	if cfg.stun == "" {
+		return
+	}
+	if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
+		log.Warn("endpoint discovery failed", "observer", cfg.stun, "error", err)
+	}
 }
 
 func shutdownWeb(webServer *http.Server) {

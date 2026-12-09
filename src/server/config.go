@@ -19,6 +19,8 @@ var (
 	ErrPeerNotFound = errors.New("peer not found")
 	// ErrPeerLimitReached marks a node that already has maxPeers peers.
 	ErrPeerLimitReached = errors.New("peer limit reached")
+	// ErrMessageTooLarge marks a message exceeding the maximum payload size.
+	ErrMessageTooLarge = errors.New("message too large")
 )
 
 // MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
@@ -45,6 +47,7 @@ func ValidateName(name string) error {
 }
 
 // maxPeers is the maximum number of peers a single node may connect to.
+// Stability: hard limit; changing requires protocol version bump.
 const maxPeers = 200
 
 // helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
@@ -60,6 +63,7 @@ const (
 	endpointDiscoveryTimeout = 2 * time.Second
 	// maxIdleIntervals is the number of missed intervals before a peer is
 	// removed from the peer list.
+	// Stability: hard limit (3); 3 missed pings = removal.
 	maxIdleIntervals = 3
 	// helloRetryInterval is how often a pending peer gets a new HELLO.
 	helloRetryInterval = 2 * time.Second

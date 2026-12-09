@@ -13,8 +13,8 @@ import (
 const (
 	BinaryMagic      = "UCHT"
 	BinaryVersion    = 1
-	BinaryMaxSize    = 1252
-	BinaryHeaderSize = 102
+	BinaryMaxSize    = 1252 // Stability: fits IPv6 MTU 1300 (1252 + 40 + 8)
+	BinaryHeaderSize = 102  // Stability: fixed in v1; v2 may extend
 	BinaryMaxPayload = BinaryMaxSize - BinaryHeaderSize
 )
 
@@ -124,6 +124,18 @@ func (e *Envelope) MarshalBinary() ([]byte, error) {
 // UnmarshalBinary decodes a binary envelope. It rejects malformed headers and
 // does not validate the checksum; call ValidateBinary for that.
 func (e *Envelope) UnmarshalBinary(data []byte) error {
+	if err := validateHeader(data); err != nil {
+		return err
+	}
+	payloadLen := int(binary.BigEndian.Uint16(data[68:70]))
+	if err := validatePayloadLength(data, payloadLen); err != nil {
+		return err
+	}
+	return e.parseHeaderFields(data, payloadLen)
+}
+
+// validateHeader checks magic, version, reserved byte, and type.
+func validateHeader(data []byte) error {
 	if len(data) < BinaryHeaderSize {
 		return fmt.Errorf("binary envelope too short: %d bytes", len(data))
 	}
@@ -140,7 +152,11 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 	if typ < HELLO || typ > ENDPOINT_REPLY {
 		return fmt.Errorf("invalid binary envelope type %d", data[5])
 	}
-	payloadLen := int(binary.BigEndian.Uint16(data[68:70]))
+	return nil
+}
+
+// validatePayloadLength checks that payload length is within bounds and matches data.
+func validatePayloadLength(data []byte, payloadLen int) error {
 	if payloadLen > BinaryMaxPayload {
 		return fmt.Errorf("binary payload exceeds max size %d", BinaryMaxPayload)
 	}
@@ -148,8 +164,12 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 		return fmt.Errorf("binary envelope length %d does not match payload %d",
 			len(data), payloadLen)
 	}
+	return nil
+}
 
-	e.Type = typ
+// parseHeaderFields extracts all header fields into the envelope.
+func (e *Envelope) parseHeaderFields(data []byte, payloadLen int) error {
+	e.Type = EnvelopeType(data[5])
 	e.Flags = data[6]
 	e.SenderID = [16]byte{}
 	e.RecipientID = [16]byte{}

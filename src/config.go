@@ -12,10 +12,10 @@ import (
 const (
 	defaultPort         = 34568
 	defaultWebPort      = 8080
-	pingMinimalInterval = 15 * time.Second
+	pingMinimalInterval = 15 * time.Second // Stability: minimum enforced; lower values clamped
 	pingDefaultInterval = 25 * time.Second
 	webShutdownTimeout  = 5 * time.Second
-	nameLength          = 16
+	nameLength          = 16 // Stability: max 16 bytes UTF-8 in HELLO payload
 )
 
 type config struct {

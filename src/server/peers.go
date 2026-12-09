@@ -91,66 +91,95 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	now := time.Now()
-	update := peerUpdate{}
+	if update := s.updateExistingPeerLocked(addr, name, mode, peerCount, now); update.found {
+		return update
+	}
+	return s.addNewPeerLocked(addr, name, mode, peerCount, now)
+}
+
+// updateExistingPeerLocked updates a peer that already exists in the map.
+// Caller must hold s.mu.
+func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time) peerUpdate {
 	for peerAddr, peer := range s.peers {
 		if peer.addr.IP.Equal(addr.IP) && peer.addr.Port == addr.Port {
-			oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
-			wasConnected := peer.connected
-			if name != "" {
-				peer.name = name
-			}
-			if mode != "" {
-				peer.mode = mode
-			}
-			peer.peerCount = peerCount
-			peer.connected = true
-			peer.helloRetries = 0
-			peer.lastActivity = now
-			peer.missed = 0
-			peer.pingJitter = s.newPingJitter()
-			update.key, update.found = peerAddr, true
-			if oldName != peer.name || oldMode != peer.mode ||
-				oldCount != peer.peerCount || !wasConnected {
-				update.changed = PeerInfo{
-					Address:   update.key,
-					Name:      peer.name,
-					Mode:      peer.mode,
-					PeerCount: peer.peerCount,
-				}
-			}
-			if !wasConnected {
-				s.connectedCount++
-			}
-			break
+			return s.updatePeerFieldsLocked(peerAddr, peer, name, mode, peerCount, now)
 		}
 	}
-	if !update.found && name != "" && len(s.peers) < maxPeers {
-		copied := &net.UDPAddr{
-			IP:   append(net.IP(nil), addr.IP...),
-			Port: addr.Port,
-			Zone: addr.Zone,
-		}
-		s.peers[addr.String()] = &peer{
-			addr:         copied,
-			name:         name,
-			mode:         mode,
-			peerCount:    peerCount,
-			connected:    true,
-			lastActivity: now,
-			pingJitter:   s.newPingJitter(),
-		}
-		update.key, update.found, update.added = addr.String(), true, true
+	return peerUpdate{}
+}
+
+// updatePeerFieldsLocked updates the fields of an existing peer.
+// Caller must hold s.mu.
+func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time) peerUpdate {
+	oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
+	wasConnected := peer.connected
+	if name != "" {
+		peer.name = name
+	}
+	if mode != "" {
+		peer.mode = mode
+	}
+	peer.peerCount = peerCount
+	peer.connected = true
+	peer.helloRetries = 0
+	peer.lastActivity = now
+	peer.missed = 0
+	peer.pingJitter = s.newPingJitter()
+
+	update := peerUpdate{
+		key:   peerAddr,
+		found: true,
+	}
+	if oldName != peer.name || oldMode != peer.mode || oldCount != peer.peerCount || !wasConnected {
 		update.changed = PeerInfo{
 			Address:   update.key,
+			Name:      peer.name,
+			Mode:      peer.mode,
+			PeerCount: peer.peerCount,
+		}
+	}
+	if !wasConnected {
+		s.connectedCount++
+	}
+	return update
+}
+
+// addNewPeerLocked adds a new peer to the map.
+// Caller must hold s.mu.
+func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time) peerUpdate {
+	if name == "" || len(s.peers) >= maxPeers {
+		return peerUpdate{}
+	}
+	copied := &net.UDPAddr{
+		IP:   append(net.IP(nil), addr.IP...),
+		Port: addr.Port,
+		Zone: addr.Zone,
+	}
+	key := addr.String()
+	s.peers[key] = &peer{
+		addr:         copied,
+		name:         name,
+		mode:         mode,
+		peerCount:    peerCount,
+		connected:    true,
+		lastActivity: now,
+		pingJitter:   s.newPingJitter(),
+	}
+	s.connectedCount++
+	return peerUpdate{
+		key:   key,
+		found: true,
+		added: true,
+		changed: PeerInfo{
+			Address:   key,
 			Name:      name,
 			Mode:      mode,
 			PeerCount: peerCount,
-		}
-		s.connectedCount++
+		},
 	}
-	s.mu.Unlock()
-	return update
 }
 
 // logPeerChange logs peer addition or identification.

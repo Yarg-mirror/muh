@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -82,68 +83,51 @@ func (handler apiHandler) events(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
-	if !requireMethod(w, r, http.MethodPost, http.MethodPut) {
-		return
-	}
 	var request messageRequest
-	if !decodeJSON(w, r, &request) {
-		return
-	}
-	if request.Address == "" {
-		http.Error(w, "address is required", http.StatusBadRequest)
-		return
-	}
-	if err := handler.peers.Connect(request.Address); err != nil {
-		switch {
-		case errors.Is(err, server.ErrInvalidPeerAddress):
-			log.Warn("web api peer add rejected", "address", request.Address,
-				"error", err)
-			http.Error(w, "invalid peer address", http.StatusBadRequest)
-		case errors.Is(err, server.ErrPeerLimitReached):
-			log.Warn("web api peer limit reached", "address", request.Address)
-			http.Error(w, "peer limit reached", http.StatusConflict)
-		default:
-			log.Error("web api peer add error", "address", request.Address, "error", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-		}
-		return
-	}
-	writeJSON(w, map[string]string{"status": "added"})
+	handleMutation(w, r, []string{http.MethodPost, http.MethodPut}, &request,
+		func(v any) error {
+			req := v.(*messageRequest)
+			if req.Address == "" {
+				return fmt.Errorf("address is required")
+			}
+			return nil
+		},
+		func() error {
+			return handler.peers.Connect(request.Address)
+		},
+		map[string]string{"status": "added"})
 }
 
 func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
-	if !requireMethod(w, r, http.MethodPost) {
-		return
-	}
 	var request messageRequest
-	if !decodeJSON(w, r, &request) {
-		return
-	}
-	if request.Address == "" || request.Message == "" {
-		http.Error(w, "address and message are required", http.StatusBadRequest)
-		return
-	}
-	if len(request.Message) > envelope.BinaryMaxPayload {
-		log.Warn("web api message too large", "bytes", len(request.Message),
-			"max", envelope.BinaryMaxPayload)
-		http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-	if err := handler.sender.SendMsg(request.Address, request.Message); err != nil {
-		switch {
-		case errors.Is(err, server.ErrInvalidPeerAddress):
-			log.Warn("web api message invalid address", "address", request.Address)
-			http.Error(w, "invalid peer address", http.StatusBadRequest)
-		case errors.Is(err, server.ErrPeerNotFound):
-			log.Warn("web api message unknown peer", "address", request.Address)
-			http.Error(w, "peer not found", http.StatusNotFound)
-		default:
-			log.Error("web api message send error", "address", request.Address, "error", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-		}
-		return
-	}
-	writeJSON(w, map[string]string{"status": "sent"})
+	handleMutation(w, r, []string{http.MethodPost}, &request,
+		func(v any) error {
+			req := v.(*messageRequest)
+			if req.Address == "" || req.Message == "" {
+				return fmt.Errorf("address and message are required")
+			}
+			return nil
+		},
+		func() error {
+			if len(request.Message) > envelope.BinaryMaxPayload {
+				log.Warn("web api message too large", "bytes", len(request.Message),
+					"max", envelope.BinaryMaxPayload)
+				return fmt.Errorf("message too large: %w", server.ErrMessageTooLarge)
+			}
+			err := handler.sender.SendMsg(request.Address, request.Message)
+			if err != nil {
+				switch {
+				case errors.Is(err, server.ErrInvalidPeerAddress):
+					log.Warn("web api message invalid address", "address", request.Address)
+				case errors.Is(err, server.ErrPeerNotFound):
+					log.Warn("web api message unknown peer", "address", request.Address)
+				default:
+					log.Error("web api message send error", "address", request.Address, "error", err)
+				}
+			}
+			return err
+		},
+		map[string]string{"status": "sent"})
 }
 
 // staticFiles holds the assets that depend on the node name.

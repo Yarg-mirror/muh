@@ -13,10 +13,10 @@ import (
 type Event = server.Event
 
 const (
-	maxEventClients    = 4
+	maxEventClients    = 4 // Stability: hard limit; prevents resource exhaustion
 	eventBufferSize    = 64
 	eventInboxSize     = 512
-	maxPendingLogs     = 80
+	maxPendingLogs     = 80 // Stability: log.HistorySize; fixed ring buffer
 	eventCoalesceDelay = 250 * time.Millisecond
 	eventHeartbeat     = 15 * time.Second
 	eventWriteTimeout  = 4 * time.Second

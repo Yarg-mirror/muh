@@ -2,12 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"strings"
 
 	"github.com/kane/uchat/src/log"
+	"github.com/kane/uchat/src/server"
 )
 
 const contentSecurityPolicy = "default-src 'self'; " +
@@ -92,4 +94,41 @@ func writeJSON(w http.ResponseWriter, value any) {
 		log.Error("web json encode error", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	}
+}
+
+// handleMutation handles the common pattern for mutation endpoints:
+// method check, JSON decode, validation, execution, error mapping, response.
+// validateFn returns an error if the request is invalid (e.g., missing fields).
+// executeFn performs the action and returns an error.
+// onSuccess is the value to encode as JSON on success.
+func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, target any, validateFn func(any) error, executeFn func() error, onSuccess any) {
+	if !requireMethod(w, r, methods...) {
+		return
+	}
+	if !decodeJSON(w, r, target) {
+		return
+	}
+	if err := validateFn(target); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := executeFn(); err != nil {
+		var status int
+		var msg string
+		switch {
+		case errors.Is(err, server.ErrInvalidPeerAddress):
+			status, msg = http.StatusBadRequest, "invalid peer address"
+		case errors.Is(err, server.ErrPeerNotFound):
+			status, msg = http.StatusNotFound, "peer not found"
+		case errors.Is(err, server.ErrPeerLimitReached):
+			status, msg = http.StatusConflict, "peer limit reached"
+		case errors.Is(err, server.ErrMessageTooLarge):
+			status, msg = http.StatusRequestEntityTooLarge, "message too large"
+		default:
+			status, msg = http.StatusInternalServerError, "internal server error"
+		}
+		http.Error(w, msg, status)
+		return
+	}
+	writeJSON(w, onSuccess)
 }
