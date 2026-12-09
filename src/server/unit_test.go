@@ -1,7 +1,10 @@
 package server
 
 import (
+	"errors"
 	"net"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,5 +279,310 @@ func TestAdmitPeerMatrix(t *testing.T) {
 	insertPeer(t, srv, remote.String(), &peer{})
 	if srv.admitPeer(remote, unknownMsg) {
 		t.Fatal("MSG from pending peer admitted before handshake")
+	}
+}
+
+// --- fake transport ---------------------------------------------------------
+
+type fakePacket struct {
+	data   []byte
+	remote *net.UDPAddr
+}
+
+// fakeConn is a scripted udpSocket: queued inbound packets, captured
+// writes, injectable errors. Empty inbound reads report net.ErrClosed so
+// Serve/DiscoverEndpoint loops terminate deterministically.
+type fakeConn struct {
+	mu       sync.Mutex
+	inbound  []fakePacket
+	writes   [][]byte
+	writeErr error
+	onWrite  func(data []byte, addr *net.UDPAddr)
+	local    *net.UDPAddr
+}
+
+func newFakeConn() *fakeConn {
+	return &fakeConn{local: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 34568}}
+}
+
+var _ udpSocket = (*fakeConn)(nil)
+
+func (f *fakeConn) ReadFromUDP(b []byte) (int, *net.UDPAddr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.inbound) == 0 {
+		return 0, nil, net.ErrClosed
+	}
+	packet := f.inbound[0]
+	f.inbound = f.inbound[1:]
+	return copy(b, packet.data), packet.remote, nil
+}
+
+func (f *fakeConn) WriteToUDP(data []byte, _ *net.UDPAddr) (int, error) {
+	f.mu.Lock()
+	if f.writeErr != nil {
+		err := f.writeErr
+		f.mu.Unlock()
+		return 0, err
+	}
+	copied := append([]byte(nil), data...)
+	f.writes = append(f.writes, copied)
+	hook := f.onWrite
+	f.mu.Unlock()
+	if hook != nil {
+		hook(copied, nil)
+	}
+	return len(data), nil
+}
+
+func (f *fakeConn) SetReadDeadline(time.Time) error { return nil }
+func (f *fakeConn) Close() error                    { return nil }
+func (f *fakeConn) LocalAddr() net.Addr             { return f.local }
+
+func (f *fakeConn) enqueue(data []byte, remote *net.UDPAddr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inbound = append(f.inbound, fakePacket{data: data, remote: remote})
+}
+
+func (f *fakeConn) writtenEnvelopes(t *testing.T) []*envelope.Envelope {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	envs := make([]*envelope.Envelope, 0, len(f.writes))
+	for _, raw := range f.writes {
+		env := &envelope.Envelope{}
+		if err := env.UnmarshalBinary(raw); err != nil {
+			t.Fatalf("decode captured write: %v", err)
+		}
+		envs = append(envs, env)
+	}
+	return envs
+}
+
+func fakeServer(fc *fakeConn) *Server {
+	return &Server{
+		Conn:      fc,
+		peers:     make(map[string]*peer),
+		retries:   make(map[string]*retryEntry),
+		stopCh:    make(chan struct{}),
+		serveDone: make(chan struct{}),
+		name:      "me",
+		mode:      ModeNode,
+		jitterMax: defaultPingJitterMax,
+	}
+}
+
+func buildPacket(t *testing.T, typ envelope.EnvelopeType, payload []byte, remote *net.UDPAddr) []byte {
+	t.Helper()
+	env := envelope.New(typ)
+	env.Payload = payload
+	env.SenderID = envelope.Fingerprint(remote.String())
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal %s packet: %v", typ, err)
+	}
+	return data
+}
+
+func TestFakeConnHelloRepliesHelloAckAndPing(t *testing.T) {
+	fc := newFakeConn()
+	srv := fakeServer(fc)
+	remote := mustUDPAddr(t, "127.0.0.1:9301")
+	payload, err := envelope.EncodeHello(ModeNode, "bob", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.handleDatagram(remote, buildPacket(t, envelope.HELLO, payload, remote))
+	writes := fc.writtenEnvelopes(t)
+	if len(writes) != 2 || writes[0].Type != envelope.HELLO_ACK || writes[1].Type != envelope.PING {
+		t.Fatalf("writes = %v, want [HELLO_ACK PING]", envelopeTypes(writes))
+	}
+	infos := srv.PeerInfos()
+	if len(infos) != 1 || infos[0].Name != "bob" {
+		t.Fatalf("PeerInfos = %+v, want bob learned", infos)
+	}
+}
+
+func envelopeTypes(envs []*envelope.Envelope) []envelope.EnvelopeType {
+	types := make([]envelope.EnvelopeType, len(envs))
+	for i, env := range envs {
+		types[i] = env.Type
+	}
+	return types
+}
+
+func TestFakeConnPingGetsPongAndMessageGetsAck(t *testing.T) {
+	fc := newFakeConn()
+	srv := fakeServer(fc)
+	remote := mustUDPAddr(t, "127.0.0.1:9302")
+	insertPeer(t, srv, remote.String(), &peer{connected: true, name: "bob"})
+
+	srv.handleDatagram(remote, buildPacket(t, envelope.PING, nil, remote))
+	srv.handleDatagram(remote, buildPacket(t, envelope.MSG, []byte("hello"), remote))
+	writes := fc.writtenEnvelopes(t)
+	if got := envelopeTypes(writes); len(got) != 2 || got[0] != envelope.PONG || got[1] != envelope.MSG_ACK {
+		t.Fatalf("writes = %v, want [PONG MSG_ACK]", got)
+	}
+	if len(writes[1].Payload) != 32 {
+		t.Fatalf("MSG_ACK payload len = %d, want 32", len(writes[1].Payload))
+	}
+}
+
+func TestFakeConnUnknownMessageRejected(t *testing.T) {
+	fc := newFakeConn()
+	srv := fakeServer(fc)
+	remote := mustUDPAddr(t, "127.0.0.1:9303")
+	srv.handleDatagram(remote, buildPacket(t, envelope.MSG, []byte("hi"), remote))
+	writes := fc.writtenEnvelopes(t)
+	if len(writes) != 1 || writes[0].Type != envelope.REJECT {
+		t.Fatalf("writes = %v, want [REJECT]", envelopeTypes(writes))
+	}
+	reason, err := envelope.DecodeReject(writes[0].Payload)
+	if err != nil || reason != envelope.RejectUnknownPeer {
+		t.Fatalf("reject reason = %d err=%v, want RejectUnknownPeer", reason, err)
+	}
+}
+
+func TestFakeConnServeDropsOversizeThenAnswersPing(t *testing.T) {
+	fc := newFakeConn()
+	srv := fakeServer(fc)
+	remote := mustUDPAddr(t, "127.0.0.1:9304")
+	insertPeer(t, srv, remote.String(), &peer{connected: true, name: "bob"})
+	fc.enqueue(make([]byte, MaxMessageSize+1), remote)
+	fc.enqueue(buildPacket(t, envelope.PING, nil, remote), remote)
+	srv.Serve() // fake returns ErrClosed when queue drains
+	writes := fc.writtenEnvelopes(t)
+	if got := envelopeTypes(writes); len(got) != 1 || got[0] != envelope.PONG {
+		t.Fatalf("writes = %v, want only [PONG] (oversize dropped)", got)
+	}
+}
+
+func TestFakeConnWriteFailureUntracksRetry(t *testing.T) {
+	fc := newFakeConn()
+	fc.writeErr = errors.New("write boom")
+	srv := fakeServer(fc)
+	remote := mustUDPAddr(t, "127.0.0.1:9305")
+	insertPeer(t, srv, remote.String(), &peer{connected: true, name: "bob"})
+	if err := srv.SendMsg(remote.String(), "hi"); err == nil {
+		t.Fatal("SendMsg with failing conn = nil, want error")
+	}
+	srv.retryMu.Lock()
+	retries := len(srv.retries)
+	srv.retryMu.Unlock()
+	if retries != 0 {
+		t.Fatalf("retries after failed send = %d, want 0 (untracked on error)", retries)
+	}
+}
+
+func TestFakeConnDiscoverEndpointSkipsForeignAndBadNonce(t *testing.T) {
+	fc := newFakeConn()
+	srv := fakeServer(fc)
+	observer := mustUDPAddr(t, "127.0.0.1:9999")
+	foreign := mustUDPAddr(t, "127.0.0.1:8888")
+	const observed = "203.0.113.7:34568"
+	replied := false
+	fc.onWrite = func(data []byte, _ *net.UDPAddr) {
+		if replied {
+			return
+		}
+		query := &envelope.Envelope{}
+		if err := query.UnmarshalBinary(data); err != nil || query.Type != envelope.ENDPOINT_QUERY {
+			return
+		}
+		replied = true
+		nonce, err := envelope.DecodeEndpointQuery(query.Payload)
+		if err != nil {
+			t.Fatalf("decode query nonce: %v", err)
+		}
+		// Foreign PING first: processed via handleDatagram, loop continues.
+		fc.enqueue(buildPacket(t, envelope.PING, nil, foreign), foreign)
+		wrong := nonce
+		wrong[0] ^= 0xFF
+		reply := func(n [envelope.EndpointNonceSize]byte) []byte {
+			env := envelope.New(envelope.ENDPOINT_REPLY)
+			env.Payload, err = envelope.EncodeEndpointReply(n, observed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env.SenderID = envelope.Fingerprint(observer.String())
+			raw, err := env.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}
+		fc.enqueue(reply(wrong), observer)
+		fc.enqueue(reply(nonce), observer)
+	}
+	if err := srv.DiscoverEndpoint(observer.String()); err != nil {
+		t.Fatalf("DiscoverEndpoint: %v", err)
+	}
+	advertised := srv.advertised.Load()
+	if advertised == nil || advertised.String() != observed {
+		t.Fatalf("advertised = %v, want %s", advertised, observed)
+	}
+}
+
+// TestConcurrentHammerKeepsInvariants hammers shared peer state from many
+// goroutines. It asserts structural invariants only (exact state is
+// nondeterministic by design); the race detector, enabled by `make
+// check`, is the real assertion.
+func TestConcurrentHammerKeepsInvariants(t *testing.T) {
+	srv := unitServer(t)
+	go srv.Serve()
+
+	addrs := make([]*net.UDPAddr, 8)
+	for i := range addrs {
+		addrs[i] = mustUDPAddr(t, "127.0.0.1:"+strconv.Itoa(9400+i))
+		insertPeer(t, srv, addrs[i].String(), &peer{connected: i%2 == 0, name: "seed"})
+	}
+	srv.mu.Lock()
+	srv.connectedCount = 4
+	srv.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for g := range 6 {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := range 200 {
+				addr := addrs[(g+i)%len(addrs)]
+				switch i % 6 {
+				case 0:
+					srv.learnPeer(addr, "peer", ModeNode, i%10)
+				case 1:
+					_ = srv.PeerInfos()
+				case 2:
+					_ = srv.hasPeer(addr)
+					srv.touchPeer(addr, true)
+				case 3:
+					_ = srv.advertisedPeerCount(addr)
+					_ = srv.endpointID(addr)
+				case 4:
+					_ = srv.SetAdvertise("127.0.0.1:34568")
+				case 5:
+					srv.collectPeerChecks(time.Now(), time.Second)
+					srv.recordRtt(addr, time.Millisecond, i%5)
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	srv.mu.RLock()
+	connected := 0
+	for _, p := range srv.peers {
+		if p.connected {
+			connected++
+		}
+	}
+	count, total := srv.connectedCount, len(srv.peers)
+	srv.mu.RUnlock()
+	if count != connected {
+		t.Fatalf("connectedCount = %d, want %d (actual connected peers)", count, connected)
+	}
+	if total > maxPeers {
+		t.Fatalf("peers = %d, want <= maxPeers %d", total, maxPeers)
 	}
 }
