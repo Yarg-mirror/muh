@@ -1,9 +1,13 @@
 package upnp
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,5 +97,145 @@ func TestMapUDPRejectsInvalidPorts(t *testing.T) {
 	}
 	if _, err := MapUDP(1, 70000, time.Second); err == nil {
 		t.Fatal("invalid external port must fail")
+	}
+}
+
+type fakeGateway struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func (g *fakeGateway) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/desc.xml":
+			_, _ = io.WriteString(w, `<?xml version="1.0"?>
+<root><device><serviceList><service>
+<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+<controlURL>/ctl</controlURL>
+</service></serviceList></device></root>`)
+		case "/ctl":
+			body, _ := io.ReadAll(r.Body)
+			g.mu.Lock()
+			if g.counts == nil {
+				g.counts = make(map[string]int)
+			}
+			for _, action := range []string{"GetExternalIPAddress", "AddPortMapping", "DeletePortMapping"} {
+				if strings.Contains(string(body), "<u:"+action) {
+					g.counts[action]++
+				}
+			}
+			g.mu.Unlock()
+			_, _ = io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:Response xmlns:u="urn:x"><NewExternalIPAddress>203.0.113.10</NewExternalIPAddress></u:Response></s:Body></s:Envelope>`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func (g *fakeGateway) count(action string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.counts[action]
+}
+
+func TestMapCandidateEndToEnd(t *testing.T) {
+	gateway := &fakeGateway{}
+	server := httptest.NewServer(gateway.handler())
+	defer server.Close()
+	candidate := gatewayCandidate{
+		location: server.URL + "/desc.xml",
+		gateway:  net.IPv4(127, 0, 0, 1),
+	}
+	mapping, err := mapCandidate(34568, 34568, 2*time.Second, candidate)
+	if err != nil {
+		t.Fatalf("mapCandidate: %v", err)
+	}
+	if got := mapping.ExternalEndpoint(); got != "203.0.113.10:34568" {
+		t.Fatalf("endpoint = %q, want 203.0.113.10:34568", got)
+	}
+	if mapping.internalIP != "127.0.0.1" {
+		t.Fatalf("internalIP = %q, want 127.0.0.1", mapping.internalIP)
+	}
+	if gateway.count("GetExternalIPAddress") != 1 || gateway.count("AddPortMapping") != 1 {
+		t.Fatalf("soap counts = %v, want 1 get + 1 add", gateway.counts)
+	}
+	if err := mapping.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := mapping.Close(); err != nil {
+		t.Fatalf("second close: %v, want nil (idempotent)", err)
+	}
+	if got := gateway.count("DeletePortMapping"); got != 1 {
+		t.Fatalf("delete count = %d, want exactly 1 after double Close", got)
+	}
+}
+
+func TestSOAPFaultTextInError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>Invalid Args</faultstring></s:Fault></s:Body></s:Envelope>`)
+	}))
+	defer server.Close()
+	controlURL, err := url.Parse(server.URL + "/ctl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping := &Mapping{controlURL: controlURL, serviceType: "urn:x", httpClient: server.Client()}
+	_, err = mapping.soap("AddPortMapping", nil)
+	if err == nil || !strings.Contains(err.Error(), "500") || !strings.Contains(err.Error(), "Invalid Args") {
+		t.Fatalf("soap err = %v, want status 500 + faultstring", err)
+	}
+}
+
+func TestBuildSOAPBodyEscapesServiceTypeAndValues(t *testing.T) {
+	mapping := &Mapping{serviceType: `bad"type`}
+	body := string(mapping.buildSOAPBody("AddPortMapping", []argument{{"NewX", "<script>"}}))
+	if !strings.Contains(body, `xmlns:u="bad&#34;type"`) {
+		t.Fatalf("body = %s, want escaped serviceType attribute", body)
+	}
+	if strings.Contains(body, "<script>") || !strings.Contains(body, "&lt;script&gt;") {
+		t.Fatalf("body = %s, want escaped argument value", body)
+	}
+}
+
+func TestReadLimited(t *testing.T) {
+	if data, err := readLimited(strings.NewReader("hello"), 5); err != nil || string(data) != "hello" {
+		t.Fatalf("exact limit data=%q err=%v, want hello,nil", data, err)
+	}
+	if _, err := readLimited(strings.NewReader("hello!"), 5); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversize err = %v, want exceeds error (no silent truncation)", err)
+	}
+}
+
+func TestFetchServiceErrors(t *testing.T) {
+	cases := map[string]struct {
+		status int
+		body   string
+		want   string
+	}{
+		"status":    {http.StatusNotFound, "nope", "404"},
+		"malformed": {http.StatusOK, "<root><device>", "parse"},
+		"oversize":  {http.StatusOK, strings.Repeat("a", maxDescription+1), "exceeds"},
+		"missing":   {http.StatusOK, "<root><device><serviceList></serviceList></device></root>", "not found"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			_, _, err := fetchService(server.URL+"/desc.xml", 2*time.Second)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("fetchService err = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestElementTextMissingReturnsEmpty(t *testing.T) {
+	if got := elementText([]byte(`<root><a>1</a></root>`), "Missing"); got != "" {
+		t.Fatalf("missing element = %q, want empty", got)
 	}
 }
