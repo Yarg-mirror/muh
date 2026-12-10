@@ -4,6 +4,17 @@ Ce document décrit le format binaire utilisé par le transport UDP. C'est le
 seul format : tout datagramme qui ne commence pas par la signature `UCHT` est
 ignoré.
 
+## Lire ce document
+
+Trois passes suffisent :
+
+- **Vue d’ensemble** : [Tailles](#tailles) et
+  [exemple de référence](#exemple-de-référence) — ce qu’un paquet doit
+  mesurer et contenir ;
+- **Implémentation** : header, types et payloads ci-dessous ;
+- **Débogage** : la section [Réception et validation](#réception-et-validation),
+  dans l’ordre de contrôle réel.
+
 ## Principes
 
 - Header fixe de **102 octets**, suivi d'un payload de longueur variable.
@@ -140,23 +151,20 @@ sender_id    = SHA-256(sender ip:port)[:16]
 recipient_id = SHA-256(recipient ip:port)[:16]
 ```
 
-Le endpoint est celui observé par le pair : adresse IP source et port source.
-Un nœud écoute sur un port fixe ; lorsque la socket est bindée sur une adresse
-wildcard, l'IP source est obtenue via la table de routage pour la destination
-(`net.DialUDP`), puis combinée avec le port d'écoute. Si `-advertise` est
-configuré, son endpoint remplace cet endpoint local pour les deux fingerprints.
+L’endpoint est celui observé par le pair : IP source et port source.
+La socket écoute sur un port fixe ; bindée en wildcard, l’IP source
+est obtenue via la table de routage pour la destination
+(`net.DialUDP`), combinée au port d’écoute. `-advertise`, s’il est
+configuré, remplace cet endpoint local pour les deux fingerprints.
 
-Un `recipient_id` entièrement nul est autorisé lorsque le destinataire n'est
-pas encore connu, notamment pour un premier `HELLO`.
-
-Les identifiants ne sont actuellement ni des clés publiques ni des identités
-cryptographiques. Dans une version ultérieure, ils deviendront des fingerprints de clés publiques.
-
-Sans `-advertise`, l'émetteur calcule `sender_id` depuis son endpoint local. Le
-récepteur le compare à l'adresse source observée : un NAT, un NAT 1:1 ou un
-port forwarding qui réécrit l'adresse casse alors le handshake. `-advertise`
-permet de déclarer l'endpoint public. Il n'existe actuellement ni découverte
-automatique d'adresse publique, ni relais.
+- `recipient_id` entièrement nul : autorisé si le destinataire n’est
+  pas encore connu, notamment pour un premier `HELLO`.
+- Ni clés publiques ni identités cryptographiques en v1 (voir
+  [Évolutions prévues](#évolutions-prévues)). Sans `-advertise`,
+  l’émetteur calcule `sender_id` depuis son endpoint local et le
+  récepteur le compare à la source observée : un NAT qui réécrit
+  l’adresse casse alors le handshake ; `-advertise` déclare l’endpoint
+  public. Ni découverte automatique ni relais pour l’instant.
 
 ## Checksum
 
@@ -166,12 +174,12 @@ Le checksum est calculé sur :
 header with checksum field zeroed || payload
 ```
 
-Le calcul couvre donc également `magic`, `version`, `type`, `flags`,
-`sender_id`, `recipient_id`, `timestamp`, `seq`, `nonce`, `payload_len` et le
-payload. Un changement de type ou de flags est donc détecté.
+Le calcul couvre donc aussi `magic`, `version`, `type`, `flags`,
+`sender_id`, `recipient_id`, `timestamp`, `seq`, `nonce`,
+`payload_len` et le payload : changer de type ou de flags est détecté.
 
-Le checksum est un contrôle d'intégrité et de déduplication. Ce n'est **pas**
-une authentification : il n'est pas lié à une clé. La signature et le chiffrement
+Contrôle d’intégrité et de déduplication uniquement — non lié à une
+clé, ce n’est **pas** une authentification. Signature et chiffrement
 viendront dans un format versionné ultérieur.
 
 ## Réception et validation
@@ -235,7 +243,7 @@ Le paquet complet (107 octets) est :
 
 ## Évolutions prévues
 
-Une version `2` pourra réutiliser le même header avec :
+Une version `2` pourra réutiliser le même header :
 
 - `sender_id`/`recipient_id` = fingerprints de clés publiques ;
 - `flags` avec un bit `encrypted` et un bit `signed` ;
@@ -243,6 +251,6 @@ Une version `2` pourra réutiliser le même header avec :
 - `MSG.payload` = ciphertext AEAD ;
 - clés publiques complètes échangées dans `HELLO`.
 
-Le checksum pourra alors devenir un tag d'authentification ou être conservé
-pour la déduplication, selon le protocole crypto retenu. Ce n'est pas encore
-implémenté ; v1 utilise uniquement le checksum SHA-256 et un nonce nul.
+Le checksum pourra alors devenir un tag d’authentification ou rester
+de la déduplication, selon le protocole crypto retenu. Non implémenté :
+v1 = SHA-256 seul, nonce nul.

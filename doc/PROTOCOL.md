@@ -13,20 +13,17 @@ UDP a été choisi pour le transport P2P pour quatre raisons principales :
 - **Traversée de NAT** : le hole punching UDP fonctionne sur la majorité des
   NAT, alors que l'ouverture simultanée TCP est mal supportée. C'est le
   véritable avantage d'UDP pour un mesh P2P.
-- **Pas de head-of-line blocking** : la perte d'un petit datagramme ne bloque
+- **Pas de blocage en tête de file** : la perte d'un petit datagramme ne bloque
   pas les messages suivants destinés à d'autres pairs.
 - **Messages courts** : une enveloppe tient dans 1252 octets, compatible avec
   un MTU IPv6 de 1300. Le format applicatif est déjà borné.
 
-TCP n'a pas été écarté pour des raisons de performances : 200 connexions TCP
-seraient triviales. Il a été écarté parce que la connectivité directe entre
-pairs derrière NAT est plus difficile, et parce que le projet privilégie un
-transport sans état par pair.
-
-UPnP ne change pas ce choix : une redirection de port est nécessaire pour le
-trafic entrant avec UDP comme avec TCP. Les échecs UPnP ne sont pas causés par
-UDP, et TCP ne les corrigerait pas. UDP garde en revanche une chance de
-fonctionner par hole punching quand UPnP échoue.
+TCP n’a pas été écarté pour ses performances — 200 connexions seraient
+triviales — mais parce que la connectivité directe entre pairs derrière
+NAT y est plus difficile, et parce que le projet privilégie un transport
+sans état par pair. UPnP ne change pas ce choix : la redirection est
+nécessaire en UDP comme en TCP, et TCP ne corrigerait pas ses échecs ;
+UDP garde en revanche le hole punching quand UPnP échoue.
 
 ## Comparaison TCP / UDP
 
@@ -37,7 +34,7 @@ fonctionner par hole punching quand UPnP échoue.
 | État par pair | Aucun socket dédié | Une connexion par pair | UDP simplifie le mesh, mais 200 TCP restent raisonnables |
 | Pertes | Aucune retransmission intégrée | Retransmission automatique | UDP doit gérer les pertes dans l'application |
 | Ordre | Non garanti | Garanti | UDP peut afficher les messages dans le désordre |
-| Head-of-line blocking | Aucun | Oui sur un flux | Peu gênant pour du chat court |
+| Blocage en tête de file | Aucun | Oui sur un flux | Peu gênant pour du chat court |
 | Congestion | À gérer par l'application | Contrôle intégré | UDP peut saturer si l'envoi n'est pas limité |
 | MTU | Enveloppe limitée | Flux sans limite applicative | Le format actuel est déjà adapté |
 | Maintien NAT | PING périodique | Keepalive applicatif aussi nécessaire | UDP n'évite pas complètement les connexions continues |
@@ -62,6 +59,41 @@ toutes les connexions réseau.
   message structurellement valide. TCP réduit l'usurpation hors chemin, mais ne
   remplace pas une authentification cryptographique.
 
+## Handshake et échange de pairs
+
+Le format des payloads `HELLO`/`HELLO_ACK` est dans
+[`FORMAT.md`](FORMAT.md) (`[mode][name_len][peer_count][name]`, mode
+`headless` avec `-headless`, `node` sinon) ; les fingerprints voyagent
+dans le header. Chaque nœud apprend nom, mode et nombre de pairs de
+l’autre.
+
+- Seul un `HELLO` peut ajouter un pair inconnu ; toute autre enveloppe
+  d’un émetteur inconnu reçoit un `REJECT` (`unknown_peer`). Un
+  `REJECT` reçu d’un pair connu déclenche un nouveau `HELLO`, au plus
+  une fois par seconde et par pair. Un nœud plein (**200 pairs**)
+  répond `REJECT` (`full`) et le demandeur retire l’entrée pending
+  sans réessayer.
+- Après chaque `PONG`, si le répondeur annonce strictement moins de
+  pairs que nous, on lui envoie `PEERS` : jusqu’à **50** adresses de
+  pairs connectés, triées par `peer_count` décroissant. Le récepteur
+  ignore les adresses connues, envoie un `HELLO` aux nouvelles et
+  répond `PEERS_ACK` (liste triée croissant, sans réponse ensuite).
+  Les pairs pending ne sont jamais annoncés ; un pair annonçant 200 ne
+  reçoit ni `PEERS` ni `PEERS_ACK`.
+
+## Vivacité
+
+Vérifiée toutes les secondes. Un pair sans enveloppe valide depuis un
+intervalle de ping reçoit un `PING` ; au-delà de **3 intervalles**
+sans activité, il est retiré et oublié. Seuls les pairs ayant terminé
+le handshake sont listés : une adresse de `-bootstrap` ou du
+formulaire reste invisible et reçoit un `HELLO` de rappel toutes les
+2 secondes, jusqu’à 3 tentatives (retrait en moins de 10 secondes).
+Toute enveloppe valide d’un pair connu rafraîchit son échéance ; un
+pair retiré qui reparle est d’abord refusé (`REJECT`), ce qui le pousse
+à refaire un `HELLO`. Le premier `PING` d’une période de silence est
+décalé d’un jitter aléatoire (5 secondes maximum).
+
 ## Fiabilité actuelle
 
 Le transport reste best-effort, mais l'application ajoute un retry borné :
@@ -76,6 +108,14 @@ Le transport reste best-effort, mais l'application ajoute un retry borné :
 - après la dernière tentative et un délai de grâce, `failed = 1` est persisté
   et un événement `message_failed` est publié ;
 - un ACK tardif remet `failed = 0` et le message repasse à `delivered = 1`.
+
+Stockage associé : un fichier SQLite par instance
+(`uchat_<port>.db` par défaut, WAL, `synchronous=NORMAL`,
+`busy_timeout` 30 s) portant `sender`, `recipient`, `message`,
+`checksum`, `raw_envelope`, `received_at`, `sent_at`, `delivered`,
+`failed`. Checksum non vide unique : une enveloppe déjà stockée est
+ignorée, mais son `MSG_ACK` est quand même renvoyé. Une base existante
+migre `timestamp` vers `received_at` et ajoute les colonnes manquantes.
 
 L'interface affiche :
 
@@ -117,11 +157,9 @@ messages en vol, puis éventuellement QUIC si l'ordre et le chiffrement doivent
 
 ## Verdict
 
-UDP est un bon choix pour le transport, le NAT traversal et le mesh sans état.
-Le retry borné couvre maintenant la perte et l'ACK perdu sans sacrifier le hole
-punching UDP. Ce n'est toujours pas une garantie de livraison : les retries
-sont bornés et l'ordre n'est pas garanti.
-
-TCP devient préférable si la livraison fiable et l'ordre priment, avec des
-pairs joignables ou relayés. QUIC devient préférable si fiabilité, ordre et
-chiffrement doivent être fournis par le transport sans abandonner UDP.
+UDP est un bon choix pour le transport, le NAT traversal et le mesh
+sans état ; le retry borné couvre perte et ACK perdu sans sacrifier le
+hole punching. Pas une garantie de livraison pour autant : retries
+bornés, ordre non garanti. TCP devient préférable si fiabilité et
+ordre priment (pairs joignables ou relayés) ; QUIC si fiabilité, ordre
+et chiffrement doivent venir du transport sans abandonner UDP.

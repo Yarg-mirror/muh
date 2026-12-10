@@ -19,11 +19,15 @@ Scénario :
   -upnp=false
 ```
 
-- `203.0.113.10` doit être remplacé par l'IP publique réelle du VPS ;
+- démarrer le VPS en premier : c’est l’observateur `-stun` des nœuds
+  domestiques ;
+- `203.0.113.10` doit être remplacé par l’IP publique réelle du VPS ;
 - `-advertise` doit utiliser le **port public** réellement exposé ;
-- `-upnp=false` évite la recherche UPnP inutile sur le VPS ;
-- si le VPS est dans un conteneur sans `--network host`, `-advertise` est
-  indispensable pour compenser le DNAT.
+- `-upnp=false` est indispensable ici : UPnP est tenté *après*
+  `-advertise` au démarrage et remplacerait l’endpoint déclaré en cas
+  de succès (voir [`STARTUP.md`](STARTUP.md)) ;
+- si le VPS est dans un conteneur sans `--network host`, `-advertise`
+  est indispensable pour compenser le DNAT.
 
 ### Maison 1
 
@@ -52,15 +56,18 @@ aussi `-bootstrap`.
 -advertise  >  UPnP  >  -stun  >  local endpoint
 ```
 
-Sur les nœuds domestiques :
+Sur les nœuds domestiques (sans `-advertise`) :
 
 1. UPnP est tenté en premier (activé par défaut) ;
-2. si le mapping réussit et que l'IP externe est publique, l'endpoint UPnP est
-   utilisé et `-stun` est ignoré ;
-3. si UPnP échoue, `-stun` interroge le VPS ;
-4. si les deux échouent, l'endpoint local est conservé.
+2. si le mapping réussit et que l’IP externe est publique, l’endpoint
+   UPnP est utilisé et `-stun` n’est pas tenté ;
+3. si UPnP échoue ou est refusé, `-stun` interroge le VPS et une
+   réponse valide fixe l’endpoint observé ;
+4. si les deux échouent, l’endpoint local est conservé.
 
-Le VPS répond aux requêtes `ENDPOINT_QUERY` sans flag supplémentaire.
+Le VPS répond aux requêtes `ENDPOINT_QUERY` sans flag supplémentaire ;
+chez lui, `-advertise` reste figé car `-upnp=false` et aucun `-stun`
+n’est passé. Ordre complet : [`STARTUP.md`](STARTUP.md).
 
 ## Connectivité attendue
 
@@ -111,7 +118,3 @@ Résultats :
 | Les maisons se voient mais ne se parlent pas | Mapping UPnP absent/invalide ou NAT restricted/symmetric. |
 | Un seul nœud domestique fonctionne | Conflit de port externe UPnP ou redirection manquante. |
 
-## Remarque
-
-UPnP peut ouvrir automatiquement un port UDP sur la box. Pour le désactiver,
-ajouter `-upnp=false` et configurer un port forwarding manuel.

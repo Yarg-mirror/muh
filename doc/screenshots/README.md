@@ -16,4 +16,5 @@ rouge = retry abandonné.
 | `docs-normal.png` | `/docs.html` en mode normal, avec les limites de déploiement. |
 | `peers-live.png` | `/peers.html` avec bob, carol et le nœud headless. Cette page de diagnostic garde tous les types de pairs. |
 
-Ces captures ne sont pas encore référencées dans la documentation utilisateur.
+`chat-live.png` et `peers-live.png` sont référencées dans le `README`
+racine ; les autres captures restent présentées ici.

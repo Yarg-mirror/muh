@@ -23,9 +23,10 @@
     <section class="card">
       <h2>Vue d'ensemble</h2>
       <p>
-        uchat est un chat pair-à-pair sur UDP. Chaque nœud stocke les messages
-        dans SQLite et, hors mode <code>-headless</code>, expose une API HTTP
-        et une interface web embarquée.
+        uchat est un chat pair-à-pair sur UDP. Chaque nœud stocke les
+        messages dans SQLite et, hors mode <code>-headless</code>, expose
+        une API HTTP et une interface web embarquée. Cette page n'est
+        servie qu'en mode normal (statique, sans JavaScript ni Swagger UI).
       </p>
       <table>
         <thead>
@@ -53,34 +54,45 @@
         </tbody>
       </table>
       <p class="note">
-        Cette page n'est servie qu'en mode normal. En <code>-api-only</code>,
-        toutes les routes hors <code>/api/</code> renvoient <code>404</code>,
-        y compris cette page. En <code>-headless</code>, aucun listener HTTP
-        n'est ouvert : ni l'API, ni cette page ne sont accessibles.
-        <code>-headless</code> et <code>-api-only</code> sont mutuellement
-        exclusifs. Cette page est statique, sans JavaScript et sans Swagger UI.
+        En <code>-api-only</code>, toute route hors <code>/api/</code>
+        renvoie <code>404</code>, y compris cette page. En
+        <code>-headless</code>, aucun listener HTTP n'est ouvert : ni
+        l'API ni cette page ne sont accessibles. <code>-headless</code> et
+        <code>-api-only</code> sont mutuellement exclusifs.
       </p>
     </section>
 
     <section class="card">
-      <h2>Contraintes communes</h2>
+      <h2>Règles communes et limites</h2>
       <ul>
-        <li>Les écritures (<code>POST</code>/<code>PUT</code>) exigent
-          <code>Content-Type: application/json</code> et un corps JSON valide.</li>
-        <li>Le corps HTTP est limité à 1 Mio.</li>
+        <li>Écritures (<code>POST</code>/<code>PUT</code>) : en-tête
+          <code>Content-Type: application/json</code> requis, corps JSON
+          valide (un seul objet), limité à {{MAX_BODY_MIB}} Mio.</li>
         <li>Aucun en-tête CORS permissif n'est envoyé.</li>
-        <li>Le serveur HTTP écoute sur <code>127.0.0.1</code> par défaut ;
-          utiliser <code>-web-addr 0.0.0.0</code> pour l'exposer au réseau.</li>
-        <li>La CSP autorise uniquement les scripts et styles servis par le nœud
-          lui-même.</li>
-        <li>Un message texte est limité à <code>{{BINARY_MAX_PAYLOAD}}</code> octets, la taille
-          maximale du payload d'une enveloppe UDP binaire.</li>
-        <li>Le nom d'un nœud est limité à {{MAX_NAME_SIZE}} octets UTF-8.</li>
-        <li>Un nœud mémorise au plus {{MAX_PEERS}} pairs UDP.</li>
-        <li>Les {{LOG_HISTORY_SIZE}} derniers événements de log sont conservés en mémoire.</li>
-        <li>Au plus {{MAX_EVENT_CLIENTS}} flux SSE simultanés sont acceptés ; le cinquième reçoit
-          <code>503</code>.</li>
+        <li>HTTP sur <code>127.0.0.1</code> par défaut ; exposer au réseau
+          avec <code>-web-addr 0.0.0.0</code>.</li>
+        <li>Sécurité : CSP stricte (scripts et styles du nœud uniquement, sans
+          <code>unsafe-inline</code>), <code>nosniff</code>,
+          <code>X-Frame-Options: DENY</code>,
+          <code>Referrer-Policy: no-referrer</code>.</li>
+        <li>Un message texte est limité au payload maximal d'une enveloppe
+          UDP binaire (<code>{{BINARY_MAX_PAYLOAD}}</code> octets, tableau
+          ci-dessous).</li>
       </ul>
+      <table>
+        <thead>
+          <tr><th>Élément</th><th>Valeur</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Enveloppe UDP sérialisée</td><td>{{MAX_MESSAGE_SIZE}} octets</td></tr>
+          <tr><td>En-tête binaire</td><td>{{BINARY_HEADER_SIZE}} octets</td></tr>
+          <tr><td>Payload UDP maximal</td><td>{{BINARY_MAX_PAYLOAD}} octets</td></tr>
+          <tr><td>Nom de nœud</td><td>{{MAX_NAME_SIZE}} octets UTF-8</td></tr>
+          <tr><td>Pairs mémorisés</td><td>{{MAX_PEERS}}</td></tr>
+          <tr><td>Messages par page (défaut / plafond)</td><td>{{DEFAULT_MESSAGES_LIMIT}} / {{MAX_MESSAGES_LIMIT}}</td></tr>
+          <tr><td>Logs conservés en mémoire</td><td>{{LOG_HISTORY_SIZE}}</td></tr>
+        </tbody>
+      </table>
     </section>
 
     <section class="card">
@@ -94,11 +106,11 @@
             <td><code>GET</code></td>
             <td><code>/api/v1/messages</code></td>
             <td>Liste des messages stockés. Paramètres optionnels
-              <code>limit</code> (défaut {{DEFAULT_MESSAGES_LIMIT}}, plafond {{MAX_MESSAGES_LIMIT}}),
-              <code>offset</code> (défaut 0) et <code>order</code>
-              (<code>asc</code> par défaut, <code>desc</code> pour les plus
-              récents d'abord).
-              Le champ <code>raw_envelope</code> n'est jamais exposé.</td>
+              <code>limit</code> (défaut {{DEFAULT_MESSAGES_LIMIT}}, plafond
+              {{MAX_MESSAGES_LIMIT}}), <code>offset</code> (défaut 0) et
+              <code>order</code> (<code>asc</code> par défaut,
+              <code>desc</code> pour les plus récents d'abord). Le champ
+              <code>raw_envelope</code> n'est jamais exposé.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
@@ -110,8 +122,8 @@
           <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
-            <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON, du plus ancien au
-              plus récent.</td>
+            <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON,
+              du plus ancien au plus récent.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
@@ -123,21 +135,19 @@
             <td><code>/api/v1/peer</code></td>
             <td>Ajoute un pair. Corps :
               <code>{"address":"127.0.0.1:34569"}</code>. Réponse :
-              <code>{"status":"added"}</code>. Une adresse invalide, le port
-              zéro, une adresse non spécifiée ou l'endpoint du nœud lui-même
-              renvoie <code>400</code>; un nœud complet renvoie
-              <code>409</code>.</td>
+              <code>{"status":"added"}</code>. Adresse invalide, port zéro,
+              adresse non spécifiée ou endpoint du nœud lui-même :
+              <code>400</code> ; nœud complet : <code>409</code>.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>
             <td><code>/api/v1/message</code></td>
             <td>Envoie un message à un pair connu. Corps :
               <code>{"address":"127.0.0.1:34569","message":"hello"}</code>.
-              Réponse : <code>{"status":"sent"}</code>. Une adresse invalide
-              renvoie <code>400</code>, un pair inconnu <code>404</code>.
-              Envoyer à un pair encore <em>pending</em> renvoie aussi
-              <code>200</code> : le message est stocké et renvoyé après le
-              handshake.</td>
+              Réponse : <code>{"status":"sent"}</code>. Adresse invalide :
+              <code>400</code> ; pair inconnu : <code>404</code>. Un pair
+              encore <em>pending</em> reçoit aussi <code>200</code> : le
+              message est stocké et renvoyé après le handshake.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
@@ -176,32 +186,27 @@ curl -X POST http://127.0.0.1:8080/api/v1/message \
     <section class="card">
       <h2>Flux SSE</h2>
       <p>
-        <code>GET /api/v1/events</code> renvoie d'abord un événement
-        <code>peers</code> complet, puis les changements en temps réel. Le
-        client se reconnecte automatiquement (<code>retry: 3000</code>) et
-        reçoit les événements manqués depuis son dernier ID (rejeu des
-        {{REPLAY_BUFFER_SIZE}} derniers événements), ou un nouveau <code>peers</code> complet
-        s'il est trop loin derrière ou à la première connexion. Un heartbeat
-        est envoyé toutes les {{EVENT_HEARTBEAT_S}} secondes.
+        <code>GET /api/v1/events</code> (<code>text/event-stream</code>) :
+        snapshot <code>peers</code> complet à l'ouverture, puis les
+        changements en temps réel. Reconnexion automatique
+        (<code>retry: 3000</code>) : si le <code>Last-Event-ID</code> est
+        encore dans l'historique conservé ({{REPLAY_BUFFER_SIZE}} derniers
+        événements), les événements manqués sont rejoués, sinon nouveau
+        snapshot complet — comme à la première connexion. Heartbeat toutes
+        les {{EVENT_HEARTBEAT_S}} secondes. Au-delà de {{MAX_EVENT_CLIENTS}}
+        flux simultanés, le suivant reçoit <code>503</code>.
       </p>
       <table>
         <thead>
           <tr><th>Événement</th><th>Charge utile</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>peers</code></td><td>Tableau complet des pairs ;
-            renvoyé à l'ouverture et après chaque retrait.</td></tr>
-          <tr><td><code>peer</code></td><td>Un pair ajouté ou dont le nom, le
-            mode, le nombre de pairs ou la latence a changé.</td></tr>
-          <tr><td><code>message</code></td><td>Objet message public, identique
-            à un élément de <code>/api/v1/messages</code>.</td></tr>
-          <tr><td><code>message_ack</code></td><td>
-            <code>{"checksum":"…","delivered":true}</code>.</td></tr>
-          <tr><td><code>message_failed</code></td><td>
-            <code>{"checksum":"…","delivered":false}</code>, après
-            épuisement des retries.</td></tr>
-          <tr><td><code>log</code></td><td>Entrée de log, identique à
-            <code>/api/v1/logs</code>.</td></tr>
+          <tr><td><code>peers</code></td><td>Tableau complet des pairs ; à l'ouverture et après chaque retrait.</td></tr>
+          <tr><td><code>peer</code></td><td>Un pair ajouté, ou dont le nom, le mode, le nombre de pairs ou la latence a changé.</td></tr>
+          <tr><td><code>message</code></td><td>Objet message public, identique à un élément de <code>/api/v1/messages</code>.</td></tr>
+          <tr><td><code>message_ack</code></td><td><code>{"checksum":"…","delivered":true}</code>.</td></tr>
+          <tr><td><code>message_failed</code></td><td><code>{"checksum":"…","delivered":false}</code>, après épuisement des retries.</td></tr>
+          <tr><td><code>log</code></td><td>Entrée de log, identique à <code>/api/v1/logs</code>.</td></tr>
           <tr><td><code>heartbeat</code></td><td><code>{}</code>.</td></tr>
         </tbody>
       </table>
@@ -220,41 +225,25 @@ data: {}</code></pre>
     </section>
 
     <section class="card">
-      <h2>Limites utiles</h2>
-      <table>
-        <thead>
-          <tr><th>Élément</th><th>Valeur</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Enveloppe UDP sérialisée</td><td>{{MAX_MESSAGE_SIZE}} octets</td></tr>
-          <tr><td>Nom de nœud</td><td>{{MAX_NAME_SIZE}} octets UTF-8</td></tr>
-          <tr><td>Pairs mémorisés</td><td>{{MAX_PEERS}}</td></tr>
-          <tr><td>Flux SSE simultanés</td><td>{{MAX_EVENT_CLIENTS}}</td></tr>
-          <tr><td>Corps HTTP</td><td>{{MAX_BODY_MIB}} Mio</td></tr>
-          <tr><td>Logs conservés</td><td>{{LOG_HISTORY_SIZE}}</td></tr>
-          <tr><td>Heartbeat SSE</td><td>{{EVENT_HEARTBEAT_S}} s</td></tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section class="card">
       <h2>Déploiement et limites</h2>
       <ul>
-        <li>UDP direct ou endpoint annoncé : pas de NAT traversal, hole
-          punching ni relais. Utiliser <code>-advertise ip:port</code> derrière
-          un NAT 1:1 ou un conteneur DNAT, UPnP (activé par défaut), ou
-          <code>-stun ip:port</code> pour demander son endpoint source à un
-          nœud uchat public. UPnP peut être désactivé avec
-          <code>-upnp=false</code>. Sans redirection entrante, les autres pairs
-          ne peuvent pas initier la connexion.</li>
+        <li>Endpoint public, au démarrage seulement et dans cet ordre :
+          <code>-advertise ip:port</code> appliqué en premier (NAT 1:1,
+          conteneur DNAT), puis UPnP — activé par défaut, désactivable par
+          <code>-upnp=false</code> — qui peut le remplacer, puis
+          <code>-stun ip:port</code> (endpoint source observé par un nœud
+          uchat public) seulement si UPnP n'a rien établi. Aucun de ces
+          mécanismes ne remplace un relais : sans redirection entrante, les
+          autres pairs ne peuvent pas initier la connexion. Détail :
+          documentation du dépôt, <code>doc/STARTUP.md</code>.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
-        <li>Pas de chiffrement ni d'authentification ; le checksum protège
-          seulement l'intégrité.</li>
+        <li>Pas de chiffrement ni d'authentification ; le checksum ne
+          protège que l'intégrité et le dédoublonnage.</li>
         <li>Messages et logs non purgés : prévoir rétention, disque et
           sauvegardes.</li>
         <li><code>-headless</code> n'expose ni HTTP ni endpoint de santé.</li>
-        <li>Pas de rate limiting ni de liste d'accès : filtrer le port UDP au
-          pare-feu.</li>
+        <li>Pas de rate limiting ni de liste d'accès : filtrer le port UDP
+          au pare-feu.</li>
       </ul>
     </section>
   </main>
