@@ -23,7 +23,7 @@ Trois passes suffisent :
   avec `encoding/binary.BigEndian`.
 - Taille totale maximale : **1252 octets**, pour tenir dans un MTU 1300 avec
   IPv6 (`1252 + 8 UDP + 40 IPv6 = 1300`).
-- Payload maximal : **1150 octets** (`1252 - 102`).
+- Payload maximal : **1150 octets** (`1252 - 102`) pour une enveloppe non signée ; **1086 octets** pour une enveloppe signée (trailer de 64 octets inclus dans les 1252).
 - Les paquets plus petits que le header, plus gros que 1252, ou dont le header
   est invalide sont ignorés.
 
@@ -96,9 +96,9 @@ rejeté : il n'y a pas de forme non signée acceptée.
 
 ### `MSG`
 
-Le payload est le texte brut UTF-8, sans échappement JSON. Un message de 1
-octet donne donc un paquet de 103 octets, et 1150 octets de texte donnent
-1252 octets.
+Le payload est le texte brut UTF-8, sans échappement JSON. Un `MSG`
+signé de 1 octet donne un paquet de 167 octets (102 header + 1 texte +
+64 signature), et 1086 octets de texte donnent les 1252 octets maximaux.
 
 ### `PONG`
 

@@ -38,7 +38,7 @@ UDP garde en revanche le hole punching quand UPnP échoue.
 | Congestion | À gérer par l'application | Contrôle intégré | UDP peut saturer si l'envoi n'est pas limité |
 | MTU | Enveloppe limitée | Flux sans limite applicative | Le format actuel est déjà adapté |
 | Maintien NAT | PING périodique | Keepalive applicatif aussi nécessaire | UDP n'évite pas complètement les connexions continues |
-| Sécurité | Spoofing source plus simple | Handshake plus difficile à usurper | Le checksum n'est pas une authentification ; les deux ont besoin de chiffrement |
+| Sécurité | Spoofing source plus simple | Handshake plus difficile à usurper | Les enveloppes sont signées Ed25519 ; le chiffrement reste à faire |
 
 Le PING par défaut est de **25 secondes** (minimum 15 secondes). Il sert à la
 fois à la vivacité, au RTT et au maintien des mappings NAT. Un mapping UDP
@@ -54,21 +54,27 @@ toutes les connexions réseau.
   mais le réseau peut dupliquer un paquet.
 - **Congestion** : aucun contrôle de débit intégré ; il faut limiter les
   messages en vol.
-- **Authenticité** : le checksum SHA-256 détecte une corruption, pas une
-  usurpation. Un attaquant capable de forger une source UDP peut injecter un
-  message structurellement valide. TCP réduit l'usurpation hors chemin, mais ne
-  remplace pas une authentification cryptographique.
+- **Authenticité** : chaque enveloppe (sauf découverte d'endpoint) est
+  signée Ed25519 et vérifiée avec la clé apprise du pair ; un attaquant
+  sans la clé privée ne peut pas forger un message valide, même en
+  usurpant la source UDP. Restent : l'usurpation au tout premier contact
+  (TOFU, avant qu'une clé soit apprise) et le rejeu d'une enveloppe
+  signée capturée. Le contenu reste en clair (pas de chiffrement).
 
 ## Handshake et échange de pairs
 
 Le format des payloads `HELLO`/`HELLO_ACK` est dans
-[`FORMAT.md`](FORMAT.md) (`[mode][name_len][peer_count][name]`, mode
-`headless` avec `-headless`, `node` sinon) ; les fingerprints voyagent
-dans le header. Chaque nœud apprend nom, mode et nombre de pairs de
-l’autre.
+[`FORMAT.md`](FORMAT.md) (`[mode][name_len][peer_count][name][pubkey]`, mode
+`headless` avec `-headless`, `node` sinon) ; les fingerprints de clés
+voyagent dans le header. Chaque nœud apprend nom, mode, nombre de pairs
+et clé publique Ed25519 de l'autre (vérifiée par la signature du HELLO,
+premier usage puis épinglée : une autre clé pour le même endpoint est
+rejetée).
 
-- Seul un `HELLO` peut ajouter un pair inconnu ; toute autre enveloppe
-  d’un émetteur inconnu reçoit un `REJECT` (`unknown_peer`). Un
+- Seul un `HELLO` signé peut ajouter un pair inconnu ; toute autre
+  enveloppe signée d’un émetteur sans clé apprise reçoit un `REJECT`
+  signé (`unknown_peer`) qui déclenche son `HELLO`, et une enveloppe non
+  signée est droppée sans réponse. Un
   `REJECT` reçu d’un pair connu déclenche un nouveau `HELLO`, au plus
   une fois par seconde et par pair. Un nœud plein (**200 pairs**)
   répond `REJECT` (`full`) et le demandeur retire l’entrée pending
@@ -143,8 +149,8 @@ nouvel envoi explicite.
 - Il n'y a pas encore de fenêtre par pair : un pair très sollicité peut
   recevoir plusieurs retries rapprochés.
 - Pas de NACK : un trou de séquence ne déclenche pas de renvoi ciblé.
-- Pas d'authentification cryptographique : le checksum ne protège pas contre
-  l'usurpation.
+- Pas de chiffrement : les messages sont signés mais en clair. Pas de
+  protection anti-rejeu au-delà du dédoublonnage par checksum.
 
 Prochaines étapes possibles : séquence par pair et colonne `seq`, fenêtre de
 messages en vol, puis éventuellement QUIC si l'ordre et le chiffrement doivent

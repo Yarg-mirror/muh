@@ -75,9 +75,8 @@
           <code>unsafe-inline</code>), <code>nosniff</code>,
           <code>X-Frame-Options: DENY</code>,
           <code>Referrer-Policy: no-referrer</code>.</li>
-        <li>Un message texte est limité au payload maximal d'une enveloppe
-          UDP binaire (<code>{{BINARY_MAX_PAYLOAD}}</code> octets, tableau
-          ci-dessous).</li>
+        • Un message texte est limité au payload maximal d'une enveloppe signée ({{BINARY_MAX_SIGNED_PAYLOAD}} octets, tableau ci-dessous).
+        
       </ul>
       <table>
         <thead>
@@ -241,8 +240,8 @@ data: {}</code></pre>
           le retirent immédiatement. Sans ce signal (crash, perte du
           datagramme), le retrait se fait par le timeout de vivacité.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
-        <li>Pas de chiffrement ni d'authentification ; le checksum ne
-          protège que l'intégrité et le dédoublonnage.</li>
+        • Pas de chiffrement : messages authentifiés par signature Ed25519
+          du pair, mais en clair ; le checksum ne sert qu'à l'intégrité et au dédoublonnage.
         <li>Messages et logs non purgés : prévoir rétention, disque et
           sauvegardes.</li>
         <li><code>-headless</code> n'expose ni HTTP ni endpoint de santé.</li>

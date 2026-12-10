@@ -182,24 +182,28 @@ derniers événements en mémoire, toujours aussi sur stderr.
 
 ## Données et limites
 
-Chaque instance a sa base SQLite (`uchat_<port>.db` à côté du binaire
-par défaut, WAL, `synchronous=NORMAL`, `busy_timeout` 30 s) ; les
-messages ne sont jamais purgés — surveiller le disque. À connaître
-avant de déployer :
+Chaque instance a sa base SQLite (`uchat_PORT.db` à côté du binaire
+par défaut, WAL, `synchronous=NORMAL`, `busy_timeout` 30 s) et sa paire
+de clés Ed25519 (`uchat_PORT.db.key` seed base64 0600, `uchat_PORT.db.pub`
+base64) dans le même dossier : sauvegarder le `.key` avec la base, sa
+perte signifie une nouvelle identité. Les messages ne sont jamais
+purgés — surveiller le disque. À connaître avant de déployer :
 
-- **NAT** : `sender_id` est le fingerprint de l’endpoint local ; un
-  NAT qui réécrit l’adresse casse le handshake. Joignable = redirection
-  manuelle ou UPnP réussie, NAT 1:1/full-cone, ou IPv6 public ;
+- **NAT** : l'identité d'un pair est le fingerprint de sa clé publique,
+  donc un NAT qui réécrit l'adresse ne casse pas l'authentification ;
+  mais joindre un nœud derrière NAT demande toujours une redirection
+  manuelle ou UPnP réussie, un NAT 1:1/full-cone ou un IPv6 public ;
   CGNAT, double NAT et NAT symmetric restent bloquants sans
-  redirection sur chaque équipement. Aucun relais n’est implémenté.
+  redirection sur chaque équipement. Aucun relais n'est implémenté.
 - **Découverte unique** : `-stun` et UPnP agissent au démarrage
   (bail UPnP permanent, supprimé à l’arrêt) ; aucun rafraîchissement
   si le mapping NAT change.
 - **Bootstrap unique** : un pair absent, plein ou brièvement
   indisponible au démarrage est oublié ; pas de re-bootstrap.
-- **Pas de chiffrement ni d’authentification** : le SHA-256 détecte
-  corruption et doublons, ne protège ni confidentialité ni identité.
-  Ne pas transmettre de données sensibles.
+- **Pas de chiffrement** : les messages sont authentifiés (signature
+  Ed25519 vérifiée du pair) mais circulent en clair ; le SHA-256 ne sert
+  qu'à l'intégrité et au dédoublonnage. Ne pas transmettre de données
+  sensibles.
 - **Stockage non borné** : messages et logs jamais purgés (voir
   ci-dessus).
 - **Pas de supervision HTTP en `-headless`** : aucun endpoint de
@@ -213,8 +217,9 @@ avant de déployer :
 ## Comment ça marche
 
 Un seul format filaire : header fixe de **102 octets** big-endian +
-payload (max **1150 octets**, enveloppe max **1252**, MTU IPv6 1300),
-checksum SHA-256, signature `UCHT` obligatoire. Handshake `HELLO`,
+payload (max **1086 octets** en enveloppe signée, enveloppe max **1252**,
+MTU IPv6 1300), checksum SHA-256, magic `UCHT` obligatoire, enveloppes
+signées Ed25519 (sauf découverte d'endpoint). Handshake `HELLO`,
 vivacité `PING`/`PONG`, messages acquittés avec retry borné
 (2 s/4 s/8 s, 3 retransmissions), découverte de pairs par listes
 `PEERS` (50 adresses max, plafond de 200 pairs) ; à l’arrêt, un

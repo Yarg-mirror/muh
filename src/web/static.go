@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	_ "embed"
 	"html"
 	"net/http"
@@ -42,6 +43,7 @@ func inject(raw []byte, name string) []byte {
 		{"{{MAX_MESSAGE_SIZE}}", strconv.Itoa(server.MaxMessageSize)},
 		{"{{BINARY_HEADER_SIZE}}", strconv.Itoa(envelope.BinaryHeaderSize)},
 		{"{{BINARY_MAX_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxPayload)},
+		{"{{BINARY_MAX_SIGNED_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxSize - envelope.BinaryHeaderSize - ed25519.SignatureSize)},
 		{"{{MAX_NAME_SIZE}}", strconv.Itoa(envelope.MaxNameSize)},
 		{"{{MAX_PEERS}}", strconv.Itoa(server.MaxPeers)},
 		{"{{MAX_MESSAGES_LIMIT}}", strconv.Itoa(maxMessagesLimit)},
