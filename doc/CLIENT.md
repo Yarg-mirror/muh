@@ -1,0 +1,80 @@
+# Lancer un nœud client
+
+Un nœud client est le poste d’un utilisateur : il rejoint le mesh,
+discute dans l’interface web embarquée et stocke ses messages en
+local dans SQLite. Pour un point d’ancrage permanent, voir au
+contraire [`SERVER.md`](SERVER.md).
+
+## Lancement type
+
+```bash
+make build
+./bin/uchat -name alice -bootstrap 203.0.113.10:34900
+```
+
+Ouvrez ensuite `http://127.0.0.1:8080` : ajoutez un pair dans la barre
+latérale (adresse `ip:port`, bouton « Ajouter » — ou `POST
+/api/v1/peer`, voir le `README`), sélectionnez-le et écrivez dans le
+composer. Sans `-bootstrap`, le nœud démarre seul et l’ajout à chaud
+par la sidebar suffit.
+
+Plusieurs clients sur la même machine : un port UDP **et** un port web
+distincts par instance — exemple complet (trois nœuds locaux) dans le
+[Démarrage rapide](../README.md#démarrage-rapide) du `README`.
+
+## Paramètres utiles
+
+| Paramètre | Rôle ici |
+|---|---|
+| `-name` | votre nom affiché aux pairs (aléatoire de 16 caractères par défaut, 16 octets UTF-8 max) |
+| `-port` | port UDP d’écoute (distinct si plusieurs instances sur la même machine) |
+| `-web-port` | port web (distinct par instance locale ; défaut `8080`) |
+| `-web-addr` | écoute HTTP, `127.0.0.1` par défaut — `0.0.0.0` expose l’API et l’interface à tout le réseau, sans authentification |
+| `-bootstrap ip:port,…` | pairs de départ, séparés par des virgules ou des espaces |
+| `-db chemin` | base SQLite (par défaut `uchat_<port>.db` à côté du binaire) |
+| `-log-level debug` | à activer en cas de problème de connexion (reloguer ensuite en `info`) |
+| `-advertise` / `-stun` / `-upnp` | être joignable depuis l’extérieur — voir ci-dessous |
+
+Table complète des options : [`../README.md`](../README.md#options).
+
+## Sortir vers les pairs, ou être joignable ?
+
+Deux cas très différents :
+
+- **Sortir seulement** (vous initiez les connexions) : `-bootstrap`
+  vers un pair joignable suffit, aucun port à ouvrir chez vous. C’est
+  le cas ordinaire d’un client derrière une box.
+- **Être joignable** (un pair peut initier vers vous) : il faut que
+  votre port UDP soit redirigé sur la box. UPnP est tenté par défaut
+  au démarrage et peut créer ce mapping sur un réseau simple ;
+  sinon, redirection manuelle du port UDP sur la box (sur les deux
+  équipements en double NAT). `-advertise ip:port` déclare un endpoint
+  public connu ; `-stun ip:port` le découvre via un nœud uchat
+  joignable — mais `-stun` n’ouvre aucun port et ne connecte pas :
+  `-bootstrap` reste nécessaire.
+
+Dans les deux cas, l’ordre d’essai au démarrage est `-advertise`,
+puis UPnP (qui peut remplacer l’endpoint annoncé), puis `-stun`,
+sinon l’endpoint local — séquence complète dans
+[`STARTUP.md`](STARTUP.md).
+
+## Au quotidien
+
+- **Pastilles des messages sortants** : verte = livré, orange = retry
+  en cours, rouge = retry abandonné.
+- **Pages** : `/` chat, `/peers.html` pairs, `/logs.html` journaux,
+  `/docs.html` API — interface en français selon la langue du
+  navigateur.
+- **Arrêt** : `Ctrl+C` ou `SIGTERM` envoient un `GOODBYE` à tous vos
+  pairs connectés, qui vous retirent immédiatement ; un `kill -9`
+  laisse le timeout de vivacité (~75 s par défaut) décider.
+- **Données locales** : messages et logs ne sont jamais purgés —
+  surveillez le disque (voir les limites dans le `README`).
+
+## Vérifier et dépanner
+
+- `curl http://127.0.0.1:8080/api/v1/peers` : vos pairs connectés.
+- Pair listé mais message non livré : problème de redirection/NAT
+  entrante (voir la table de dépannage d’[`EXAMPLE.md`](EXAMPLE.md)).
+- Problème persistant : relancez avec `-log-level debug` et regardez
+  les journaux de démarrage (`stderr` ou page `/logs.html`).

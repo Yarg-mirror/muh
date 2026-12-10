@@ -242,6 +242,8 @@ fois, dans le document indiqué :
 
 | Objectif | Lire |
 |---|---|
+| Lancer un nœud serveur (ancrage joignable, VPS) | [`doc/SERVER.md`](doc/SERVER.md) |
+| Lancer un nœud client (poste utilisateur, web) | [`doc/CLIENT.md`](doc/CLIENT.md) |
 | Déployer (VPS + nœuds domestiques, vérification, dépannage) | [`doc/EXAMPLE.md`](doc/EXAMPLE.md) |
 | Comprendre le choix de l’endpoint public | [`doc/STARTUP.md`](doc/STARTUP.md) |
 | Comprendre le transport (pourquoi UDP, fiabilité, limites) | [`doc/PROTOCOL.md`](doc/PROTOCOL.md) |
@@ -249,6 +251,7 @@ fois, dans le document indiqué :
 | Contribuer au cycle de vie JS/SSE du navigateur | [`doc/JS-SSE-CHECKLIST.md`](doc/JS-SSE-CHECKLIST.md) |
 | Voir les captures de l’interface | [`doc/screenshots/README.md`](doc/screenshots/README.md) |
 
-Ordre de découverte conseillé : `EXAMPLE` (pratique) → `STARTUP` →
-`PROTOCOL` → `FORMAT` (référence). La page `/docs.html` embarquée
+Ordre de découverte conseillé : `CLIENT` ou `SERVER` (selon votre
+profil) → `EXAMPLE` (pratique) → `STARTUP` → `PROTOCOL` → `FORMAT`
+(référence). La page `/docs.html` embarquée
 résume aussi l’API côté utilisateur.
