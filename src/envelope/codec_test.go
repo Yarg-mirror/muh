@@ -234,3 +234,16 @@ func TestEndpointDiscoveryPayloads(t *testing.T) {
 		t.Fatal("reply without endpoint must not decode")
 	}
 }
+
+func TestSignedEnvelopeOverMaxSizeRejected(t *testing.T) {
+	env := &Envelope{Type: HELLO, Flags: FlagsSigned, Payload: make([]byte, 1100)}
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	data = append(data, make([]byte, 64)...)
+	decoded := &Envelope{}
+	if err := decoded.UnmarshalBinary(data); err == nil {
+		t.Fatal("signed envelope over BinaryMaxSize must not decode")
+	}
+}

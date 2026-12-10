@@ -204,6 +204,9 @@ func validatePayloadLength(data []byte, payloadLen int) error {
 	if data[offFlags]&FlagsSigned != 0 {
 		want += signatureSize
 	}
+	if want-BinaryMaxSize > 0 {
+		return fmt.Errorf("binary envelope exceeds max size %d", BinaryMaxSize)
+	}
 	if len(data) != want {
 		return fmt.Errorf("binary envelope length %d does not match payload %d",
 			len(data), payloadLen)
