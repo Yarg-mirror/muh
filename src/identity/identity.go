@@ -1,5 +1,7 @@
 // Package identity gère la clé Ed25519 durable d'un nœud : génération,
-// persistance du seed (0600), chargement et signature/vérification.
+// persistance en paire de fichiers base64 (
+// base.key = base64 du seed privé (0600), base.pub = base64 de la clé publique (0644)),
+// chargement avec vérification de la paire, signature et vérification.
 // L'identité publique d'un nœud est ID(), dérivée de sa clé publique.
 package identity
 
@@ -8,14 +10,19 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// keyFilePerm restreint le fichier de clé au seul propriétaire du nœud.
+// keyFilePerm restreint le fichier de clé privée au seul propriétaire.
 const keyFilePerm = 0o600
+
+// pubFilePerm laisse la clé publique lisible par tous : elle n'est pas secrète.
+const pubFilePerm = 0o644
 
 // Identity est une paire de clés Ed25519. La clé privée ne quitte jamais le package.
 type Identity struct {
@@ -33,7 +40,7 @@ func Generate() (*Identity, error) {
 }
 
 // fromSeed reconstruit une identité depuis un seed Ed25519 de 32 octets,
-// le format stocké dans le fichier de clé.
+// le format décodé depuis le fichier .key en base64.
 func fromSeed(seed []byte) (*Identity, error) {
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("identity seed must be %d bytes, got %d", ed25519.SeedSize, len(seed))
@@ -42,58 +49,113 @@ func fromSeed(seed []byte) (*Identity, error) {
 	return &Identity{private: priv, public: priv.Public().(ed25519.PublicKey)}, nil
 }
 
-// Load lit le seed depuis path. Tout fichier absent, tronqué ou trop long
-// est une erreur : jamais de régénération silencieuse.
-func Load(path string) (*Identity, error) {
-	data, err := os.ReadFile(path)
+// keyPath et pubPath dérivent les deux fichiers de la paire depuis base :
+// Load, Save et LoadOrCreate ne prennent que cette base, sans extension.
+func keyPath(base string) string { return base + ".key" }
+func pubPath(base string) string { return base + ".pub" }
+
+// Load reconvertit la paire base64 (base.key, base.pub) en identité :
+// le seed décodé reconstruit la clé privée, et la clé publique du .pub
+// doit être exactement celle dérivée du seed, sinon erreur.
+func Load(base string) (*Identity, error) {
+	id, err := loadKey(keyPath(base))
 	if err != nil {
-		return nil, fmt.Errorf("load identity %s: %w", path, err)
+		return nil, err
 	}
-	id, err := fromSeed(data)
+	pub, err := loadPub(pubPath(base))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(pub, id.public) {
+		return nil, fmt.Errorf("load identity %s: public key in .pub does not match .key", base)
+	}
+	return id, nil
+}
+
+func loadKey(path string) (*Identity, error) {
+	seed, err := decodeBase64File(path)
+	if err != nil {
+		return nil, err
+	}
+	id, err := fromSeed(seed)
 	if err != nil {
 		return nil, fmt.Errorf("load identity %s: %w", path, err)
 	}
 	return id, nil
 }
 
-// LoadOrCreate charge l'identité depuis path, ou en génère une nouvelle
-// et la persiste si le fichier n'existe pas encore.
-func LoadOrCreate(path string) (*Identity, error) {
-	id, err := Load(path)
-	if err == nil {
+func loadPub(path string) (ed25519.PublicKey, error) {
+	pub, err := decodeBase64File(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(pub) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("load identity %s: public key must be %d bytes, got %d", path, ed25519.PublicKeySize, len(pub))
+	}
+	return ed25519.PublicKey(pub), nil
+}
+
+func decodeBase64File(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("load identity %s: %w", path, err)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return nil, fmt.Errorf("load identity %s: invalid base64: %w", path, err)
+	}
+	return decoded, nil
+}
+
+// LoadOrCreate charge la paire depuis base, ou génère et persiste une
+// nouvelle paire si aucun des deux fichiers n'existe. Une paire à moitié
+// présente ou corrompue est une erreur, jamais une régénération.
+func LoadOrCreate(base string) (*Identity, error) {
+	if !exists(keyPath(base)) && !exists(pubPath(base)) {
+		id, err := Generate()
+		if err != nil {
+			return nil, err
+		}
+		if err := Save(id, base); err != nil {
+			return nil, err
+		}
 		return id, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	id, err = Generate()
-	if err != nil {
-		return nil, err
-	}
-	if err := Save(id, path); err != nil {
-		return nil, err
-	}
-	return id, nil
+	return Load(base)
 }
 
-// Save persiste le seed de id dans path (perm 0600) via un fichier
-// temporaire renommé : un crash pendant l'écriture ne laisse pas
-// de clé tronquée à la place de l'ancienne.
-func Save(id *Identity, path string) error {
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// Save écrit la paire base64 de id sous base.key (seed privé, 0600) et
+// base.pub (clé publique, 0644), chacune via un temporaire renommé :
+// un crash pendant l'écriture ne laisse pas de fichier tronqué.
+func Save(id *Identity, base string) error {
 	if id == nil {
 		return errors.New("save identity: nil identity")
 	}
+	keyData := append([]byte(base64.StdEncoding.EncodeToString(id.private.Seed())), '\n')
+	if err := writeAtomic(keyPath(base), keyData, keyFilePerm); err != nil {
+		return err
+	}
+	pubData := append([]byte(base64.StdEncoding.EncodeToString(id.public)), '\n')
+	return writeAtomic(pubPath(base), pubData, pubFilePerm)
+}
+
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
 	if err != nil {
 		return fmt.Errorf("save identity %s: %w", path, err)
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	if err := tmp.Chmod(keyFilePerm); err != nil {
+	if err := tmp.Chmod(perm); err != nil {
 		tmp.Close()
 		return fmt.Errorf("save identity %s: %w", path, err)
 	}
-	if _, err := tmp.Write(id.private.Seed()); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return fmt.Errorf("save identity %s: %w", path, err)
 	}
