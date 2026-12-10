@@ -35,7 +35,7 @@ Trois nœuds sur la même machine — chacun a son port web :
 |---|---|
 | ![Chat uchat](doc/screenshots/chat-live.png) | ![Pairs uchat](doc/screenshots/peers-live.png) |
 
-Captures du 2026-12-07 (Chromium headless, interface en français) —
+Captures du 2026-12-10 (Chromium headless, interface en français) —
 voir [`doc/screenshots/README.md`](doc/screenshots/README.md) pour les
 autres vues. Pastille verte : livré ; orange : retry en cours ;
 rouge : retry abandonné.
