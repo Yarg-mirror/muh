@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
 )
@@ -32,43 +33,83 @@ func waitPeerInfo(t *testing.T, srv *server.Server, name, mode string) {
 	}
 }
 
+// forgedPeer is a raw UDP peer with its own identity, signing every
+// envelope it sends to srv like a real node would.
+type forgedPeer struct {
+	conn    *net.UDPConn
+	address string
+	id      *identity.Identity
+	srv     *server.Server
+}
+
+func (p *forgedPeer) write(t *testing.T, env *envelope.Envelope) {
+	t.Helper()
+	env.SenderID = p.id.ID()
+	env.RecipientID = p.srv.ID()
+	env.Flags |= envelope.FlagsSigned
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal forged envelope: %v", err)
+	}
+	data = append(data, p.id.Sign(data)...)
+	dst, err := net.ResolveUDPAddr("udp", serverAddress(p.srv))
+	if err != nil {
+		t.Fatalf("resolve server: %v", err)
+	}
+	if _, err := p.conn.WriteToUDP(data, dst); err != nil {
+		t.Fatalf("write forged envelope: %v", err)
+	}
+}
+
 // handshakePeer connects srv to a fresh UDP peer and completes the HELLO.
 func handshakePeer(t *testing.T, srv *server.Server, name string, peerCount int) string {
 	t.Helper()
-	_, address := handshakePeerConn(t, srv, name, peerCount)
-	return address
+	return handshakePeerConn(t, srv, name, peerCount).address
 }
 
-func handshakePeerConn(t *testing.T, srv *server.Server, name string, peerCount int) (*net.UDPConn, string) {
+func handshakePeerConn(t *testing.T, srv *server.Server, name string, peerCount int) *forgedPeer {
 	t.Helper()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatalf("listen peer: %v", err)
 	}
 	t.Cleanup(func() { conn.Close() })
-
-	address := conn.LocalAddr().String()
-	if err := srv.Connect(address); err != nil {
-		t.Fatalf("Connect(%s): %v", address, err)
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate forged identity: %v", err)
 	}
-	payload, err := envelope.EncodeHello(server.ModeNode, name, peerCount, nil)
+	peer := &forgedPeer{conn: conn, address: conn.LocalAddr().String(), id: id, srv: srv}
+	if err := srv.Connect(peer.address); err != nil {
+		t.Fatalf("Connect(%s): %v", peer.address, err)
+	}
+	payload, err := envelope.EncodeHello(server.ModeNode, name, peerCount, id.PublicKey())
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
-	env := &envelope.Envelope{Type: envelope.HELLO, Payload: payload}
-	env.SenderID = envelope.Fingerprint(address)
-	raw, err := env.MarshalBinary()
+	peer.write(t, &envelope.Envelope{Type: envelope.HELLO, Payload: payload})
+	return peer
+}
+
+func forgedIdentity(t *testing.T) *identity.Identity {
+	t.Helper()
+	id, err := identity.Generate()
 	if err != nil {
-		t.Fatalf("marshal hello: %v", err)
+		t.Fatalf("generate forged identity: %v", err)
 	}
-	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
+	return id
+}
+
+// signEnvelope signs env with id like a real node sending to recipientID.
+func signEnvelope(t *testing.T, id *identity.Identity, env *envelope.Envelope, recipientID [16]byte) []byte {
+	t.Helper()
+	env.SenderID = id.ID()
+	env.RecipientID = recipientID
+	env.Flags |= envelope.FlagsSigned
+	data, err := env.MarshalBinary()
 	if err != nil {
-		t.Fatalf("resolve server: %v", err)
+		t.Fatalf("marshal signed envelope: %v", err)
 	}
-	if _, err := conn.WriteToUDP(raw, dst); err != nil {
-		t.Fatalf("send hello: %v", err)
-	}
-	return conn, address
+	return append(data, id.Sign(data)...)
 }
 
 func drainConn(conn *net.UDPConn) {
@@ -84,26 +125,13 @@ func drainConn(conn *net.UDPConn) {
 	conn.SetReadDeadline(time.Time{})
 }
 
-func sendPeerList(t *testing.T, conn *net.UDPConn, srv *server.Server,
-	address string, typ envelope.EnvelopeType, total int, addrs []*net.UDPAddr) {
+func sendPeerList(t *testing.T, peer *forgedPeer, typ envelope.EnvelopeType, total int, addrs []*net.UDPAddr) {
 	t.Helper()
 	payload, err := envelope.EncodePeerList(total, addrs)
 	if err != nil {
 		t.Fatalf("encode peer list: %v", err)
 	}
-	env := &envelope.Envelope{Type: typ, Payload: payload}
-	env.SenderID = envelope.Fingerprint(address)
-	raw, err := env.MarshalBinary()
-	if err != nil {
-		t.Fatalf("marshal peer list: %v", err)
-	}
-	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
-	if err != nil {
-		t.Fatalf("resolve server: %v", err)
-	}
-	if _, err := conn.WriteToUDP(raw, dst); err != nil {
-		t.Fatalf("send peer list: %v", err)
-	}
+	peer.write(t, &envelope.Envelope{Type: typ, Payload: payload})
 }
 
 type senderRecorder struct {

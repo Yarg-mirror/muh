@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -139,21 +140,25 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	}
 	defer conn.Close()
 
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, nil)
+	bobID, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate bob identity: %v", err)
+	}
+	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, bobID.PublicKey())
 	if err != nil {
 		t.Fatalf("encode HELLO: %v", err)
 	}
 	env := envelope.New(envelope.HELLO)
 	env.Payload = payload
-	env.SenderID = envelope.Fingerprint(conn.LocalAddr().String())
+	env.SenderID = bobID.ID()
+	env.RecipientID = srv.ID()
+	env.Flags |= envelope.FlagsSigned
 	data, err := env.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal HELLO: %v", err)
 	}
-	dst := &net.UDPAddr{
-		IP:   net.IPv4(127, 0, 0, 1),
-		Port: srv.Conn.LocalAddr().(*net.UDPAddr).Port,
-	}
+	data = append(data, bobID.Sign(data)...)
+	dst := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: srv.Conn.LocalAddr().(*net.UDPAddr).Port}
 	if _, err := conn.WriteToUDP(data, dst); err != nil {
 		t.Fatalf("write HELLO: %v", err)
 	}

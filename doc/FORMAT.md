@@ -45,7 +45,7 @@ Trois passes suffisent :
 | 70 | 32 | `checksum` | SHA-256 binaire |
 | 102 | … | `payload` | `payload_len` octets |
 
-Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`, plus 64 octets de trailer de signature si le bit `signed` est positionné. La signature Ed25519 porte sur les octets précédant le trailer (header complet, checksum inclus, puis payload), avec la clé privée correspondant à la clé publique annoncée — seuls `HELLO`/`HELLO_ACK` sont signés à ce jour.
+Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`, plus 64 octets de trailer de signature si le bit `signed` est positionné. La signature Ed25519 porte sur les octets précédant le trailer (header complet, checksum inclus, puis payload), avec la clé privée correspondant à la clé publique annoncée (`HELLO`/`HELLO_ACK`) ou apprise lors du handshake (tous les autres types). Tous les types sont signés sauf `ENDPOINT_QUERY`/`ENDPOINT_REPLY`, échangés avant tout handshake ; une enveloppe non signée d'un autre type est rejetée.
 
 ## Types
 
@@ -91,9 +91,8 @@ signée avec la clé privée correspondante : le récepteur vérifie la
 signature avec la clé annoncée, ce qui prouve la possession de la clé
 privée, pas à elle seule le nom déclaré. La clé apprise est mémorisée
 pour le pair (premier usage) ; un HELLO ultérieur annonçant une autre clé
-pour le même endpoint est rejeté. Un payload sans clé publique (ancien
-nœud) reste accepté sans signature — les identifiants du header sont alors
-des fingerprints de l'endpoint, comme avant.
+pour le même endpoint est rejeté. Un payload sans clé publique est
+rejeté : il n'y a pas de forme non signée acceptée.
 
 ### `MSG`
 
@@ -167,28 +166,23 @@ l’émetteur lui-même peut être retiré de cette façon, son fingerprint
 
 ## Identifiants
 
-En v1, `sender_id` et `recipient_id` sont des fingerprints de 16 octets du
-endpoint canonique `ip:port` :
+Pour tout type signé (tous sauf `ENDPOINT_*`), `sender_id` et
+`recipient_id` sont les fingerprints de clés publiques Ed25519 :
 
 ```text
-sender_id    = SHA-256(sender ip:port)[:16]
-recipient_id = SHA-256(recipient ip:port)[:16]
+sender_id    = SHA-256(sender pubkey)[:16]
+recipient_id = SHA-256(recipient pubkey)[:16]
 ```
 
-L’endpoint est celui observé par le pair : IP source et port source.
-La socket écoute sur un port fixe ; bindée en wildcard, l’IP source
-est obtenue via la table de routage pour la destination
-(`net.DialUDP`), combinée au port d’écoute. `-advertise`, s’il est
-configuré, remplace cet endpoint local pour les deux fingerprints.
+L’identité survit aux changements d’endpoint (NAT, port) : seul le
+handshake a besoin d’une adresse joignable. `recipient_id` entièrement
+nul reste autorisé si la clé du destinataire n’est pas encore apprise,
+notamment pour un premier `HELLO`.
 
-- `recipient_id` entièrement nul : autorisé si le destinataire n’est
-  pas encore connu, notamment pour un premier `HELLO`.
-- Ni clés publiques ni identités cryptographiques en v1 (voir
-  [Évolutions prévues](#évolutions-prévues)). Sans `-advertise`,
-  l’émetteur calcule `sender_id` depuis son endpoint local et le
-  récepteur le compare à la source observée : un NAT qui réécrit
-  l’adresse casse alors le handshake ; `-advertise` déclare l’endpoint
-  public. Ni découverte automatique ni relais pour l’instant.
+Les types `ENDPOINT_QUERY`/`ENDPOINT_REPLY`, échangés avant tout
+handshake, gardent les anciens fingerprints d’endpoint `ip:port` et ne
+sont pas vérifiés à la réception. `-advertise` ne sert plus qu’à déclarer
+l’endpoint joignable pour ces découvertes et le routage initial.
 
 ## Checksum
 
@@ -203,39 +197,42 @@ Le calcul couvre donc aussi `magic`, `version`, `type`, `flags`,
 `payload_len` et le payload : changer de type ou de flags est détecté.
 
 Contrôle d’intégrité et de déduplication uniquement — non lié à une
-clé, ce n’est **pas** une authentification. Signature et chiffrement
-viendront dans un format versionné ultérieur.
+clé, ce n’est **pas** une authentification. L’authentification est le
+trailer de signature Ed25519 quand le bit `signed` est positionné.
 
 ## Réception et validation
 
-Ordre recommandé :
+Ordre appliqué :
 
 1. rejeter si la taille est inférieure à 102 ou supérieure à 1252 ;
 2. vérifier `magic` ;
 3. vérifier `version` ;
 4. vérifier `reserved == 0` ;
 5. vérifier que `type` est une valeur connue ;
-6. lire `payload_len` et vérifier la longueur exacte ;
-7. vérifier que `payload_len <= 1150` ;
+6. lire `payload_len` et vérifier la longueur exacte (+64 si `signed`) ;
+7. vérifier que `payload_len &lt;= 1150` et que le datagramme signé tient en 1252 ;
 8. recalculer et vérifier le checksum ;
-9. traiter `ENDPOINT_QUERY` et `ENDPOINT_REPLY` avant les fingerprints : ils
-   sont acceptés avant tout handshake et ne suivent pas les étapes suivantes ;
-10. vérifier que `sender_id == fingerprint(remote IP:port)` ;
-11. accepter `recipient_id` nul, ou vérifier qu'il correspond au fingerprint
-    de l'endpoint local utilisé pour joindre l'émetteur ;
-12. vérifier la politique applicative (`HELLO` peut ajouter un pair inconnu,
-    les autres types sont refusés et reçoivent un `REJECT` si le pair est
-    inconnu).
+9. traiter `ENDPOINT_QUERY` et `ENDPOINT_REPLY` avant tout le reste : ils
+   sont acceptés avant tout handshake et ne sont pas signés ;
+10. vérifier la signature : clé annoncée pour `HELLO`/`HELLO_ACK`, clé
+    apprise du pair pour les autres types — une enveloppe non signée, ou
+    signée par une clé non apprise, est rejetée (un `REJECT` signé est
+    renvoyé à un émetteur signé mais inconnu, hors `HELLO`) ;
+11. vérifier que `sender_id` est le fingerprint de la clé vérifiée ;
+12. accepter `recipient_id` nul, ou vérifier qu'il correspond au
+    fingerprint de l'identité locale ;
+13. vérifier la politique applicative (`HELLO` peut ajouter un pair
+    inconnu, les autres types exigent un pair connu).
 
-Un checksum valide mais une mauvaise empreinte d'émetteur ou de destinataire
-entraîne le drop du paquet.
+Un checksum valide mais une mauvaise signature ou une mauvaise empreinte
+d'émetteur ou de destinataire entraîne le drop du paquet.
 
 ## Tailles
 
 | Élément | Taille |
 |---|---:|
 | Header | 102 |
-| Payload maximal | 1150 |
+| Payload maximal | 1150 (1086 pour une enveloppe signée, trailer inclus dans les 1252) |
 | Enveloppe maximale | 1252 |
 | `PING` | 102 |
 | `PONG` | 112 |
@@ -276,10 +273,9 @@ Une version `2` pourra réutiliser le même header :
 - `MSG.payload` = ciphertext AEAD ;
 - clés publiques complètes échangées dans `HELLO`.
 
-État au 2026-12-10 : le bit `signed`, la clé publique dans `HELLO` et la
-signature des `HELLO`/`HELLO_ACK` existent déjà en format v1 (voir
-ci-dessus) ; les identifiants des autres types restent des fingerprints
-d'endpoint. Restent à la v2 : signer tous les types, chiffrer les `MSG`
-et remplir la nonce. Le checksum pourra alors devenir un tag
-d’authentification ou rester de la déduplication, selon le protocole
-crypto retenu.
+État au 2026-12-10 : le bit `signed`, les clés publiques dans `HELLO`, les
+fingerprints de clés et la signature de tous les types sauf
+`ENDPOINT_*` existent déjà en format v1 (voir ci-dessus), sans forme
+héritée acceptée. Restent à la v2 : chiffrer les `MSG` et remplir la
+nonce. Le checksum pourra alors devenir un tag d’authentification ou
+rester de la déduplication, selon le protocole crypto retenu.

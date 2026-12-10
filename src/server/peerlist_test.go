@@ -52,19 +52,19 @@ func TestServerPeersExchange(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "bob", 1)
+	peer := handshakePeerConn(t, srv, "bob", 1)
 	waitPeerInfo(t, srv, "bob", server.ModeNode)
-	drainConn(conn)
+	drainConn(peer.conn)
 
 	newPeer := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59998}
-	sendPeerList(t, conn, srv, address, envelope.PEERS, 7,
+	sendPeerList(t, peer, envelope.PEERS, 7,
 		[]*net.UDPAddr{newPeer})
 
 	buf := make([]byte, 2048)
-	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+	if err := peer.conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatalf("set deadline: %v", err)
 	}
-	n, _, err := conn.ReadFromUDP(buf)
+	n, _, err := peer.conn.ReadFromUDP(buf)
 	if err != nil {
 		t.Fatalf("read PEERS_ACK: %v", err)
 	}
@@ -103,19 +103,19 @@ func TestServerPeersAckLearnsWithoutReply(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "bob", 1)
+	peer := handshakePeerConn(t, srv, "bob", 1)
 	waitPeerInfo(t, srv, "bob", server.ModeNode)
-	drainConn(conn)
+	drainConn(peer.conn)
 
 	newPeer := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59996}
-	sendPeerList(t, conn, srv, address, envelope.PEERS_ACK, 7,
+	sendPeerList(t, peer, envelope.PEERS_ACK, 7,
 		[]*net.UDPAddr{newPeer})
 
 	buf := make([]byte, 2048)
-	if err := conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+	if err := peer.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
 		t.Fatalf("set deadline: %v", err)
 	}
-	if _, _, err := conn.ReadFromUDP(buf); err == nil {
+	if _, _, err := peer.conn.ReadFromUDP(buf); err == nil {
 		t.Fatal("PEERS_ACK must not trigger a reply")
 	}
 
@@ -136,11 +136,11 @@ func TestServerPongPeerListGuard(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "bob", 5)
+	peer := handshakePeerConn(t, srv, "bob", 5)
 	handshakePeer(t, srv, "carol", 5)
 	waitPeerInfo(t, srv, "bob", server.ModeNode)
 	waitPeerInfo(t, srv, "carol", server.ModeNode)
-	drainConn(conn)
+	drainConn(peer.conn)
 
 	sendPong := func(count int) {
 		t.Helper()
@@ -148,28 +148,16 @@ func TestServerPongPeerListGuard(t *testing.T) {
 		if err != nil {
 			t.Fatalf("encode pong: %v", err)
 		}
-		env := &envelope.Envelope{Type: envelope.PONG, Payload: payload}
-		env.SenderID = envelope.Fingerprint(address)
-		raw, err := env.MarshalBinary()
-		if err != nil {
-			t.Fatalf("marshal pong: %v", err)
-		}
-		dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
-		if err != nil {
-			t.Fatalf("resolve server: %v", err)
-		}
-		if _, err := conn.WriteToUDP(raw, dst); err != nil {
-			t.Fatalf("send pong: %v", err)
-		}
+		peer.write(t, &envelope.Envelope{Type: envelope.PONG, Payload: payload})
 	}
 
 	expectNoPeers := func() {
 		t.Helper()
 		buf := make([]byte, 2048)
-		if err := conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+		if err := peer.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
 			t.Fatalf("set deadline: %v", err)
 		}
-		if _, _, err := conn.ReadFromUDP(buf); err == nil {
+		if _, _, err := peer.conn.ReadFromUDP(buf); err == nil {
 			t.Fatal("PEERS must not be sent")
 		}
 	}
@@ -183,10 +171,10 @@ func TestServerPongPeerListGuard(t *testing.T) {
 	// 1 < 2: PEERS is expected.
 	sendPong(1)
 	buf := make([]byte, 2048)
-	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+	if err := peer.conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatalf("set deadline: %v", err)
 	}
-	n, _, err := conn.ReadFromUDP(buf)
+	n, _, err := peer.conn.ReadFromUDP(buf)
 	if err != nil {
 		t.Fatalf("read PEERS: %v", err)
 	}
@@ -210,19 +198,19 @@ func TestServerPeersFullSenderSkipsAck(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "bob", 200)
+	peer := handshakePeerConn(t, srv, "bob", 200)
 	waitPeerInfo(t, srv, "bob", server.ModeNode)
-	drainConn(conn)
+	drainConn(peer.conn)
 
 	newPeer := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59997}
-	sendPeerList(t, conn, srv, address, envelope.PEERS, 200,
+	sendPeerList(t, peer, envelope.PEERS, 200,
 		[]*net.UDPAddr{newPeer})
 
 	buf := make([]byte, 2048)
-	if err := conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+	if err := peer.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
 		t.Fatalf("set deadline: %v", err)
 	}
-	if _, _, err := conn.ReadFromUDP(buf); err == nil {
+	if _, _, err := peer.conn.ReadFromUDP(buf); err == nil {
 		t.Fatal("full PEERS sender must not receive a PEERS_ACK")
 	}
 }

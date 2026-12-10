@@ -150,12 +150,9 @@ func TestServerRejectsUnknownEnvelope(t *testing.T) {
 	}
 	defer client.Close()
 
+	pingID := forgedIdentity(t)
 	ping := envelope.New(envelope.PING)
-	ping.SenderID = envelope.Fingerprint(client.LocalAddr().String())
-	data, err := ping.MarshalBinary()
-	if err != nil {
-		t.Fatalf("marshal ping: %v", err)
-	}
+	data := signEnvelope(t, pingID, ping, srv.ID())
 
 	addr, err := net.ResolveUDPAddr("udp", serverAddress(srv))
 	if err != nil {

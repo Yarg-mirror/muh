@@ -103,39 +103,16 @@ func TestServerDropsInvalidUTF8Message(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "peer", 0)
+	peer := handshakePeerConn(t, srv, "peer", 0)
 	waitPeerInfo(t, srv, "peer", server.ModeNode)
-	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
-	if err != nil {
-		t.Fatalf("resolve server: %v", err)
-	}
 
-	invalid := &envelope.Envelope{
-		Type:    envelope.MSG,
-		Payload: []byte{0xff, 0xfe},
-	}
-	invalid.SenderID = envelope.Fingerprint(address)
-	data, err := invalid.MarshalBinary()
-	if err != nil {
-		t.Fatalf("marshal invalid message: %v", err)
-	}
-	if _, err := conn.WriteToUDP(data, dst); err != nil {
-		t.Fatalf("write invalid message: %v", err)
-	}
+	peer.write(t, &envelope.Envelope{Type: envelope.MSG, Payload: []byte{0xff, 0xfe}})
 	time.Sleep(100 * time.Millisecond)
 	if got := rec.snapshot(); len(got) != 0 {
 		t.Fatalf("invalid UTF-8 message was recorded: %q", got)
 	}
 
-	valid := &envelope.Envelope{Type: envelope.MSG, Payload: []byte("ok")}
-	valid.SenderID = envelope.Fingerprint(address)
-	data, err = valid.MarshalBinary()
-	if err != nil {
-		t.Fatalf("marshal valid message: %v", err)
-	}
-	if _, err := conn.WriteToUDP(data, dst); err != nil {
-		t.Fatalf("write valid message: %v", err)
-	}
+	peer.write(t, &envelope.Envelope{Type: envelope.MSG, Payload: []byte("ok")})
 	deadline := time.Now().Add(time.Second)
 	for {
 		if got := rec.snapshot(); len(got) == 1 && got[0] == "ok" {
@@ -159,7 +136,7 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 	defer srv.Close()
 	go srv.Serve()
 
-	conn, address := handshakePeerConn(t, srv, "peer", 0)
+	peer := handshakePeerConn(t, srv, "peer", 0)
 	waitPeerInfo(t, srv, "peer", server.ModeNode)
 	dst, err := net.ResolveUDPAddr("udp", serverAddress(srv))
 	if err != nil {
@@ -168,20 +145,12 @@ func TestServerDropsOversizedDatagram(t *testing.T) {
 
 	// Oversized first: it must never be recorded.
 	oversized := strings.Repeat("b", server.MaxMessageSize+1)
-	if _, err := conn.WriteToUDP([]byte(oversized), dst); err != nil {
+	if _, err := peer.conn.WriteToUDP([]byte(oversized), dst); err != nil {
 		t.Fatalf("write oversized failed: %v", err)
 	}
 	// A valid binary message must be recorded.
 	small := strings.Repeat("a", 100)
-	msg := &envelope.Envelope{Type: envelope.MSG, Payload: []byte(small)}
-	msg.SenderID = envelope.Fingerprint(address)
-	data, err := msg.MarshalBinary()
-	if err != nil {
-		t.Fatalf("marshal small message: %v", err)
-	}
-	if _, err := conn.WriteToUDP(data, dst); err != nil {
-		t.Fatalf("write small failed: %v", err)
-	}
+	peer.write(t, &envelope.Envelope{Type: envelope.MSG, Payload: []byte(small)})
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {

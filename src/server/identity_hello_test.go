@@ -11,6 +11,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 func peerPubKey(t *testing.T, srv *Server, addr string) (pub []byte, has bool, found bool) {
@@ -238,5 +239,130 @@ func TestSetIdentityLogsDurableIDNotEphemeral(t *testing.T) {
 	}
 	if strings.Contains(out, ephemeralID) {
 		t.Fatalf("log contains ephemeral identity id %s: %q", ephemeralID, out)
+	}
+}
+
+type countingStore struct {
+	fakeStore
+	records    int
+	deliveries int
+	lastAck    string
+}
+
+func (c *countingStore) Record(sender, _, _, checksum, _ string, _ []byte) (store.Message, bool, error) {
+	c.records++
+	c.lastAck = checksum
+	return store.Message{Sender: sender, Checksum: checksum}, true, nil
+}
+
+func (c *countingStore) Deliver(checksum string) error {
+	c.deliveries++
+	c.lastAck = checksum
+	return nil
+}
+
+func learnedPair(t *testing.T) (alice, bob *Server, aliceID, bobID *identity.Identity, aliceAddr, bobAddr *net.UDPAddr) {
+	t.Helper()
+	aliceID, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate alice: %v", err)
+	}
+	bobID, err = identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate bob: %v", err)
+	}
+	alice, err = New(0, &countingStore{}, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New alice: %v", err)
+	}
+	t.Cleanup(func() { alice.Close() })
+	alice.SetIdentity(aliceID)
+	bob, err = New(0, &countingStore{}, "bob", ModeNode)
+	if err != nil {
+		t.Fatalf("New bob: %v", err)
+	}
+	t.Cleanup(func() { bob.Close() })
+	bob.SetIdentity(bobID)
+	aliceAddr = mustUDPAddr(t, "127.0.0.1:59994")
+	bobAddr = mustUDPAddr(t, "127.0.0.1:59995")
+	bob.handleDatagram(aliceAddr, signedHello(t, alice, bobAddr, "alice", aliceID.PublicKey()))
+	alice.handleDatagram(bobAddr, signedHello(t, bob, aliceAddr, "bob", bobID.PublicKey()))
+	return alice, bob, aliceID, bobID, aliceAddr, bobAddr
+}
+
+func TestUnsignedMsgFromPubKeyPeerRejectedSignedAccepted(t *testing.T) {
+	alice, bob, aliceID, bobID, aliceAddr, bobAddr := learnedPair(t)
+	rec := bob.store.(*countingStore)
+
+	forged := &envelope.Envelope{Type: envelope.MSG, Payload: []byte("forged")}
+	forged.SenderID = aliceID.ID()
+	forged.RecipientID = bobID.ID()
+	forged.Timestamp = time.Now().UTC()
+	raw, err := forged.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary forged: %v", err)
+	}
+	bob.handleDatagram(aliceAddr, raw)
+	if rec.records != 0 {
+		t.Fatalf("unsigned MSG from pubkey-known peer recorded %d messages, want 0", rec.records)
+	}
+
+	env := &envelope.Envelope{Type: envelope.MSG, Payload: []byte("hello")}
+	data, err := alice.encodeEnvelope(bobAddr, env)
+	if err != nil {
+		t.Fatalf("encodeEnvelope signed MSG: %v", err)
+	}
+	if !env.Signed() {
+		t.Fatal("MSG envelope not marked signed")
+	}
+	bob.handleDatagram(aliceAddr, data)
+	if rec.records != 1 {
+		t.Fatalf("signed MSG recorded %d messages, want 1", rec.records)
+	}
+}
+
+func TestForgedMsgAckRejectedValidAckDelivers(t *testing.T) {
+	alice, bob, _, _, aliceAddr, bobAddr := learnedPair(t)
+	aliceRec := alice.store.(*countingStore)
+	if err := alice.SendMsg(bobAddr.String(), "hello"); err != nil {
+		t.Fatalf("SendMsg: %v", err)
+	}
+	checksum := aliceRec.lastAck
+	if checksum == "" {
+		t.Fatal("outgoing MSG not recorded with a checksum")
+	}
+
+	eveID, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate eve: %v", err)
+	}
+	eve, err := New(0, nil, "eve", ModeNode)
+	if err != nil {
+		t.Fatalf("New eve: %v", err)
+	}
+	defer eve.Close()
+	eve.SetIdentity(eveID)
+	ackPayload, err := envelope.EncodeAck(checksum)
+	if err != nil {
+		t.Fatalf("EncodeAck: %v", err)
+	}
+	forgedAck := &envelope.Envelope{Type: envelope.MSG_ACK, Payload: ackPayload}
+	forgedData, err := eve.encodeEnvelope(bobAddr, forgedAck)
+	if err != nil {
+		t.Fatalf("encodeEnvelope forged ACK: %v", err)
+	}
+	alice.handleDatagram(bobAddr, forgedData)
+	if aliceRec.deliveries != 0 {
+		t.Fatalf("forged MSG_ACK marked delivered %d times, want 0", aliceRec.deliveries)
+	}
+
+	validAck := &envelope.Envelope{Type: envelope.MSG_ACK, Payload: ackPayload}
+	validData, err := bob.encodeEnvelope(aliceAddr, validAck)
+	if err != nil {
+		t.Fatalf("encodeEnvelope valid ACK: %v", err)
+	}
+	alice.handleDatagram(bobAddr, validData)
+	if aliceRec.deliveries != 1 {
+		t.Fatalf("valid MSG_ACK delivered %d times, want 1", aliceRec.deliveries)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 func TestConnectRejectsUnusableTargets(t *testing.T) {
@@ -104,16 +105,20 @@ func TestDiscoverEndpointProcessesOtherPackets(t *testing.T) {
 		t.Fatal("endpoint query not sent")
 	}
 
-	payload, err := envelope.EncodeHello(ModeNode, "during", 0, nil)
+	peerID, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate peer identity: %v", err)
+	}
+	payload, err := envelope.EncodeHello(ModeNode, "during", 0, peerID.PublicKey())
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
-	hello := &envelope.Envelope{Type: envelope.HELLO, Payload: payload}
-	hello.SenderID = envelope.Fingerprint(peer.LocalAddr().String())
+	hello := &envelope.Envelope{Type: envelope.HELLO, Payload: payload, SenderID: peerID.ID(), RecipientID: client.ID(), Flags: envelope.FlagsSigned}
 	raw, err := hello.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal hello: %v", err)
 	}
+	raw = append(raw, peerID.Sign(raw)...)
 	dst := &net.UDPAddr{
 		IP:   net.IPv4(127, 0, 0, 1),
 		Port: client.Conn.LocalAddr().(*net.UDPAddr).Port,

@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"net"
 	"time"
 
@@ -27,6 +28,15 @@ func isHelloType(typ envelope.EnvelopeType) bool {
 	return typ == envelope.HELLO || typ == envelope.HELLO_ACK
 }
 
+// isEndpointType reports the discovery types exchanged before any HELLO:
+// no public key is known yet on either side, so they stay unsigned.
+func isEndpointType(typ envelope.EnvelopeType) bool {
+	if typ == envelope.ENDPOINT_QUERY {
+		return true
+	}
+	return typ == envelope.ENDPOINT_REPLY
+}
+
 // peerFingerprint returns the fingerprint of remote's learned public key,
 // or the zero fingerprint if remote has not presented one yet.
 func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
@@ -43,7 +53,8 @@ func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
 	signed := false
-	if isHelloType(env.Type) {
+	if isEndpointType(env.Type) {
+	} else {
 		if s.identity != nil {
 			env.SenderID = s.identity.ID()
 			env.RecipientID = s.peerFingerprint(remote)
@@ -57,6 +68,9 @@ func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]
 	}
 	if signed {
 		sig := s.identity.Sign(data)
+		if len(data)+len(sig) > envelope.BinaryMaxSize {
+			return nil, fmt.Errorf("signed envelope exceeds max size: %d > %d", len(data)+len(sig), envelope.BinaryMaxSize)
+		}
 		env.Signature = sig
 		data = append(data, sig...)
 	}

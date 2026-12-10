@@ -57,14 +57,19 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 		log.Debug("invalid binary envelope", "remote", remote.String(), "error", err)
 		return
 	}
-	if isHelloType(env.Type) {
-		if !s.verifySignedHello(remote, env, data) {
-			return
-		}
-	}
 
 	// Handle endpoint discovery before fingerprint/peer checks.
 	if s.handleEndpointDatagram(remote, env) {
+		return
+	}
+	if !s.verifyEnvelope(remote, env, data) {
+		if env.Signed() {
+			if len(env.Signature) == ed25519.SignatureSize {
+				if !isHelloType(env.Type) {
+					s.sendReject(remote, envelope.RejectUnknownPeer)
+				}
+			}
+		}
 		return
 	}
 
@@ -94,14 +99,23 @@ func (s *Server) handleEndpointDatagram(remote *net.UDPAddr, env *envelope.Envel
 }
 
 // admitPeer verifies fingerprints and registers the sender when allowed.
+// With an identity configured, sender and recipient fingerprints are key
+// fingerprints; without one (fake test servers only) the historical
+// endpoint fingerprints apply.
 func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	expected := envelope.Fingerprint(remote.String())
 	localID := s.endpointID(remote)
-	if isHelloType(env.Type) {
-		if _, _, _, pub, err := envelope.DecodeHello(env.Payload); err == nil {
-			if pub != nil {
-				expected = identity.Fingerprint(ed25519.PublicKey(pub))
-				localID = s.ID()
+	if s.identity != nil {
+		localID = s.ID()
+		if isHelloType(env.Type) {
+			if _, _, _, pub, err := envelope.DecodeHello(env.Payload); err == nil {
+				if pub != nil {
+					expected = identity.Fingerprint(ed25519.PublicKey(pub))
+				}
+			}
+		} else {
+			if pub, ok := s.learnedPubKey(remote); ok {
+				expected = identity.Fingerprint(pub)
 			}
 		}
 	}
@@ -132,35 +146,103 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	return true
 }
 
-// verifySignedHello proves possession of the private key matching the
-// public key announced in a HELLO/HELLO_ACK payload. A legacy payload
-// without a public key passes through (admitPeer then applies the endpoint
-// fingerprint checks); a payload announcing a key must be signed.
-func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	_, _, _, pub, err := envelope.DecodeHello(env.Payload)
-	if err != nil {
+// learnedPubKey returns a copy of the public key learned for remote.
+func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, peer := s.peerByAddrLocked(remote)
+	if peer == nil {
+		return nil, false
+	}
+	if !peer.hasPubKey {
+		return nil, false
+	}
+	return ed25519.PublicKey(append([]byte(nil), peer.pubKey[:]...)), true
+}
+
+// verifyEnvelope is the single signature gate for every non-endpoint
+// type. A server without identity (fake test servers only) skips it;
+// real nodes always have one since New. HELLO types verify against the
+// announced key; other types against the learned key of the sender.
+func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
+	if s.identity == nil {
 		return true
 	}
-	if pub == nil {
+	if isHelloType(env.Type) {
+		return s.verifySignedHello(remote, env, data)
+	}
+	if isEndpointType(env.Type) {
 		return true
 	}
-	if !env.Signed() {
-		log.Debug("unsigned HELLO announces a public key", "remote", remote.String())
+	pub, ok := s.verifyCommon(remote, env, data)
+	if !ok {
 		return false
+	}
+	want := identity.Fingerprint(pub)
+	if env.SenderID != want {
+		log.Debug("signed envelope sender mismatch", "remote", remote.String(), "type", env.Type.String())
+		return false
+	}
+	return true
+}
+
+// verifyCommon checks the signed flag, signature size, recipient binding
+// and the Ed25519 signature itself, returning the key that signed.
+// HELLO types pass the announced key; other types resolve the learned key.
+func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data []byte) (ed25519.PublicKey, bool) {
+	if !env.Signed() {
+		log.Debug("unsigned envelope rejected", "remote", remote.String(), "type", env.Type.String())
+		return nil, false
 	}
 	if len(env.Signature) != ed25519.SignatureSize {
-		log.Debug("signed HELLO has invalid signature size", "remote", remote.String(), "size", len(env.Signature))
-		return false
+		log.Debug("signed envelope has invalid signature size", "remote", remote.String(), "type", env.Type.String(), "size", len(env.Signature))
+		return nil, false
+	}
+	var pub ed25519.PublicKey
+	if isHelloType(env.Type) {
+		_, _, _, announced, err := envelope.DecodeHello(env.Payload)
+		if err != nil {
+			log.Debug("signed HELLO payload undecodable", "remote", remote.String(), "error", err)
+			return nil, false
+		}
+		if announced == nil {
+			log.Debug("signed HELLO announces no public key", "remote", remote.String())
+			return nil, false
+		}
+		pub = ed25519.PublicKey(announced)
+	} else {
+		learned, ok := s.learnedPubKey(remote)
+		if !ok {
+			log.Debug("signed envelope from peer without learned key", "remote", remote.String(), "type", env.Type.String())
+			return nil, false
+		}
+		pub = learned
 	}
 	if env.RecipientID != ([16]byte{}) {
 		if env.RecipientID != s.ID() {
-			log.Debug("signed HELLO recipient mismatch", "remote", remote.String())
-			return false
+			log.Debug("signed envelope recipient mismatch", "remote", remote.String(), "type", env.Type.String())
+			return nil, false
 		}
 	}
 	signedData := data[:len(data)-len(env.Signature)]
-	if !identity.Verify(ed25519.PublicKey(pub), signedData, env.Signature) {
-		log.Debug("signed HELLO signature invalid", "remote", remote.String())
+	if !identity.Verify(pub, signedData, env.Signature) {
+		log.Debug("signed envelope signature invalid", "remote", remote.String(), "type", env.Type.String())
+		return nil, false
+	}
+	return pub, true
+}
+
+// verifySignedHello proves possession of the private key matching the
+// public key announced in a HELLO/HELLO_ACK payload, and binds sender_id
+// to that announced key. No legacy unsigned form is accepted.
+func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
+	pub, ok := s.verifyCommon(remote, env, data)
+	if !ok {
+		return false
+	}
+	want := identity.Fingerprint(pub)
+	if env.SenderID != want {
+		log.Debug("signed HELLO sender mismatch", "remote", remote.String())
 		return false
 	}
 	return true

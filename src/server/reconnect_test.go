@@ -89,8 +89,11 @@ func TestRejectTriggersHelloReconnect(t *testing.T) {
 	}
 
 	// alpha knows bravo, but bravo does not know alpha.
+	seeded := &peer{addr: addr, connected: true, lastActivity: time.Now()}
+	copy(seeded.pubKey[:], bravo.identity.PublicKey())
+	seeded.hasPubKey = true
 	alpha.mu.Lock()
-	alpha.peers[addr.String()] = &peer{addr: addr, connected: true, lastActivity: time.Now()}
+	alpha.peers[addr.String()] = seeded
 	alpha.mu.Unlock()
 
 	if err := alpha.SendMsg(addr.String(), "reconnect"); err != nil {
@@ -134,8 +137,11 @@ func TestReconnectResendsPendingMessage(t *testing.T) {
 		t.Fatalf("resolve bravo: %v", err)
 	}
 
+	seeded := &peer{addr: addr, connected: true, lastActivity: time.Now()}
+	copy(seeded.pubKey[:], bravo.identity.PublicKey())
+	seeded.hasPubKey = true
 	alpha.mu.Lock()
-	alpha.peers[addr.String()] = &peer{addr: addr, connected: true, lastActivity: time.Now()}
+	alpha.peers[addr.String()] = seeded
 	alpha.mu.Unlock()
 
 	const text = "resend me"
@@ -197,6 +203,12 @@ func TestRejectImmediatelyAfterConnectReconnects(t *testing.T) {
 
 	go alpha.Serve()
 	go bravo.Serve()
+	alpha.mu.Lock()
+	if seeded := alpha.peers[addr.String()]; seeded != nil {
+		copy(seeded.pubKey[:], bravo.identity.PublicKey())
+		seeded.hasPubKey = true
+	}
+	alpha.mu.Unlock()
 
 	const text = "immediate reconnect"
 	if err := alpha.SendMsg(addr.String(), text); err != nil {
