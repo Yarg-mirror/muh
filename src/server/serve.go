@@ -103,7 +103,8 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	}
 
 	allowPending := env.Type == envelope.HELLO ||
-		env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT
+		env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT ||
+		env.Type == envelope.GOODBYE
 	known, accepted := s.touchPeer(remote, allowPending)
 	if known && !accepted {
 		return false
@@ -146,6 +147,8 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 		s.handlePeerList(remote, env, true)
 	case envelope.REJECT:
 		s.handleRejectEnvelope(remote, env)
+	case envelope.GOODBYE:
+		s.handleGoodbye(remote, env)
 	default:
 		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
 	}

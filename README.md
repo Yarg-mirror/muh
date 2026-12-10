@@ -217,8 +217,11 @@ payload (max **1150 octets**, enveloppe max **1252**, MTU IPv6 1300),
 checksum SHA-256, signature `UCHT` obligatoire. Handshake `HELLO`,
 vivacité `PING`/`PONG`, messages acquittés avec retry borné
 (2 s/4 s/8 s, 3 retransmissions), découverte de pairs par listes
-`PEERS` (50 adresses max, plafond de 200 pairs). Format octet par
-octet : [`doc/FORMAT.md`](doc/FORMAT.md) ; choix UDP et fiabilité :
+`PEERS` (50 adresses max, plafond de 200 pairs) ; à l’arrêt, un
+`GOODBYE` horodaté est envoyé à tous les pairs connectés, qui retirent
+le nœud immédiatement au lieu d’attendre le timeout de vivacité.
+Format octet par octet : [`doc/FORMAT.md`](doc/FORMAT.md) ; choix UDP
+et fiabilité :
 [`doc/PROTOCOL.md`](doc/PROTOCOL.md).
 
 ```text

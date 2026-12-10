@@ -66,6 +66,7 @@ type Server struct {
 	stopCh         chan struct{}
 	once           sync.Once
 	pingOnce       sync.Once
+	goodbyeOnce    sync.Once
 	pingWG         sync.WaitGroup
 	serveMu        sync.Mutex
 	serveDone      chan struct{}

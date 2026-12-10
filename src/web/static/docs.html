@@ -236,6 +236,10 @@ data: {}</code></pre>
           mécanismes ne remplace un relais : sans redirection entrante, les
           autres pairs ne peuvent pas initier la connexion. Détail :
           documentation du dépôt, <code>doc/STARTUP.md</code>.</li>
+        <li>Arrêt propre : avant de fermer son socket UDP, un nœud envoie
+          un <code>GOODBYE</code> horodaté à tous ses pairs connectés, qui
+          le retirent immédiatement. Sans ce signal (crash, perte du
+          datagramme), le retrait se fait par le timeout de vivacité.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
         <li>Pas de chiffrement ni d'authentification ; le checksum ne
           protège que l'intégrité et le dédoublonnage.</li>

@@ -23,6 +23,7 @@ const (
 	PEERS_ACK                          // peer list response
 	ENDPOINT_QUERY                     // reflexive endpoint discovery request
 	ENDPOINT_REPLY                     // observed source endpoint
+	GOODBYE                            // graceful shutdown notification
 )
 
 var envelopeTypeNames = [...]string{
@@ -37,11 +38,12 @@ var envelopeTypeNames = [...]string{
 	PEERS_ACK:      "PEERS_ACK",
 	ENDPOINT_QUERY: "ENDPOINT_QUERY",
 	ENDPOINT_REPLY: "ENDPOINT_REPLY",
+	GOODBYE:        "GOODBYE",
 }
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	if typ < HELLO || typ > ENDPOINT_REPLY {
+	if typ < HELLO || typ > GOODBYE {
 		return "UNKNOWN"
 	}
 	return envelopeTypeNames[typ]

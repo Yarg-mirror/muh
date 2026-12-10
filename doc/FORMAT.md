@@ -64,6 +64,7 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 8 | `PEERS_ACK` | `[total u16][listed u8][records]` |
 | 9 | `ENDPOINT_QUERY` | nonce 16 octets |
 | 10 | `ENDPOINT_REPLY` | `[nonce 16][endpoint texte]` |
+| 11 | `GOODBYE` | `[timestamp int64]` UnixNano big-endian, 8 octets |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -141,6 +142,20 @@ complet. Un `PEERS_ACK` ne déclenche aucune réponse. On n'envoie `PEERS` que
 si le pair annonce strictement moins de pairs que nous ; s'il annonce
 `total == 200` (plein), on n'envoie ni `PEERS` ni `PEERS_ACK`.
 
+### `GOODBYE`
+
+Payload : `[timestamp int64]` UnixNano big-endian, **8 octets**
+(enveloppe de 110 octets) — l’heure d’arrêt déclarée par l’émetteur.
+Envoyé une fois lors de l’extinction du nœud, avant la fermeture de
+son socket UDP, à chacun de ses pairs connectés. Le récepteur retire
+l’émetteur de sa liste (connecté ou pending) au lieu d’attendre le
+timeout de vivacité. Pas d’accusé, pas de retransmission : si le
+datagramme est perdu ou si le nœud meurt sans prévenir (crash, kill),
+le timeout s’applique comme avant. Le timestamp est informatif
+(horloge de l’émetteur, jamais utilisée pour ordonner) ; seul
+l’émetteur lui-même peut être retiré de cette façon, son fingerprint
+étant vérifié avant dispatch.
+
 ## Identifiants
 
 En v1, `sender_id` et `recipient_id` sont des fingerprints de 16 octets du
@@ -215,6 +230,7 @@ entraîne le drop du paquet.
 | Enveloppe maximale | 1252 |
 | `PING` | 102 |
 | `PONG` | 112 |
+| `GOODBYE` | 110 |
 | `MSG_ACK` | 134 |
 | `HELLO` vide | 106 |
 | `MSG` minimal | 103 |

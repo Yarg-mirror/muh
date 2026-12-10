@@ -37,7 +37,7 @@ const (
 const checksumHexLen = 2 * sha256.Size
 
 func validEnvelopeType(typ EnvelopeType) bool {
-	return typ >= HELLO && typ <= ENDPOINT_REPLY
+	return typ >= HELLO && typ <= GOODBYE
 }
 
 // decodeChecksumHex decodes a hex SHA-256 checksum into its raw bytes.

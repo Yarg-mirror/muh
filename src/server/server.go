@@ -119,6 +119,7 @@ func (s *Server) Close() error {
 	serving := s.serving
 	s.serveMu.Unlock()
 
+	s.goodbyeOnce.Do(s.sendGoodbyes)
 	err := s.Conn.Close()
 	s.once.Do(func() { close(s.stopCh) })
 	s.pingWG.Wait()
