@@ -40,7 +40,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		identity:  id,
 		jitterMax: defaultPingJitterMax,
 	}
-	log.Info("UDP server created", "port", port, "name", name, "mode", mode, "id", fmt.Sprintf("%x", id.ID()))
+	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
 	return srv, nil
 }
 
@@ -50,6 +50,7 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 func (s *Server) SetIdentity(id *identity.Identity) {
 	if id != nil {
 		s.identity = id
+		log.Info("node identity configured", "id", fmt.Sprintf("%x", id.ID()))
 	}
 }
 

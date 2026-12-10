@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 func peerPubKey(t *testing.T, srv *Server, addr string) (pub []byte, has bool, found bool) {
@@ -208,5 +210,33 @@ func TestSetIdentityReplacesEphemeral(t *testing.T) {
 	srv.SetIdentity(id)
 	if srv.ID() != id.ID() {
 		t.Fatalf("ID after SetIdentity = %x, want %x", srv.ID(), id.ID())
+	}
+}
+
+func TestSetIdentityLogsDurableIDNotEphemeral(t *testing.T) {
+	prev := log.Default()
+	t.Cleanup(func() { log.SetDefault(prev) })
+	var buf bytes.Buffer
+	log.SetDefault(log.NewLogger(&buf, "info"))
+
+	srv, err := New(0, nil, "alice", ModeNode)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+	ephemeralID := fmt.Sprintf("%x", srv.ID())
+
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	srv.SetIdentity(id)
+
+	out := buf.String()
+	if !strings.Contains(out, fmt.Sprintf("%x", id.ID())) {
+		t.Fatalf("log missing durable identity id %x: %q", id.ID(), out)
+	}
+	if strings.Contains(out, ephemeralID) {
+		t.Fatalf("log contains ephemeral identity id %s: %q", ephemeralID, out)
 	}
 }
