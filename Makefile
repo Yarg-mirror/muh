@@ -31,7 +31,7 @@ test:
 	go test -race ./src/...
 
 test-js:
-	@if command -v node >/dev/null 2>&1; then node src/web/stream_action.test.js; elif command -v bun >/dev/null 2>&1; then bun src/web/stream_action.test.js; else echo "node/bun not found: JS tests skipped (see doc/JS-SSE-CHECKLIST.md)"; fi
+	@if command -v bun >/dev/null 2>&1; then bun src/web/stream_action.test.js; elif command -v node >/dev/null 2>&1; then node src/web/stream_action.test.js; else echo "bun/node not found: JS tests skipped (see doc/JS-SSE-CHECKLIST.md)"; fi
 
 check: vet staticcheck test test-js
 
