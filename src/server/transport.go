@@ -69,7 +69,7 @@ func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]
 	if signed {
 		sig := s.identity.Sign(data)
 		if len(data)+len(sig) > envelope.BinaryMaxSize {
-			return nil, fmt.Errorf("signed envelope exceeds max size: %d > %d", len(data)+len(sig), envelope.BinaryMaxSize)
+			return nil, fmt.Errorf("signed envelope exceeds max size: %d > %d: %w", len(data)+len(sig), envelope.BinaryMaxSize, ErrMessageTooLarge)
 		}
 		env.Signature = sig
 		data = append(data, sig...)

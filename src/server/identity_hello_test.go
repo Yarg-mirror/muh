@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -364,5 +365,16 @@ func TestForgedMsgAckRejectedValidAckDelivers(t *testing.T) {
 	alice.handleDatagram(bobAddr, validData)
 	if aliceRec.deliveries != 1 {
 		t.Fatalf("valid MSG_ACK delivered %d times, want 1", aliceRec.deliveries)
+	}
+}
+
+func TestSendMsgSignedSizeBoundary(t *testing.T) {
+	alice, _, _, _, _, bobAddr := learnedPair(t)
+	if err := alice.SendMsg(bobAddr.String(), strings.Repeat("a", 1086)); err != nil {
+		t.Fatalf("1086-byte message must fit a signed envelope: %v", err)
+	}
+	err := alice.SendMsg(bobAddr.String(), strings.Repeat("a", 1087))
+	if !errors.Is(err, ErrMessageTooLarge) {
+		t.Fatalf("1087-byte message error = %v, want ErrMessageTooLarge", err)
 	}
 }
