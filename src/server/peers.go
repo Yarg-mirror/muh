@@ -1,10 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"fmt"
 	"net"
 	"sort"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
@@ -28,6 +32,9 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 		Name:      peer.name,
 		Mode:      peer.mode,
 		PeerCount: peer.peerCount,
+	}
+	if peer.hasPubKey {
+		info.ID = fmt.Sprintf("%x", identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:])))
 	}
 	if includeLatency {
 		info.Latency = formatDuration(peer.rtt)
@@ -80,25 +87,29 @@ func (s *Server) peerSlotsFull() bool {
 
 // peerUpdate is the result of upserting a peer.
 type peerUpdate struct {
-	key     string
-	found   bool
-	added   bool
-	changed PeerInfo
+	key      string
+	found    bool
+	added    bool
+	changed  PeerInfo
+	rejected bool
 }
 
 // learnPeer adds or updates a peer from HELLO/HELLO_ACK info.
-func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int) bool {
-	update := s.upsertPeer(addr, name, mode, peerCount)
+func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) bool {
+	update := s.upsertPeer(addr, name, mode, peerCount, pubKey)
 	s.logPeerChange(update, name, mode, peerCount, addr)
 	s.publishPeerChange(update)
 	return update.found
 }
 
-// upsertPeer updates an existing peer or adds a new one.
-func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int) peerUpdate {
+// upsertPeer updates an existing peer or adds a new one. A presented
+// pubKey differing from the learned one rejects the update (TOFU).
+func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) peerUpdate {
 	peerCount = clampPeerCount(peerCount)
-	if name == "" && mode == "" {
-		return peerUpdate{}
+	if name == "" {
+		if mode == "" {
+			return peerUpdate{}
+		}
 	}
 	if name != "" {
 		if err := ValidateName(name); err != nil {
@@ -111,20 +122,24 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int)
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	if update := s.updateExistingPeerLocked(addr, name, mode, peerCount, now); update.found {
+	update := s.updateExistingPeerLocked(addr, name, mode, peerCount, now, pubKey)
+	if update.found {
 		return update
 	}
-	return s.addNewPeerLocked(addr, name, mode, peerCount, now)
+	if update.rejected {
+		return update
+	}
+	return s.addNewPeerLocked(addr, name, mode, peerCount, now, pubKey)
 }
 
 // updateExistingPeerLocked updates a peer that already exists in the map.
 // Caller must hold s.mu.
-func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time) peerUpdate {
+func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	key, peer := s.peerByAddrLocked(addr)
 	if peer == nil {
 		return peerUpdate{}
 	}
-	return s.updatePeerFieldsLocked(key, peer, name, mode, peerCount, now)
+	return s.updatePeerFieldsLocked(key, peer, name, mode, peerCount, now, pubKey)
 }
 
 // applyPeerFieldUpdates updates the mutable fields of a peer.
@@ -155,8 +170,25 @@ func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount in
 }
 
 // updatePeerFieldsLocked updates the fields of an existing peer.
-// Caller must hold s.mu.
-func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time) peerUpdate {
+// Caller must hold s.mu. A pubKey differing from the learned one rejects
+// the update entirely (TOFU): no field is touched.
+func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+	if peer.hasPubKey {
+		if len(pubKey) == ed25519.PublicKeySize {
+			if !bytes.Equal(peer.pubKey[:], pubKey) {
+				log.Warn("HELLO rejected: peer public key changed", "remote", peerAddr)
+				return peerUpdate{key: peerAddr, rejected: true}
+			}
+		}
+	}
+	pubLearned := false
+	if !peer.hasPubKey {
+		if len(pubKey) == ed25519.PublicKeySize {
+			copy(peer.pubKey[:], pubKey)
+			peer.hasPubKey = true
+			pubLearned = true
+		}
+	}
 	oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
 	wasConnected := peer.connected
 	jitter := s.newPingJitter()
@@ -170,6 +202,9 @@ func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode 
 	if changed := computePeerInfoChange(peerAddr, oldName, oldMode, oldCount, wasConnected, peer); changed != nil {
 		update.changed = *changed
 	}
+	if pubLearned {
+		update.changed = peerInfo(peerAddr, peer, false)
+	}
 	if !wasConnected {
 		s.connectedCount++
 	}
@@ -178,13 +213,13 @@ func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode 
 
 // createPeerLocked allocates and initializes a new peer struct.
 // Caller must hold s.mu.
-func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, jitter time.Duration) *peer {
+func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, jitter time.Duration, pubKey []byte) *peer {
 	copied := &net.UDPAddr{
 		IP:   append(net.IP(nil), addr.IP...),
 		Port: addr.Port,
 		Zone: addr.Zone,
 	}
-	return &peer{
+	created := &peer{
 		addr:         copied,
 		name:         name,
 		mode:         mode,
@@ -193,6 +228,11 @@ func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now t
 		lastActivity: now,
 		pingJitter:   jitter,
 	}
+	if len(pubKey) == ed25519.PublicKeySize {
+		copy(created.pubKey[:], pubKey)
+		created.hasPubKey = true
+	}
+	return created
 }
 
 // registerNewPeerLocked inserts a new peer into the map and increments the counter.
@@ -210,13 +250,13 @@ func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 
 // addNewPeerLocked adds a new peer to the map.
 // Caller must hold s.mu.
-func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time) peerUpdate {
+func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	if name == "" || len(s.peers) >= maxPeers {
 		return peerUpdate{}
 	}
 	key := addr.String()
 	jitter := s.newPingJitter()
-	peer := createPeerLocked(addr, name, mode, peerCount, now, jitter)
+	peer := createPeerLocked(addr, name, mode, peerCount, now, jitter, pubKey)
 	return s.registerNewPeerLocked(key, peer)
 }
 

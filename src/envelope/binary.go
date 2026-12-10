@@ -36,6 +36,10 @@ const (
 
 const checksumHexLen = 2 * sha256.Size
 
+// signatureSize est la taille du trailer Ed25519 présent quand FlagsSigned
+// est positionné : jamais compté dans payload_len du header.
+const signatureSize = 64
+
 func validEnvelopeType(typ EnvelopeType) bool {
 	return typ >= HELLO && typ <= GOODBYE
 }
@@ -161,6 +165,11 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 		return err
 	}
 	e.parseHeaderFields(data)
+	if data[offFlags]&FlagsSigned != 0 {
+		payloadEnd := BinaryHeaderSize + payloadLen
+		e.Signature = append([]byte(nil), data[payloadEnd:payloadEnd+signatureSize]...)
+		e.Payload = append([]byte(nil), data[BinaryHeaderSize:payloadEnd]...)
+	}
 	return nil
 }
 
@@ -185,11 +194,17 @@ func validateHeader(data []byte) error {
 }
 
 // validatePayloadLength checks that payload length is within bounds and matches data.
+// A signed envelope carries signatureSize trailer bytes after the payload,
+// counted in the datagram length but not in payload_len.
 func validatePayloadLength(data []byte, payloadLen int) error {
 	if payloadLen > BinaryMaxPayload {
 		return fmt.Errorf("binary payload exceeds max size %d", BinaryMaxPayload)
 	}
-	if len(data) != BinaryHeaderSize+payloadLen {
+	want := BinaryHeaderSize + payloadLen
+	if data[offFlags]&FlagsSigned != 0 {
+		want += signatureSize
+	}
+	if len(data) != want {
 		return fmt.Errorf("binary envelope length %d does not match payload %d",
 			len(data), payloadLen)
 	}

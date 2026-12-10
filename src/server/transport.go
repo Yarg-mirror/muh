@@ -1,12 +1,14 @@
 package server
 
 import (
+	"crypto/ed25519"
 	"net"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 // udpSocket is the subset of net.UDPConn the server uses. Production
@@ -21,10 +23,44 @@ type udpSocket interface {
 
 var _ udpSocket = (*net.UDPConn)(nil)
 
+func isHelloType(typ envelope.EnvelopeType) bool {
+	return typ == envelope.HELLO || typ == envelope.HELLO_ACK
+}
+
+// peerFingerprint returns the fingerprint of remote's learned public key,
+// or the zero fingerprint if remote has not presented one yet.
+func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	peer, ok := s.peers[remote.String()]
+	if !ok || !peer.hasPubKey {
+		return [16]byte{}
+	}
+	return identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:]))
+}
+
 func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
-	return env.MarshalBinary()
+	signed := false
+	if isHelloType(env.Type) {
+		if s.identity != nil {
+			env.SenderID = s.identity.ID()
+			env.RecipientID = s.peerFingerprint(remote)
+			env.Flags |= envelope.FlagsSigned
+			signed = true
+		}
+	}
+	data, err := env.MarshalBinary()
+	if err != nil {
+		return nil, err
+	}
+	if signed {
+		sig := s.identity.Sign(data)
+		env.Signature = sig
+		data = append(data, sig...)
+	}
+	return data, nil
 }
 
 // decodeEnvelope parses the binary UDP envelope format.

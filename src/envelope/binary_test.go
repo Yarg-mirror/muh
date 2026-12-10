@@ -17,7 +17,7 @@ func testBinaryEnvelope() *Envelope {
 		SenderID:    Fingerprint("127.0.0.1:34568"),
 		RecipientID: Fingerprint("127.0.0.1:34569"),
 		Nonce:       [12]byte{1, 2, 3},
-		Flags:       0x01,
+		Flags:       0x02,
 	}
 }
 

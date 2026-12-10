@@ -389,7 +389,7 @@ func TestFakeConnHelloRepliesHelloAckAndPing(t *testing.T) {
 	fc := newFakeConn()
 	srv := fakeServer(fc)
 	remote := mustUDPAddr(t, "127.0.0.1:9301")
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0)
+	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestConcurrentHammerKeepsInvariants(t *testing.T) {
 				addr := addrs[(g+i)%len(addrs)]
 				switch i % 6 {
 				case 0:
-					srv.learnPeer(addr, "peer", ModeNode, i%10)
+					srv.learnPeer(addr, "peer", ModeNode, i%10, nil)
 				case 1:
 					_ = srv.PeerInfos()
 				case 2:

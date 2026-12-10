@@ -76,7 +76,7 @@ func connectLive(t *testing.T, srv *Server, address string) *peer {
 	peer := srv.peers[address]
 	addr := peer.addr
 	srv.mu.Unlock()
-	srv.learnPeer(addr, "peer", ModeNode, 0)
+	srv.learnPeer(addr, "peer", ModeNode, 0, nil)
 	return peer
 }
 
@@ -103,7 +103,7 @@ func TestConnectWaitsForHandshake(t *testing.T) {
 	srv.mu.Lock()
 	addr := srv.peers[address].addr
 	srv.mu.Unlock()
-	srv.learnPeer(addr, "bob", ModeNode, 0)
+	srv.learnPeer(addr, "bob", ModeNode, 0, nil)
 
 	infos := srv.PeerInfos()
 	if len(infos) != 1 || infos[0].Name != "bob" {

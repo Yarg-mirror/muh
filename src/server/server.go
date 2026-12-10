@@ -8,6 +8,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 func New(port int, store Store, name, mode string) (*Server, error) {
@@ -16,6 +17,10 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 	}
 	if err := ValidateName(name); err != nil {
 		return nil, err
+	}
+	id, err := identity.Generate()
+	if err != nil {
+		return nil, fmt.Errorf("generate node identity: %w", err)
 	}
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
@@ -32,10 +37,28 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		serveDone: make(chan struct{}),
 		name:      name,
 		mode:      mode,
+		identity:  id,
 		jitterMax: defaultPingJitterMax,
 	}
-	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
+	log.Info("UDP server created", "port", port, "name", name, "mode", mode, "id", fmt.Sprintf("%x", id.ID()))
 	return srv, nil
+}
+
+// SetIdentity remplace l'identité éphémère créée par New par l'identité
+// durable du nœud. À appeler avant Serve et avant tout Connect ; un id nil
+// est ignoré (l'identité éphémère est conservée).
+func (s *Server) SetIdentity(id *identity.Identity) {
+	if id != nil {
+		s.identity = id
+	}
+}
+
+// ID retourne le fingerprint 16 octets de la clé publique du nœud.
+func (s *Server) ID() [16]byte {
+	if s.identity == nil {
+		return [16]byte{}
+	}
+	return s.identity.ID()
 }
 
 func (s *Server) Connect(server string) error {

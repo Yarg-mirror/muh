@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -14,6 +15,7 @@ import (
 type PeerInfo struct {
 	Address   string `json:"address"`
 	Name      string `json:"name,omitempty"`
+	ID        string `json:"id,omitempty"`
 	Mode      string `json:"mode,omitempty"`
 	PeerCount int    `json:"peer_count"`
 	Latency   string `json:"latency,omitempty"`
@@ -43,6 +45,8 @@ type peer struct {
 	addr         *net.UDPAddr
 	name         string
 	mode         string
+	pubKey       [32]byte
+	hasPubKey    bool
 	peerCount    int
 	connected    bool
 	lastActivity time.Time
@@ -74,6 +78,7 @@ type Server struct {
 	serving        bool
 	name           string
 	mode           string
+	identity       *identity.Identity
 	jitterMax      time.Duration
 	advertised     atomic.Pointer[net.UDPAddr]
 	connectedCount int

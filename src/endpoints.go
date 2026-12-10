@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -11,7 +12,7 @@ import (
 )
 
 // initUDPEndpoints creates the UDP server and sets up the public endpoint.
-func initUDPEndpoints(cfg config, messageStore *store.Store) (*server.Server, *upnp.Mapping, error) {
+func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*server.Server, *upnp.Mapping, error) {
 	mode := server.ModeNode
 	if cfg.headless {
 		mode = server.ModeHeadless
@@ -20,6 +21,7 @@ func initUDPEndpoints(cfg config, messageStore *store.Store) (*server.Server, *u
 	if err != nil {
 		return nil, nil, fmt.Errorf("create server: %w", err)
 	}
+	udpServer.SetIdentity(nodeIdentity)
 	mapping, err := setupEndpoint(udpServer, cfg)
 	if err != nil {
 		udpServer.Close()

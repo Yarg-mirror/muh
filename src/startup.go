@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -22,8 +23,12 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer messageStore.Close()
 	defer broker.Close()
+	nodeIdentity, err := loadNodeIdentity(cfg.dbPath)
+	if err != nil {
+		return err
+	}
 
-	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore)
+	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
 		return err
 	}
@@ -66,4 +71,23 @@ func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
 	}
 	broker := web.NewBroker()
 	return messageStore, broker, nil
+}
+
+// loadNodeIdentity charge la paire de clés du nœud depuis la base dbPath :
+// dbPath.key et dbPath.pub vivent donc dans le même dossier que la DB
+// (le dossier du binaire par défaut). Une DB en mémoire ne peut rien
+// persister : l'identité est alors éphémère, régénérée à chaque démarrage.
+func loadNodeIdentity(dbPath string) (*identity.Identity, error) {
+	if dbPath == ":memory:" {
+		id, err := identity.Generate()
+		if err != nil {
+			return nil, fmt.Errorf("generate node identity: %w", err)
+		}
+		return id, nil
+	}
+	id, err := identity.LoadOrCreate(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("load node identity: %w", err)
+	}
+	return id, nil
 }

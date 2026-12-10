@@ -104,7 +104,7 @@ func TestDiscoverEndpointProcessesOtherPackets(t *testing.T) {
 		t.Fatal("endpoint query not sent")
 	}
 
-	payload, err := envelope.EncodeHello(ModeNode, "during", 0)
+	payload, err := envelope.EncodeHello(ModeNode, "during", 0, nil)
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}

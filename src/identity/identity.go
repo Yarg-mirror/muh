@@ -173,13 +173,18 @@ func (id *Identity) PublicKey() ed25519.PublicKey {
 	return ed25519.PublicKey(bytes.Clone(id.public))
 }
 
-// ID est l'identifiant stable du nœud : les 16 premiers octets du
-// SHA-256 de la clé publique, même dérivation que envelope.Fingerprint.
-func (id *Identity) ID() [16]byte {
-	sum := sha256.Sum256(id.public)
+// Fingerprint dérive l'identifiant 16 octets d'une clé publique quelconque :
+// les 16 premiers octets de son SHA-256. Non réversible par construction.
+func Fingerprint(pub ed25519.PublicKey) [16]byte {
+	sum := sha256.Sum256(pub)
 	var out [16]byte
 	copy(out[:], sum[:16])
 	return out
+}
+
+// ID est l'identifiant stable du nœud : Fingerprint de sa clé publique.
+func (id *Identity) ID() [16]byte {
+	return Fingerprint(id.public)
 }
 
 // Sign produit la signature Ed25519 de message (64 octets).

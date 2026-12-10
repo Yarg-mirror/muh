@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-
 	"net"
 	"time"
 
@@ -90,7 +89,7 @@ type helloInfo struct {
 
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) helloInfo {
 	name := env.Sender
-	helloMode, helloName, peerCount, err := envelope.DecodeHello(env.Payload)
+	helloMode, helloName, peerCount, pubKey, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
 		return helloInfo{name: name}
@@ -102,7 +101,7 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 		name:      name,
 		mode:      helloMode,
 		peerCount: peerCount,
-		accepted:  s.learnPeer(remote, name, helloMode, peerCount),
+		accepted:  s.learnPeer(remote, name, helloMode, peerCount, pubKey),
 	}
 }
 
@@ -141,7 +140,11 @@ func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
 
 // sendHello sends a HELLO or HELLO_ACK envelope to a remote peer.
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
-	payload, err := envelope.EncodeHello(s.mode, s.name, s.advertisedPeerCount(remote))
+	var pubKey []byte
+	if s.identity != nil {
+		pubKey = s.identity.PublicKey()
+	}
+	payload, err := envelope.EncodeHello(s.mode, s.name, s.advertisedPeerCount(remote), pubKey)
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}

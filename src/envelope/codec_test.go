@@ -16,12 +16,12 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 		{"headless", strings.Repeat("a", MaxNameSize), 200},
 		{"node", "", 65535},
 	} {
-		payload, err := EncodeHello(tc.mode, tc.name, tc.peerCount)
+		payload, err := EncodeHello(tc.mode, tc.name, tc.peerCount, nil)
 		if err != nil {
 			t.Fatalf("EncodeHello(%q, %q, %d): %v",
 				tc.mode, tc.name, tc.peerCount, err)
 		}
-		mode, name, peerCount, err := DecodeHello(payload)
+		mode, name, peerCount, pub, err := DecodeHello(payload)
 		if err != nil {
 			t.Fatalf("DecodeHello: %v", err)
 		}
@@ -29,24 +29,30 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 			t.Fatalf("round trip = (%q, %q, %d), want (%q, %q, %d)",
 				mode, name, peerCount, tc.mode, tc.name, tc.peerCount)
 		}
+		if pub != nil {
+			t.Fatalf("legacy HELLO pub = %x, want nil", pub)
+		}
 	}
 }
 
 func TestHelloPayloadErrors(t *testing.T) {
-	if _, err := EncodeHello("node", strings.Repeat("a", MaxNameSize+1), 0); err == nil {
+	if _, err := EncodeHello("node", strings.Repeat("a", MaxNameSize+1), 0, nil); err == nil {
 		t.Fatal("name above limit must not encode")
 	}
-	if _, err := EncodeHello("bogus", "alice", 0); err == nil {
+	if _, err := EncodeHello("bogus", "alice", 0, nil); err == nil {
 		t.Fatal("unknown mode must not encode")
 	}
-	if _, err := EncodeHello("node", "alice", -1); err == nil {
+	if _, err := EncodeHello("node", "alice", -1, nil); err == nil {
 		t.Fatal("negative peer count must not encode")
 	}
-	if _, err := EncodeHello("node", "alice", 65536); err == nil {
+	if _, err := EncodeHello("node", "alice", 65536, nil); err == nil {
 		t.Fatal("peer count above u16 must not encode")
 	}
+	if _, err := EncodeHello("node", "alice", 0, []byte{1, 2, 3}); err == nil {
+		t.Fatal("short public key must not encode")
+	}
 
-	valid, err := EncodeHello("node", "alice", 1)
+	valid, err := EncodeHello("node", "alice", 1, nil)
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}
@@ -59,9 +65,55 @@ func TestHelloPayloadErrors(t *testing.T) {
 		"invalid utf8":  {0, 1, 0, 0, 0xff},
 	}
 	for name, payload := range cases {
-		if _, _, _, err := DecodeHello(payload); err == nil {
+		if _, _, _, _, err := DecodeHello(payload); err == nil {
 			t.Fatalf("%s: DecodeHello should fail", name)
 		}
+	}
+}
+
+func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
+	pub := make([]byte, 32)
+	for i := range pub {
+		pub[i] = byte(i + 1)
+	}
+	payload, err := EncodeHello(ModeNode, "alice", 3, pub)
+	if err != nil {
+		t.Fatalf("EncodeHello with pub: %v", err)
+	}
+	mode, name, count, gotPub, err := DecodeHello(payload)
+	if err != nil {
+		t.Fatalf("DecodeHello: %v", err)
+	}
+	if mode != ModeNode || name != "alice" || count != 3 {
+		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
+	}
+	if string(gotPub) != string(pub) {
+		t.Fatalf("pub = %x, want %x", gotPub, pub)
+	}
+}
+
+func TestSignedTrailerStrippedOnUnmarshal(t *testing.T) {
+	env := &Envelope{Type: HELLO, Flags: FlagsSigned, Payload: []byte("payload")}
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	sig := make([]byte, 64)
+	for i := range sig {
+		sig[i] = byte(255 - i)
+	}
+	decoded := &Envelope{}
+	if err := decoded.UnmarshalBinary(append(append([]byte{}, data...), sig...)); err != nil {
+		t.Fatalf("UnmarshalBinary signed: %v", err)
+	}
+	if string(decoded.Payload) != "payload" {
+		t.Fatalf("payload = %q, want payload", decoded.Payload)
+	}
+	if string(decoded.Signature) != string(sig) {
+		t.Fatalf("signature = %x, want %x", decoded.Signature, sig)
+	}
+	if err := decoded.ValidateBinary(); err != nil {
+		t.Fatalf("ValidateBinary signed: %v", err)
 	}
 }
 

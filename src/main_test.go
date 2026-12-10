@@ -91,7 +91,7 @@ func TestConnectBootstrap(t *testing.T) {
 	if env.Type != envelope.HELLO {
 		t.Fatalf("bootstrap datagram type = %s, want HELLO", env.Type.String())
 	}
-	mode, name, peerCount, err := envelope.DecodeHello(env.Payload)
+	mode, name, peerCount, _, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		t.Fatalf("decode HELLO payload: %v", err)
 	}

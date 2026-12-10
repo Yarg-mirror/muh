@@ -34,7 +34,7 @@ Trois passes suffisent :
 | 0 | 4 | `magic` | `"UCHT"` = `55 43 48 54` |
 | 4 | 1 | `version` | `u8`, actuellement `1` |
 | 5 | 1 | `type` | `u8`, voir la table ci-dessous |
-| 6 | 1 | `flags` | `u8`, `0` pour l'instant |
+| 6 | 1 | `flags` | `u8` : bit 0 (`1`) = enveloppe signée (trailer de 64 octets après le payload, hors `payload_len`) ; autres bits à `0` |
 | 7 | 1 | `reserved` | `u8`, doit valoir `0` |
 | 8 | 16 | `sender_id` | `[16]byte` |
 | 24 | 16 | `recipient_id` | `[16]byte` |
@@ -45,7 +45,7 @@ Trois passes suffisent :
 | 70 | 32 | `checksum` | SHA-256 binaire |
 | 102 | … | `payload` | `payload_len` octets |
 
-Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`.
+Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`, plus 64 octets de trailer de signature si le bit `signed` est positionné. La signature Ed25519 porte sur les octets précédant le trailer (header complet, checksum inclus, puis payload), avec la clé privée correspondant à la clé publique annoncée — seuls `HELLO`/`HELLO_ACK` sont signés à ce jour.
 
 ## Types
 
@@ -53,13 +53,13 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 
 | Valeur | Type | Payload |
 |---:|---|---|
-| 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name]` |
+| 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o optionnelle]` |
 | 1 | `PING` | vide |
 | 2 | `PONG` | `[timestamp int64][peer_count u16]` |
 | 3 | `MSG` | texte UTF-8 brut |
 | 4 | `MSG_ACK` | checksum binaire 32 octets |
 | 5 | `PEERS` | `[total u16][listed u8][records]` |
-| 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name]` |
+| 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o optionnelle]` |
 | 7 | `REJECT` | code `u8` |
 | 8 | `PEERS_ACK` | `[total u16][listed u8][records]` |
 | 9 | `ENDPOINT_QUERY` | nonce 16 octets |
@@ -76,6 +76,7 @@ Payload binaire :
 | 1 | 1 | `name_len` |
 | 2 | 2 | `peer_count` : nombre de pairs connectés, `uint16` big-endian |
 | 4 | … | `name` UTF-8, `name_len` octets |
+| 4+name_len | 32 | `pubkey` Ed25519 (optionnelle, absente des anciens nœuds) |
 
 `name_len` vaut au maximum **16**. `peer_count` est le nombre de pairs
 connectés que le nœud possède au moment de l'envoi ; c'est une information
@@ -83,8 +84,16 @@ d'observation, pas une garantie. Il est réactualisé à chaque `PING`/`PONG`.
 Un payload dont `name_len` ne correspond pas à la longueur reçue, dont le mode
 est inconnu ou dont le nom n'est pas de l'UTF-8 valide est rejeté.
 
-Les noms ne sont pas répétés dans le header. Les identifiants du header sont
-des fingerprints de l'endpoint.
+Les noms ne sont pas répétés dans le header. Pour un `HELLO`/`HELLO_ACK`
+signé, `sender_id` est le fingerprint de la clé publique annoncée
+(16 premiers octets de son SHA-256, non réversible) et l'enveloppe est
+signée avec la clé privée correspondante : le récepteur vérifie la
+signature avec la clé annoncée, ce qui prouve la possession de la clé
+privée, pas à elle seule le nom déclaré. La clé apprise est mémorisée
+pour le pair (premier usage) ; un HELLO ultérieur annonçant une autre clé
+pour le même endpoint est rejeté. Un payload sans clé publique (ancien
+nœud) reste accepté sans signature — les identifiants du header sont alors
+des fingerprints de l'endpoint, comme avant.
 
 ### `MSG`
 
@@ -267,6 +276,10 @@ Une version `2` pourra réutiliser le même header :
 - `MSG.payload` = ciphertext AEAD ;
 - clés publiques complètes échangées dans `HELLO`.
 
-Le checksum pourra alors devenir un tag d’authentification ou rester
-de la déduplication, selon le protocole crypto retenu. Non implémenté :
-v1 = SHA-256 seul, nonce nul.
+État au 2026-12-10 : le bit `signed`, la clé publique dans `HELLO` et la
+signature des `HELLO`/`HELLO_ACK` existent déjà en format v1 (voir
+ci-dessus) ; les identifiants des autres types restent des fingerprints
+d'endpoint. Restent à la v2 : signer tous les types, chiffrer les `MSG`
+et remplir la nonce. Le checksum pourra alors devenir un tag
+d’authentification ou rester de la déduplication, selon le protocole
+crypto retenu.

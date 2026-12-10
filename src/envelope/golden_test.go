@@ -61,7 +61,7 @@ func TestGoldenMarshalBinary(t *testing.T) {
 }
 
 func TestGoldenPayloadCodecs(t *testing.T) {
-	hello, err := EncodeHello(ModeNode, "alice", 7)
+	hello, err := EncodeHello(ModeNode, "alice", 7, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +106,11 @@ func FuzzDecodeHello(f *testing.F) {
 	f.Add([]byte{0, 5, 0, 7, 'a', 'l', 'i', 'c', 'e'})
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		mode, name, count, err := DecodeHello(data)
+		mode, name, count, pub, err := DecodeHello(data)
 		if err != nil {
 			return
 		}
-		if _, err := EncodeHello(mode, name, count); err != nil {
+		if _, err := EncodeHello(mode, name, count, pub); err != nil {
 			t.Fatalf("decoded hello does not re-encode: mode=%q name=%q count=%d err=%v", mode, name, count, err)
 		}
 	})

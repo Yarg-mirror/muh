@@ -51,7 +51,7 @@ func handshakePeerConn(t *testing.T, srv *server.Server, name string, peerCount 
 	if err := srv.Connect(address); err != nil {
 		t.Fatalf("Connect(%s): %v", address, err)
 	}
-	payload, err := envelope.EncodeHello(server.ModeNode, name, peerCount)
+	payload, err := envelope.EncodeHello(server.ModeNode, name, peerCount, nil)
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
