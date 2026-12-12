@@ -110,92 +110,111 @@ function notifyDesktop(title, body) {
     document.getElementById('node-name-value')?.textContent.trim() || '';
 
   let peerList = [];
-  let selectedAddress = null;
+  let contactList = [];
+  let selectedContactID = null;
   let peerRenderTimer = 0;
 
-  function visiblePeers() {
-    return peerList.filter(peer => peer.mode !== 'headless');
+  function currentContactViews() {
+    return contactViews(contactList, peerList);
+  }
+
+  function selectedContact() {
+    return currentContactViews().find(function (view) {
+      return view.id === selectedContactID;
+    }) || null;
   }
 
   function selectedPeer() {
-    return visiblePeers().find(peer => peer.address === selectedAddress) || null;
+    const contact = selectedContact();
+    if (!contact) return null;
+    const peer = peerList.find(function (peer) {
+      return peer.id === contact.id;
+    }) || null;
+    if (!peer || peer.mode === 'headless') return null;
+    return peer;
   }
 
+  function messageFilterPeer() {
+    const contact = selectedContact();
+    if (!contact) return null;
+    return selectedPeer() || { name: contact.name, address: '' };
+  }
   function renderPeerList() {
     const list = document.getElementById('peer-list');
     const count = document.getElementById('peer-count');
     if (!list) return;
 
-    const peers = visiblePeers();
-    if (count) count.textContent = String(peers.length);
+    const contacts = currentContactViews();
+    if (count) count.textContent = String(contacts.length);
     list.textContent = '';
 
     const all = document.createElement('button');
     all.type = 'button';
     all.className = 'peer-item all';
-    if (!selectedPeer()) all.classList.add('selected');
-    all.addEventListener('click', () => selectPeer(null));
+    if (!selectedContact()) all.classList.add('selected');
+    all.addEventListener('click', () => selectContact(null));
     const allName = document.createElement('span');
     allName.className = 'peer-name';
     allName.textContent = t('chat.all_messages', 'All messages');
     all.appendChild(allName);
     list.appendChild(all);
 
-    if (!peers.length) {
+    if (!contacts.length) {
       const empty = document.createElement('p');
       empty.className = 'empty';
       empty.textContent = t(
-        'chat.no_chat_peers',
-        'No peers available for chat.'
+        'chat.no_contacts',
+        'No contacts yet.'
       );
       list.appendChild(empty);
       return;
     }
 
-    for (const peer of peers) {
+    for (const view of contacts) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'peer-item';
-      button.title = peer.address;
-      if (peer.address === selectedAddress) {
+      button.title = view.id;
+      if (view.id === selectedContactID) {
         button.classList.add('selected');
       }
-      button.addEventListener('click', () => selectPeer(peer.address));
+      button.addEventListener('click', () => selectContact(view.id));
 
       const dot = document.createElement('span');
       dot.className = 'peer-dot';
+      if (!view.present) dot.classList.add('offline');
       dot.setAttribute('aria-hidden', 'true');
 
       const copy = document.createElement('span');
       copy.className = 'peer-copy';
       const name = document.createElement('span');
       name.className = 'peer-name';
-      name.textContent = peer.name || peer.address;
-      const address = document.createElement('span');
-      address.className = 'peer-address';
-      address.textContent = peer.address;
-      copy.append(name, address);
+      name.textContent = displayContactName(view);
+      const fingerprint = document.createElement('span');
+      fingerprint.className = 'peer-fingerprint';
+      fingerprint.textContent = view.id;
+      copy.append(name, fingerprint);
 
       const latency = document.createElement('span');
       latency.className = 'peer-latency';
-      latency.textContent = peer.latency || '';
+      latency.textContent = view.latency || '';
       button.append(dot, copy, latency);
       list.appendChild(button);
     }
   }
 
   function ensureSelection() {
-    if (!selectedAddress || selectedPeer()) return false;
-    selectedAddress = null;
+    if (!selectedContactID || selectedContact()) return false;
+    selectedContactID = null;
     return true;
   }
 
-  function selectPeer(address) {
-    selectedAddress = address;
+  function selectContact(contactID) {
+    selectedContactID = contactID;
     renderPeerList();
     renderMessages();
     updateCompose();
-    if (address) messageInput.focus();
+    if (contactID) messageInput.focus();
   }
 
   // schedulePeerRender coalesces peer bursts into one DOM update per 250 ms.
@@ -242,6 +261,18 @@ function notifyDesktop(title, body) {
     }
   }
 
+  async function refreshContacts() {
+    try {
+      contactList = await loadJSON('/api/v1/contacts');
+      const changed = ensureSelection();
+      renderPeerList();
+      if (changed) renderMessages();
+      updateCompose();
+    } catch (err) {
+      // keep the last known list
+    }
+  }
+
   let allMessages = [];
   const messageIndex = new Map();
 
@@ -249,14 +280,14 @@ function notifyDesktop(title, body) {
 
 
   function visibleMessages() {
-    const peer = selectedPeer();
+    const peer = messageFilterPeer();
     if (!peer) return allMessages;
     return allMessages.filter(message => messageMatchesPeer(message, peer));
   }
 
   function createMessageElement(message) {
     const outgoing = Boolean(localName) && message.sender === localName;
-    const allView = !selectedPeer();
+    const allView = !selectedContact();
     const item = document.createElement('li');
     item.className = outgoing ? 'msg outgoing' : 'msg';
 
@@ -310,7 +341,7 @@ function notifyDesktop(title, body) {
     if (!messages.length) {
       const item = document.createElement('li');
       item.className = 'empty';
-      item.textContent = selectedPeer()
+      item.textContent = selectedContact()
         ? t('chat.no_messages_peer', 'No messages with this peer yet.')
         : t('chat.no_messages', 'No messages yet.');
       list.appendChild(item);
@@ -334,7 +365,7 @@ function notifyDesktop(title, body) {
       allMessages.push(message);
       allMessages.sort(compareMessages);
     }
-    if (!messageMatchesPeer(message, selectedPeer())) {
+    if (!messageMatchesPeer(message, messageFilterPeer())) {
       return;
     }
     const existing = messageIndex.get(key);
@@ -431,6 +462,7 @@ function notifyDesktop(title, body) {
   async function refreshAll() {
     await loadMessages();
     await refreshPeers();
+    await refreshContacts();
   }
 
   let fallbackTimer = 0;
@@ -557,27 +589,27 @@ function notifyDesktop(title, body) {
   }
 
   function updateCompose() {
+    const contact = selectedContact();
     const peer = selectedPeer();
     const enabled = Boolean(peer);
+    const label = contact ? displayContactName(contact) : '';
     messageInput.disabled = !enabled;
     messageInput.placeholder = enabled
       ? t('chat.placeholder', 'Type something…')
       : t('chat.select_peer', 'Select a peer to send a message…');
     if (composeTarget) {
       composeTarget.textContent = enabled
-        ? t('chat.message_to', 'Message to {peer}', {
-          peer: peer.name || peer.address,
-        })
+        ? t('chat.message_to', 'Message to {peer}', { peer: label })
         : t('chat.select_peer', 'Select a peer to send a message…');
     }
     if (chatTitle) {
-      chatTitle.textContent = enabled
-        ? (peer.name || peer.address)
+      chatTitle.textContent = contact
+        ? label
         : t('chat.all_messages', 'All messages');
     }
     if (chatSubtitle) {
-      chatSubtitle.textContent = enabled
-        ? [peer.address, peer.latency].filter(Boolean).join(' · ')
+      chatSubtitle.textContent = contact
+        ? [contact.id, peer ? peer.latency : ''].filter(Boolean).join(' · ')
         : t('chat.all_peers', 'all peers · history');
     }
     updateSendButton();
@@ -642,6 +674,7 @@ function notifyDesktop(title, body) {
         { id: result.id || pubkey }
       );
       contactStatusElement.className = 'status ok';
+      await refreshContacts();
     } catch (err) {
       contactStatusElement.textContent = t(
         'chat.contact_add_failed',
@@ -698,7 +731,10 @@ function notifyDesktop(title, body) {
       messageInput.value = '';
       updateCounter(messageInput, counterElement);
       updateSendButton();
-      const peerLabel = peer.name || address;
+      const selectedView = selectedContact();
+      const peerLabel = selectedView
+        ? displayContactName(selectedView)
+        : peer.name || address;
       statusElement.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
         peer: peerLabel,
       });

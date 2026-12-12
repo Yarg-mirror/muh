@@ -39,3 +39,25 @@ func scanContact(row *sql.Row) (Contact, error) {
 	err := row.Scan(&contact.ID, &contact.Name, &contact.Nickname, &contact.Pubkey, &contact.LastSeen)
 	return contact, err
 }
+
+// Contacts lists every stored contact ordered by id.
+func (s *Store) Contacts() ([]Contact, error) {
+	rows, err := s.db.Query("SELECT " + contactColumns + " FROM contact ORDER BY id ASC")
+	if err != nil {
+		return nil, fmt.Errorf("list contacts: %w", err)
+	}
+	defer rows.Close()
+	contacts := []Contact{}
+	for rows.Next() {
+		var contact Contact
+		if err := rows.Scan(&contact.ID, &contact.Name, &contact.Nickname,
+			&contact.Pubkey, &contact.LastSeen); err != nil {
+			return nil, fmt.Errorf("scan contact: %w", err)
+		}
+		contacts = append(contacts, contact)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list contacts: %w", err)
+	}
+	return contacts, nil
+}

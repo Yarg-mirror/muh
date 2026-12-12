@@ -60,6 +60,41 @@ function messageMatchesPeer(message, peer) {
   return values.includes(message.sender) || values.includes(message.recipient);
 }
 
+// displayContactName picks the sidebar label: nickname first,
+// then the announced name, then the fingerprint itself.
+function displayContactName(view) {
+  return view.nickname || view.name || view.id;
+}
+
+function compareContactViews(first, second) {
+  return displayContactName(first).localeCompare(displayContactName(second)) ||
+    first.id.localeCompare(second.id);
+}
+
+// contactViews merges stored contacts with connected peers by
+// fingerprint id: a connected peer marks presence and brings its
+// address and latency; absent contacts stay listed, offline.
+function contactViews(contacts, peers) {
+  const peersByID = new Map();
+  for (const peer of peers || []) {
+    if (peer && peer.id) peersByID.set(peer.id, peer);
+  }
+  const views = [];
+  for (const contact of contacts || []) {
+    const peer = peersByID.get(contact.id) || null;
+    views.push({
+      id: contact.id,
+      nickname: contact.nickname || '',
+      name: contact.name || (peer ? peer.name || '' : ''),
+      present: peer !== null,
+      address: peer ? peer.address : '',
+      latency: peer ? peer.latency || '' : '',
+    });
+  }
+  views.sort(compareContactViews);
+  return views;
+}
+
 // deliveryState maps a message's flags to its UI delivery state.
 function deliveryState(message) {
   if (message.delivered) return 'delivered';

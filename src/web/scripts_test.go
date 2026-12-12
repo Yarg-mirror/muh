@@ -91,7 +91,7 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, want := range []string{
-		"peer.mode !== 'headless'",
+		"peer.mode === 'headless'",
 		"messageMatchesPeer",
 		"selectedPeer()",
 		"loadMessages()",
@@ -131,7 +131,7 @@ func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, want := range []string{
-		"const allView = !selectedPeer()",
+		"const allView = !selectedContact()",
 		"message.sender + ' → ' + message.recipient",
 	} {
 		if !strings.Contains(body, want) {

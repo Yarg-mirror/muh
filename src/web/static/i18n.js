@@ -13,6 +13,7 @@ const I18N = {
     "chat.all_peers": "tous les pairs · historique",
     "chat.select_peer": "Sélectionnez un pair pour écrire…",
     "chat.no_chat_peers": "Aucun pair disponible pour discuter.",
+    "chat.no_contacts": "Aucun contact pour le moment.",
     "chat.no_messages_peer": "Aucun message avec ce pair pour le moment.",
     "chat.message_to": "Message à {peer}",
     "chat.placeholder": "Écrivez quelque chose…",

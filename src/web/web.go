@@ -38,6 +38,7 @@ type MessageLister interface {
 // ContactStore stores manually added contacts.
 type ContactStore interface {
 	UpsertContact(store.Contact) (store.Contact, error)
+	Contacts() ([]store.Contact, error)
 }
 
 // PeerLister lists known peer addresses.

@@ -573,10 +573,14 @@ body.chat-page {
   background: var(--ok);
 }
 
+.peer-dot.offline {
+  background: var(--muted);
+}
+
 .peer-copy { min-width: 0; }
 
 .peer-name,
-.peer-address {
+.peer-fingerprint {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -585,9 +589,10 @@ body.chat-page {
 
 .peer-name { font-size: 0.86rem; }
 
-.peer-address {
+.peer-fingerprint {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
 }
 
 .peer-latency {

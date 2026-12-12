@@ -34,6 +34,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/events", handler.events)
 	mux.HandleFunc("/api/v1/peer", handler.addPeer)
 	mux.HandleFunc("/api/v1/contact", handler.addContact)
+	mux.HandleFunc("/api/v1/contacts", handler.listContacts)
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 }
 
@@ -106,6 +107,24 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 		validatePeerRequest,
 		func() error { return handler.sender.Connect(request.Address) },
 		map[string]string{"status": "added"})
+}
+
+func (handler apiHandler) listContacts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if handler.contacts == nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	contacts, err := handler.contacts.Contacts()
+	if err != nil {
+		log.Error("web api contacts list failed", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, contacts)
 }
 
 func (handler apiHandler) addContact(w http.ResponseWriter, r *http.Request) {
