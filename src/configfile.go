@@ -1,0 +1,287 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// fileConfig mirrors the command-line flags in JSON form. Pointer
+// fields distinguish an absent key (nil, parameter not set in the
+// file) from an explicit zero value.
+type fileConfig struct {
+	Port             *int    `json:"port"`
+	Bootstrap        *string `json:"bootstrap"`
+	PingInterval     *string `json:"ping-interval"`
+	WebPort          *int    `json:"web-port"`
+	WebAddr          *string `json:"web-addr"`
+	DBPath           *string `json:"db,omitempty"`
+	LogLevel         *string `json:"log-level"`
+	APIOnly          *bool   `json:"api-only"`
+	Headless         *bool   `json:"headless"`
+	Name             *string `json:"name"`
+	Advertise        *string `json:"advertise"`
+	STUN             *string `json:"stun"`
+	UPnPEnabled      *bool   `json:"upnp"`
+	UPnPExternalPort *int    `json:"upnp-external-port"`
+}
+
+// scanConfigFlag finds the last -config occurrence in args, before
+// any "--" terminator. It is a pre-scan only: values consumed by
+// other flags are not skipped.
+func scanConfigFlag(args []string) (string, bool) {
+	foundPath := ""
+	found := false
+	for index, argument := range args {
+		if argument == "--" {
+			break
+		}
+		if argument == "-config" || argument == "--config" {
+			if index+1 == len(args) {
+				break
+			}
+			foundPath, found = args[index+1], true
+		}
+		for _, prefix := range []string{"-config=", "--config="} {
+			if strings.HasPrefix(argument, prefix) {
+				foundPath, found = strings.TrimPrefix(argument, prefix), true
+			}
+		}
+	}
+	return foundPath, found
+}
+
+// resolveConfigPath returns the explicit path when set, otherwise
+// config.json next to the binary (plain name when unknown).
+func resolveConfigPath(explicitPath, exeDir string, exeOK bool) string {
+	if explicitPath != "" {
+		return explicitPath
+	}
+	if !exeOK {
+		return "config.json"
+	}
+	return filepath.Join(exeDir, "config.json")
+}
+
+// loadFileConfig decodes the JSON config at path, rejecting
+// unknown fields so a typo cannot pass silently.
+func loadFileConfig(path string) (*fileConfig, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields()
+	var fileCfg fileConfig
+	if err := decoder.Decode(&fileCfg); err != nil {
+		return nil, fmt.Errorf("parse config file %s: %w", path, err)
+	}
+	return &fileCfg, nil
+}
+
+// overlayValue copies *source into *destination when source is set.
+func overlayValue[T any](destination *T, source *T) {
+	if source != nil {
+		*destination = *source
+	}
+}
+
+// applyFileDefaults overlays every parameter set in fileCfg onto
+// defaults. A nil fileCfg leaves defaults untouched.
+func applyFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
+	if fileCfg == nil {
+		return defaults, nil
+	}
+	defaults, err := applyNetworkFileDefaults(defaults, fileCfg)
+	if err != nil {
+		return config{}, err
+	}
+	return applyNodeFileDefaults(defaults, fileCfg), nil
+}
+
+func applyNetworkFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
+	overlayValue(&defaults.port, fileCfg.Port)
+	overlayValue(&defaults.bootstrap, fileCfg.Bootstrap)
+	if fileCfg.PingInterval != nil {
+		pingInterval, err := time.ParseDuration(*fileCfg.PingInterval)
+		if err != nil {
+			return config{}, fmt.Errorf("invalid ping-interval in config file: %w", err)
+		}
+		defaults.pingInterval = pingInterval
+	}
+	overlayValue(&defaults.webPort, fileCfg.WebPort)
+	overlayValue(&defaults.webAddr, fileCfg.WebAddr)
+	overlayValue(&defaults.dbPath, fileCfg.DBPath)
+	overlayValue(&defaults.logLevel, fileCfg.LogLevel)
+	return defaults, nil
+}
+
+func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) config {
+	overlayValue(&defaults.apiOnly, fileCfg.APIOnly)
+	overlayValue(&defaults.headless, fileCfg.Headless)
+	overlayValue(&defaults.name, fileCfg.Name)
+	overlayValue(&defaults.advertise, fileCfg.Advertise)
+	overlayValue(&defaults.stun, fileCfg.STUN)
+	overlayValue(&defaults.upnpEnabled, fileCfg.UPnPEnabled)
+	overlayValue(&defaults.upnpExternalPort, fileCfg.UPnPExternalPort)
+	return defaults
+}
+
+// loadConfigLayer loads the file layer at path. It reports whether
+// the caller must seed the file after parsing: only when no file
+// exists at the default path. An explicit missing file is fatal.
+func loadConfigLayer(path string, explicit bool) (*fileConfig, bool, error) {
+	fileCfg, err := loadFileConfig(path)
+	if err == nil {
+		return fileCfg, false, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, false, err
+	}
+	if explicit {
+		return nil, false, fmt.Errorf("config file %s: %w", path, err)
+	}
+	return nil, true, nil
+}
+
+// toFileConfig snapshots an effective config as file values. The
+// database path is omitted when empty or the computed default, so
+// a seeded file stays valid if the binary moves directory.
+func toFileConfig(cfg config, exeDir string, exeOK bool) fileConfig {
+	pingValue := cfg.pingInterval.String()
+	fileCfg := fileConfig{
+		Port: &cfg.port, Bootstrap: &cfg.bootstrap,
+		PingInterval: &pingValue, WebPort: &cfg.webPort,
+		WebAddr: &cfg.webAddr, LogLevel: &cfg.logLevel,
+		APIOnly: &cfg.apiOnly, Headless: &cfg.headless,
+		Name: &cfg.name, Advertise: &cfg.advertise, STUN: &cfg.stun,
+		UPnPEnabled:      &cfg.upnpEnabled,
+		UPnPExternalPort: &cfg.upnpExternalPort,
+	}
+	if cfg.dbPath != "" {
+		if cfg.dbPath != defaultDBPath(cfg.port, exeDir, exeOK) {
+			fileCfg.DBPath = &cfg.dbPath
+		}
+	}
+	return fileCfg
+}
+
+func marshalFileConfig(cfg config, exeDir string, exeOK bool) ([]byte, error) {
+	content, err := json.MarshalIndent(toFileConfig(cfg, exeDir, exeOK), "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("marshal config file: %w", err)
+	}
+	return append(content, '\n'), nil
+}
+
+// seedConfigFileIfAbsent creates path with cfg serialized when it
+// does not exist yet, reporting whether it wrote the file. An
+// existing file is never overwritten.
+func seedConfigFileIfAbsent(path string, cfg config, exeDir string, exeOK bool) (bool, error) {
+	content, err := marshalFileConfig(cfg, exeDir, exeOK)
+	if err != nil {
+		return false, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return seedOpenResult(path, err)
+	}
+	return writeSeedFile(path, file, content)
+}
+
+func seedOpenResult(path string, err error) (bool, error) {
+	if os.IsExist(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("create config file %s: %w", path, err)
+}
+
+func writeSeedFile(path string, file *os.File, content []byte) (bool, error) {
+	_, writeErr := file.Write(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return false, fmt.Errorf("write config file %s: %w", path, writeErr)
+	}
+	if closeErr != nil {
+		return false, fmt.Errorf("close config file %s: %w", path, closeErr)
+	}
+	return true, nil
+}
+
+// parseWithDefaults registers every flag with defaults as its
+// fallback, parses args, applies the usual computed defaults and
+// validates the result. Explicit flags therefore win over the
+// file values already folded into defaults.
+func parseWithDefaults(args []string, defaults config, configPath, exeDir string, exeOK bool) (config, error) {
+	flagSet := flag.NewFlagSet("uchat", flag.ContinueOnError)
+	flagSet.String("config", configPath,
+		"path to JSON config file (default: config.json next to the binary)")
+	network := registerNetworkFlags(flagSet, defaults)
+	node := registerNodeFlags(flagSet, defaults)
+	if err := flagSet.Parse(args); err != nil {
+		return config{}, err
+	}
+	merged := withDefaults(buildConfig(network, node), exeDir, exeOK)
+	if err := validateConfig(merged); err != nil {
+		return config{}, err
+	}
+	return merged, nil
+}
+
+func resolveDefaults(args []string, exeDir string, exeOK bool) (config, string, bool, error) {
+	explicitPath, explicit := scanConfigFlag(args)
+	if explicit {
+		if explicitPath == "" {
+			return config{}, "", false, fmt.Errorf("-config requires a path")
+		}
+	}
+	configPath := resolveConfigPath(explicitPath, exeDir, exeOK)
+	fileCfg, seedAfter, err := loadConfigLayer(configPath, explicit)
+	if err != nil {
+		return config{}, "", false, err
+	}
+	defaults, err := applyFileDefaults(codedDefaults(), fileCfg)
+	return defaults, configPath, seedAfter, err
+}
+
+// parseFlagsFrom resolves the config file for args, folds it under
+// the flag defaults, parses, validates, and seeds the file on
+// first start when it did not exist at the default path.
+func parseFlagsFrom(args []string, exeDir string, exeOK bool) (config, error) {
+	defaults, configPath, seedAfter, err := resolveDefaults(args, exeDir, exeOK)
+	if err != nil {
+		return config{}, err
+	}
+	merged, err := parseWithDefaults(args, defaults, configPath, exeDir, exeOK)
+	if err != nil {
+		return config{}, err
+	}
+	if seedAfter {
+		if _, err := seedConfigFileIfAbsent(configPath, merged, exeDir, exeOK); err != nil {
+			return config{}, err
+		}
+	}
+	return merged, nil
+}
+
+// parseFlags is the process entry point: it parses os.Args and
+// exits like the standard flag package on error or -h.
+func parseFlags() config {
+	exeDir, exeOK := executableDir()
+	cfg, err := parseFlagsFrom(os.Args[1:], exeDir, exeOK)
+	if err == nil {
+		return cfg
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		os.Exit(0)
+	}
+	fmt.Fprintln(os.Stderr, "invalid configuration:", err)
+	os.Exit(2)
+	return config{}
+}

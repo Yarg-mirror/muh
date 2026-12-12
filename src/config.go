@@ -63,18 +63,18 @@ type nodeFlags struct {
 	upnpExternalPort *int
 }
 
-func registerNetworkFlags() networkFlags {
-	port := flag.Int("port", defaultPort, "UDP port to listen on")
-	bootstrap := flag.String("bootstrap", "",
+func registerNetworkFlags(flagSet *flag.FlagSet, defaults config) networkFlags {
+	port := flagSet.Int("port", defaults.port, "UDP port to listen on")
+	bootstrap := flagSet.String("bootstrap", defaults.bootstrap,
 		"comma-separated bootstrap peers (ip:port)")
-	pingInterval := flag.Duration("ping-interval", pingDefaultInterval,
+	pingInterval := flagSet.Duration("ping-interval", defaults.pingInterval,
 		"interval between ping messages")
-	webPort := flag.Int("web-port", defaultWebPort, "HTTP web server port")
-	webAddr := flag.String("web-addr", defaultWebAddr,
+	webPort := flagSet.Int("web-port", defaults.webPort, "HTTP web server port")
+	webAddr := flagSet.String("web-addr", defaults.webAddr,
 		"HTTP web server listen address (0.0.0.0 for all interfaces)")
-	dbPath := flag.String("db", "",
+	dbPath := flagSet.String("db", defaults.dbPath,
 		"SQLite database path (default: uchat_\x3cport>.db next to the binary)")
-	logLevel := flag.String("log-level", defaultLogLevel,
+	logLevel := flagSet.String("log-level", defaults.logLevel,
 		"log level: debug, info, warn, error, grave")
 	return networkFlags{
 		port: port, bootstrap: bootstrap, pingInterval: pingInterval,
@@ -82,14 +82,20 @@ func registerNetworkFlags() networkFlags {
 	}
 }
 
-func registerNodeFlags() nodeFlags {
-	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
-	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
-	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
-	advertise := flag.String("advertise", "", "public UDP endpoint to advertise (ip:port)")
-	stun := flag.String("stun", "", "uchat observer for endpoint discovery (ip:port)")
-	upnpEnabled := flag.Bool("upnp", true, "try UPnP UDP port mapping")
-	upnpExternalPort := flag.Int("upnp-external-port", 0,
+func registerNodeFlags(flagSet *flag.FlagSet, defaults config) nodeFlags {
+	apiOnly := flagSet.Bool("api-only", defaults.apiOnly,
+		"serve only the API, without the web UI")
+	headless := flagSet.Bool("headless", defaults.headless,
+		"UDP-only mode: disable the HTTP server")
+	name := flagSet.String("name", defaults.name,
+		"node name (default: random 16-char alphanumeric)")
+	advertise := flagSet.String("advertise", defaults.advertise,
+		"public UDP endpoint to advertise (ip:port)")
+	stun := flagSet.String("stun", defaults.stun,
+		"uchat observer for endpoint discovery (ip:port)")
+	upnpEnabled := flagSet.Bool("upnp", defaults.upnpEnabled,
+		"try UPnP UDP port mapping")
+	upnpExternalPort := flagSet.Int("upnp-external-port", defaults.upnpExternalPort,
 		"UPnP external UDP port (0 = local port)")
 	return nodeFlags{
 		apiOnly: apiOnly, headless: headless, name: name, advertise: advertise,
@@ -116,12 +122,14 @@ func buildConfig(network networkFlags, node nodeFlags) config {
 	}
 }
 
-func parseFlags() config {
-	exeDir, exeOK := executableDir()
-	network := registerNetworkFlags()
-	node := registerNodeFlags()
-	flag.Parse()
-	return withDefaults(buildConfig(network, node), exeDir, exeOK)
+// codedDefaults returns the built-in parameter values, before any
+// config file or command-line flag is applied.
+func codedDefaults() config {
+	return config{
+		port: defaultPort, pingInterval: pingDefaultInterval,
+		webPort: defaultWebPort, webAddr: defaultWebAddr,
+		logLevel: defaultLogLevel, upnpEnabled: true,
+	}
 }
 
 func executableDir() (string, bool) {

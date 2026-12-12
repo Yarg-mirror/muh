@@ -26,6 +26,21 @@ Conséquence pratique : `-advertise` seul ne fige pas l’endpoint.
 Ajoutez `-upnp=false` (et pas de `-stun`) pour garder exactement
 l’endpoint déclaré, comme le VPS de [`EXAMPLE.md`](EXAMPLE.md).
 
+## Fichier de configuration
+
+Au premier démarrage, si aucun `config.json` n’existe à côté du
+binaire, il est créé avec les paramètres effectifs de ce
+démarrage (flags et défauts appliqués) : le lancement suivant se
+fait avec `./uchat` seul. Si le fichier existe, il prime sur les
+défauts codés ; un flag explicite le complète ou l’écrase
+paramètre par paramètre. `-config chemin` désigne un autre
+fichier (explicite absent ou invalide = démarrage refusé).
+Priorité décroissante : flag, puis `config.json`, puis défaut
+codé. Les champs inconnus sont rejetés. Le chemin de DB calculé
+par défaut n’est pas écrit dans le fichier seedé : il est
+recalculé à chaque démarrage, le fichier reste valable si le
+binaire change de dossier.
+
 Le VPS doit être démarré avant les clients qui l'utilisent comme observateur
 `-stun`. Il n'a pas besoin d'un flag spécial : tous les nœuds répondent à
 `ENDPOINT_QUERY`.

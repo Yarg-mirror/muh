@@ -150,6 +150,7 @@ derniers événements en mémoire, toujours aussi sur stderr.
 
 | Option | Défaut | Rôle |
 |---|---|---|
+| `-config` | `config.json` à côté du binaire | fichier JSON de configuration (créé au premier démarrage) |
 | `-port` | `34568` | port UDP d’écoute |
 | `-bootstrap` | vide | pairs bootstrap (`ip:port`, virgules ou espaces) |
 | `-ping-interval` | `25s` | intervalle des pings (minimum 15s) |
@@ -164,6 +165,11 @@ derniers événements en mémoire, toujours aussi sur stderr.
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul (incompatible avec `-api-only`) |
 | `-name` | aléatoire (16 car.) | nom du nœud, 16 octets UTF-8 max |
+
+Au premier démarrage sans fichier, `config.json` est créé avec
+les paramètres effectifs : ensuite `./uchat` seul suffit.
+Priorité : flag explicite, puis fichier, puis défauts codés.
+Détail : [`doc/STARTUP.md`](doc/STARTUP.md).
 
 ## Commandes Makefile
 
