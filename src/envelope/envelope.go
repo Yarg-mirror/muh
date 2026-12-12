@@ -13,38 +13,42 @@ type EnvelopeType int
 
 // Stability: iota order is the wire protocol. Never reorder.
 const (
-	HELLO          EnvelopeType = iota // discovery handshake
-	PING                               // liveness check
-	PONG                               // liveness response
-	MSG                                // chat payload
-	MSG_ACK                            // delivery acknowledgement
-	PEERS                              // peer list exchange
-	HELLO_ACK                          // handshake response
-	REJECT                             // rejected unknown peer or envelope
-	PEERS_ACK                          // peer list response
-	ENDPOINT_QUERY                     // reflexive endpoint discovery request
-	ENDPOINT_REPLY                     // observed source endpoint
-	GOODBYE                            // graceful shutdown notification
+	HELLO             EnvelopeType = iota // discovery handshake
+	PING                                  // liveness check
+	PONG                                  // liveness response
+	MSG                                   // chat payload
+	MSG_ACK                               // delivery acknowledgement
+	PEERS                                 // peer list exchange
+	HELLO_ACK                             // handshake response
+	REJECT                                // rejected unknown peer or envelope
+	PEERS_ACK                             // peer list response
+	ENDPOINT_QUERY                        // reflexive endpoint discovery request
+	ENDPOINT_REPLY                        // observed source endpoint
+	GOODBYE                               // graceful shutdown notification
+	CONTACT_OFFER                         // mutual-acceptation offer (nonce, pubkey, name)
+	CONTACT_OFFER_ACK                     // mutual-acceptation acknowledgement (nonce, pubkey)
 )
 
 var envelopeTypeNames = [...]string{
-	HELLO:          "HELLO",
-	PING:           "PING",
-	PONG:           "PONG",
-	MSG:            "MSG",
-	MSG_ACK:        "MSG_ACK",
-	PEERS:          "PEERS",
-	HELLO_ACK:      "HELLO_ACK",
-	REJECT:         "REJECT",
-	PEERS_ACK:      "PEERS_ACK",
-	ENDPOINT_QUERY: "ENDPOINT_QUERY",
-	ENDPOINT_REPLY: "ENDPOINT_REPLY",
-	GOODBYE:        "GOODBYE",
+	HELLO:             "HELLO",
+	PING:              "PING",
+	PONG:              "PONG",
+	MSG:               "MSG",
+	MSG_ACK:           "MSG_ACK",
+	PEERS:             "PEERS",
+	HELLO_ACK:         "HELLO_ACK",
+	REJECT:            "REJECT",
+	PEERS_ACK:         "PEERS_ACK",
+	ENDPOINT_QUERY:    "ENDPOINT_QUERY",
+	ENDPOINT_REPLY:    "ENDPOINT_REPLY",
+	GOODBYE:           "GOODBYE",
+	CONTACT_OFFER:     "CONTACT_OFFER",
+	CONTACT_OFFER_ACK: "CONTACT_OFFER_ACK",
 }
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	if typ < HELLO || typ > GOODBYE {
+	if typ < HELLO || typ > CONTACT_OFFER_ACK {
 		return "UNKNOWN"
 	}
 	return envelopeTypeNames[typ]

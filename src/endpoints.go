@@ -22,6 +22,7 @@ func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *ident
 		return nil, nil, fmt.Errorf("create server: %w", err)
 	}
 	udpServer.SetIdentity(nodeIdentity)
+	udpServer.SetContactStore(messageStore)
 	mapping, err := setupEndpoint(udpServer, cfg)
 	if err != nil {
 		udpServer.Close()

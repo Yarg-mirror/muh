@@ -41,6 +41,13 @@ type ContactStore interface {
 	Contacts() ([]store.Contact, error)
 }
 
+// ContactManager drives the mutual-acceptation actions from HTTP.
+type ContactManager interface {
+	ProposeContact(contactID string) error
+	AcceptContact(contactID string) error
+	RefuseContact(contactID string) error
+}
+
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	PeerInfos() []server.PeerInfo
@@ -62,15 +69,17 @@ type contactRequest struct {
 
 func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
+	contactManager, _ := sender.(ContactManager)
 
 	registerStaticRoutes(mux, name)
 	registerAPIRoutes(mux, apiHandler{
-		sender:   sender,
-		messages: messages,
-		contacts: contacts,
-		peers:    peers,
-		logs:     logs,
-		broker:   broker,
+		sender:         sender,
+		messages:       messages,
+		contacts:       contacts,
+		peers:          peers,
+		logs:           logs,
+		broker:         broker,
+		contactManager: contactManager,
 	})
 
 	handler := http.Handler(mux)

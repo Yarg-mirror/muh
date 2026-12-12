@@ -16,6 +16,11 @@ func runMigrations(db *sql.DB) error {
 			return err
 		}
 	}
+	for _, migration := range contactColumnMigrations {
+		if err := ensureTableColumn(db, "contact", migration.column, migration.ddl); err != nil {
+			return err
+		}
+	}
 	return ensureIndexes(db)
 }
 
@@ -26,6 +31,11 @@ var columnMigrations = []struct{ column, ddl string }{
 	{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
 	{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
 	{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
+}
+
+var contactColumnMigrations = []struct{ column, ddl string }{
+	{"state", "ALTER TABLE contact ADD COLUMN state TEXT NOT NULL DEFAULT 'candidate'"},
+	{"offer_nonce", "ALTER TABLE contact ADD COLUMN offer_nonce TEXT NOT NULL DEFAULT ''"},
 }
 
 var schemaIndexes = []string{
@@ -84,7 +94,11 @@ func ensureReceivedAt(db *sql.DB) error {
 }
 
 func ensureColumn(db *sql.DB, column, ddl string) error {
-	existed, err := hasColumn(db, column)
+	return ensureTableColumn(db, "message", column, ddl)
+}
+
+func ensureTableColumn(db *sql.DB, table, column, ddl string) error {
+	existed, err := hasTableColumn(db, table, column)
 	if err != nil {
 		return err
 	}

@@ -139,6 +139,89 @@ function notifyDesktop(title, body) {
     if (!contact) return null;
     return selectedPeer() || { name: contact.name, address: '' };
   }
+
+  function contactStateLabel(state) {
+    if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
+    if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
+    if (state === 'incoming') return t('chat.contact_incoming', 'request received');
+    return '';
+  }
+
+  function contactActionText(contact) {
+    const textElement = document.createElement('span');
+    textElement.className = 'contact-action-text';
+    if (contact.state === 'incoming') {
+      textElement.textContent = t('chat.contact_offer_received', '{name} wants to add you as a contact.', { name: displayContactName(contact) });
+    }
+    if (contact.state === 'candidate') {
+      textElement.textContent = t('chat.contact_candidate_hint', 'This contact has not received your offer yet.');
+    }
+    if (contact.state === 'outgoing') {
+      textElement.textContent = t('chat.contact_outgoing_hint', 'Offer sent, awaiting acceptance from {name}.', { name: displayContactName(contact) });
+    }
+    return textElement;
+  }
+
+  function contactActionButton(actionName, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'contact-action-button';
+    button.textContent = label;
+    button.addEventListener('click', function () {
+      runContactAction(actionName, selectedContactID);
+    });
+    return button;
+  }
+
+  async function runContactAction(actionName, contactID) {
+    if (!contactID) return;
+    try {
+      const response = await fetch('/api/v1/contact/' + contactID + '/' + actionName, { method: 'POST' });
+      if (!response.ok) throw new Error(await response.text());
+      await refreshContacts();
+    } catch (err) {
+      contactStatusElement.textContent = t('chat.contact_action_failed', 'Action failed: {error}', { error: String(err.message || err) });
+      contactStatusElement.className = 'status error';
+    }
+  }
+
+  function ensureContactActionsElement() {
+    let actionsElement = document.getElementById('contact-actions');
+    if (actionsElement) return actionsElement;
+    const feedElement = document.querySelector('.chat-feed');
+    if (!feedElement) return null;
+    actionsElement = document.createElement('div');
+    actionsElement.id = 'contact-actions';
+    actionsElement.className = 'contact-actions';
+    feedElement.before(actionsElement);
+    return actionsElement;
+  }
+
+  function renderContactActions() {
+    const actionsElement = ensureContactActionsElement();
+    if (!actionsElement) return;
+    const contact = selectedContact();
+    actionsElement.textContent = '';
+    actionsElement.hidden = true;
+    if (!contact) return;
+    if (contact.state === 'incoming') {
+      actionsElement.appendChild(contactActionText(contact));
+      actionsElement.appendChild(contactActionButton('accept', t('chat.accept_contact', 'Accept')));
+      actionsElement.appendChild(contactActionButton('refuse', t('chat.refuse_contact', 'Refuse')));
+      actionsElement.hidden = false;
+    }
+    if (contact.state === 'candidate') {
+      actionsElement.appendChild(contactActionText(contact));
+      const proposeButton = contactActionButton('propose', t('chat.propose_contact', 'Propose'));
+      proposeButton.disabled = !contact.present;
+      actionsElement.appendChild(proposeButton);
+      actionsElement.hidden = false;
+    }
+    if (contact.state === 'outgoing') {
+      actionsElement.appendChild(contactActionText(contact));
+      actionsElement.hidden = false;
+    }
+  }
   function renderPeerList() {
     const list = document.getElementById('peer-list');
     const count = document.getElementById('peer-count');
@@ -193,7 +276,15 @@ function notifyDesktop(title, body) {
       const fingerprint = document.createElement('span');
       fingerprint.className = 'peer-fingerprint';
       fingerprint.textContent = view.id;
-      copy.append(name, fingerprint);
+      const stateLabel = contactStateLabel(view.state);
+      if (stateLabel) {
+        const peerState = document.createElement('span');
+        peerState.className = 'peer-state';
+        peerState.textContent = stateLabel;
+        copy.append(name, fingerprint, peerState);
+      } else {
+        copy.append(name, fingerprint);
+      }
 
       const latency = document.createElement('span');
       latency.className = 'peer-latency';
@@ -543,6 +634,9 @@ function notifyDesktop(title, body) {
       peers: function (peers) {
         replacePeers(peers);
       },
+      contact: function () {
+        refreshContacts();
+      },
     },
   });
 
@@ -610,8 +704,9 @@ function notifyDesktop(title, body) {
     if (chatSubtitle) {
       chatSubtitle.textContent = contact
         ? [contact.id, peer ? peer.latency : ''].filter(Boolean).join(' · ')
-        : t('chat.all_peers', 'all peers · history');
+          : t('chat.all_peers', 'all peers · history');
     }
+    renderContactActions();
     updateSendButton();
   }
 

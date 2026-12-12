@@ -110,6 +110,17 @@ d’attendre 3 intervalles, à condition que le timestamp soit à
 Sans accusé ni retransmission : perte du datagramme, crash ou kill
 brutal retombent sur ce même timeout.
 
+## Acceptation mutuelle des contacts
+
+Un contact ajouté manuellement (`candidate`) ne devient de confiance
+qu’après un échange signé : `CONTACT_OFFER` (nonce, clé, nom annoncé)
+à l’initiative de l’ajouteur, décision locale du destinataire
+(`incoming`, boutons Accepter/Refuser dans l’UI ; le refus supprime
+la ligne en silence), puis `CONTACT_OFFER_ACK` signé reprenant le
+nonce. Les deux côtés convergent en `accepted` ; le nonce stocké est
+effacé dès l’acceptation. Détails des payloads dans
+[`FORMAT.md`](FORMAT.md).
+
 ## Fiabilité actuelle
 
 Le transport reste best-effort, mais l'application ajoute un retry borné :

@@ -42,17 +42,19 @@ func listenUDP(port int) (*net.UDPConn, error) {
 
 func newServerState(port int, conn *net.UDPConn, store Store, name, mode string, id *identity.Identity) *Server {
 	return &Server{
-		Port:      port,
-		Conn:      conn,
-		peers:     make(map[string]*peer),
-		retries:   make(map[string]*retryEntry),
-		store:     store,
-		stopCh:    make(chan struct{}),
-		serveDone: make(chan struct{}),
-		name:      name,
-		mode:      mode,
-		identity:  id,
-		jitterMax: defaultPingJitterMax,
+		Port:          port,
+		Conn:          conn,
+		peers:         make(map[string]*peer),
+		retries:       make(map[string]*retryEntry),
+		offerSentAt:   make(map[string]time.Time),
+		refusedOffers: make(map[string]struct{}),
+		store:         store,
+		stopCh:        make(chan struct{}),
+		serveDone:     make(chan struct{}),
+		name:          name,
+		mode:          mode,
+		identity:      id,
+		jitterMax:     defaultPingJitterMax,
 	}
 }
 

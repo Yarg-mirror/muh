@@ -595,6 +595,37 @@ body.chat-page {
   font-size: 0.62rem;
 }
 
+.peer-state {
+  display: block;
+  color: var(--accent);
+  font-size: 0.62rem;
+  font-style: italic;
+}
+
+.contact-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.8rem;
+}
+
+.contact-actions[hidden] {
+  display: none;
+}
+
+.contact-action-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.contact-action-button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+}
+
 .peer-latency {
   color: var(--muted);
   font-size: 0.68rem;

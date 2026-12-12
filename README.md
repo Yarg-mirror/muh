@@ -112,12 +112,15 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 |---|---|
 | `GET /api/v1/messages?limit=&offset=&order=` | messages paginés (50 par défaut, 200 max ; `order=desc` = récents d’abord) |
 | `GET /api/v1/peers` | pairs connectés uniquement (voir ci-dessous) |
-| `GET /api/v1/contacts` | contacts stockés (`id`, `name`, `nickname`, `pubkey`, `lastseen`) |
+| `GET /api/v1/contacts` | contacts stockés (`id`, `name`, `nickname`, `pubkey`, `lastseen`, `state`) |
 | `GET /api/v1/logs` | 80 derniers événements de log |
 | `GET /api/v1/events` | flux SSE (ci-dessous) |
 | `POST /api/v1/message` | `{"address":"...","message":"..."}` |
 | `POST`/`PUT /api/v1/peer` | `{"address":"..."}` |
-| `POST /api/v1/contact` | `{"pubkey":"..."}` (clé publique base64, 32 octets) |
+| `POST /api/v1/contact` | `{"pubkey":"..."}` (clé publique base64, 32 octets) ; contact créé en état `candidate` |
+| `POST /api/v1/contact/{id}/propose` | envoie la `CONTACT_OFFER` au pair connecté (404 inconnu, 400 pair absent, 409 mauvais état) |
+| `POST /api/v1/contact/{id}/accept` | accepte une demande `incoming` et répond par l’ACK signé |
+| `POST /api/v1/contact/{id}/refuse` | refuse une demande `incoming` (suppression silencieuse) |
 
 ```json
 [{"address":"127.0.0.1:34569","name":"bob","mode":"node","peer_count":1,"latency":"0 ms"}]
@@ -129,7 +132,7 @@ reste dans le formulaire, le nom s’affiche dès qu’il est connu.
 ### Flux SSE (`GET /api/v1/events`)
 
 `peers` (liste complète) à l’ouverture et après chaque retrait, puis
-`message`, `message_ack`, `message_failed`, `peer`, `log` et un
+`message`, `message_ack`, `message_failed`, `peer`, `contact`, `log` et un
 `heartbeat` toutes les 15 secondes. À la reconnexion, un
 `Last-Event-ID` encore dans l’historique conservé (256 événements)
 rejoue les événements manqués ; au-delà, snapshot `peers` complet.

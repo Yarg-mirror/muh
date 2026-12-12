@@ -65,6 +65,8 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 9 | `ENDPOINT_QUERY` | nonce 16 octets |
 | 10 | `ENDPOINT_REPLY` | `[nonce 16][endpoint texte]` |
 | 11 | `GOODBYE` | `[timestamp int64]` UnixNano big-endian, 8 octets |
+| 12 | `CONTACT_OFFER` | `[nonce 16][pubkey 32][name_len u8][name]` signé |
+| 13 | `CONTACT_OFFER_ACK` | `[nonce 16][pubkey 32]` signé |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -166,6 +168,20 @@ et le timeout s’applique. Jamais utilisé pour ordonner ; seul
 l’émetteur lui-même peut être retiré de cette façon, son fingerprint
 étant vérifié avant dispatch.
 
+### `CONTACT_OFFER` / `CONTACT_OFFER_ACK`
+
+`CONTACT_OFFER` : `[nonce 16][pubkey 32][name_len u8][name UTF-8]`
+(49 + nom octets), signé par l’émetteur et lié au destinataire par
+`recipient_id`. Le nonce est aléatoire (16 octets, jamais réutilisé
+pour une autre offre) ; il prouve la possession de la clé annoncée.
+`CONTACT_OFFER_ACK` : `[nonce 16][pubkey 32]` (48 octets), signature
+de l’accepteur, nonce repris de l’offre reçue. Le récepteur d’un ACK
+n’accepte que le nonce de son offre `outgoing` en cours et la clé du
+pair ayant fait le handshake. Offres croisées : chacun accepte
+localement et répond par l’ACK de l’offre reçue. Pas de limite de
+temps : un resend au (re)connect rejoue la même offre (même nonce),
+au plus une fois par heure et par fingerprint.
+
 ## Identifiants
 
 Pour tout type signé (tous sauf `ENDPOINT_*`), `sender_id` et
@@ -239,6 +255,8 @@ d'émetteur ou de destinataire entraîne le drop du paquet.
 | `PING` | 102 |
 | `PONG` | 112 |
 | `GOODBYE` | 110 |
+| `CONTACT_OFFER_ACK` | 150 |
+| `CONTACT_OFFER` minimal (nom 1 octet) | 152 |
 | `MSG_ACK` | 134 |
 | `HELLO` vide | 106 |
 | `MSG` minimal | 103 |

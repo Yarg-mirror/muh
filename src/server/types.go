@@ -62,6 +62,10 @@ type Server struct {
 	Conn           udpSocket
 	peers          map[string]*peer
 	store          Store
+	contacts       ContactStore
+	contactMu      sync.Mutex
+	offerSentAt    map[string]time.Time
+	refusedOffers  map[string]struct{}
 	mu             sync.RWMutex
 	retryMu        sync.Mutex
 	retries        map[string]*retryEntry
@@ -88,6 +92,15 @@ type Store interface {
 	Deliver(checksum string) error
 	Fail(checksum string) (bool, error)
 	Pending(sender, recipient, address string) ([]store.Message, error)
+}
+
+// ContactStore is the contact persistence used by the offer exchange.
+// It is optional: a nil contact store disables offers entirely.
+type ContactStore interface {
+	GetContact(id string) (store.Contact, bool, error)
+	UpsertContact(contact store.Contact) (store.Contact, error)
+	UpdateContact(contact store.Contact) (store.Contact, error)
+	DeleteContact(id string) error
 }
 
 type pingTarget struct {

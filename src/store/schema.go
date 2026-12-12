@@ -25,7 +25,9 @@ const contactSchema = `CREATE TABLE IF NOT EXISTS contact (
 	name TEXT NOT NULL DEFAULT '',
 	nickname TEXT NOT NULL DEFAULT '',
 	pubkey TEXT NOT NULL,
-	lastseen TEXT NOT NULL DEFAULT ''
+	lastseen TEXT NOT NULL DEFAULT '',
+	state TEXT NOT NULL DEFAULT 'candidate',
+	offer_nonce TEXT NOT NULL DEFAULT ''
 )`
 
 func createSchema(db *sql.DB) error {
@@ -60,9 +62,13 @@ func scanColumnExists(rows *sql.Rows, column string) (bool, error) {
 }
 
 func hasColumn(db *sql.DB, column string) (bool, error) {
-	rows, err := db.Query("PRAGMA table_info(message)")
+	return hasTableColumn(db, "message", column)
+}
+
+func hasTableColumn(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
-		return false, fmt.Errorf("inspect message table: %w", err)
+		return false, fmt.Errorf("inspect %s table: %w", table, err)
 	}
 	defer rows.Close()
 	return scanColumnExists(rows, column)

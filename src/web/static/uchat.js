@@ -86,6 +86,7 @@ function contactViews(contacts, peers) {
       id: contact.id,
       nickname: contact.nickname || '',
       name: contact.name || (peer ? peer.name || '' : ''),
+      state: contact.state || 'candidate',
       present: peer !== null,
       address: peer ? peer.address : '',
       latency: peer ? peer.latency || '' : '',

@@ -18,6 +18,14 @@ var (
 	ErrPeerLimitReached = errors.New("peer limit reached")
 	// ErrMessageTooLarge marks a message exceeding the maximum payload size.
 	ErrMessageTooLarge = errors.New("message too large")
+	// ErrContactNotFound marks an unknown contact id in the contact store.
+	ErrContactNotFound = errors.New("contact not found")
+	// ErrContactStoreUnavailable marks a server without a contact store.
+	ErrContactStoreUnavailable = errors.New("contact store unavailable")
+	// ErrInvalidContactState marks a contact action refused by its state.
+	ErrInvalidContactState = errors.New("invalid contact state")
+	// ErrIdentityUnavailable marks a server without a node identity.
+	ErrIdentityUnavailable = errors.New("node identity unavailable")
 )
 
 // MaxMessageSize is the maximum serialized UDP envelope size. It keeps an
@@ -38,6 +46,10 @@ const MaxPeers = maxPeers
 
 // helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
 const helloCooldown = time.Second
+
+// contactOfferResendInterval bounds outgoing offer resends on reconnect
+// to one per fingerprint and interval.
+const contactOfferResendInterval = time.Hour
 
 // goodbyeFreshWindow bounds the accepted GOODBYE timestamp skew from
 // the receiver clock: outside it, the GOODBYE is ignored as a replay
@@ -82,6 +94,7 @@ const (
 	EventPeer          = "peer"
 	EventPeers         = "peers"
 	EventLog           = "log"
+	EventContact       = "contact"
 )
 
 // invalidPeerIPRules lists IP classes that cannot be peer destinations.

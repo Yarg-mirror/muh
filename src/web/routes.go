@@ -19,12 +19,13 @@ import (
 
 // apiHandler groups the dependencies of the HTTP API handlers.
 type apiHandler struct {
-	sender   Sender
-	messages MessageLister
-	contacts ContactStore
-	peers    PeerLister
-	logs     LogSource
-	broker   *Broker
+	sender         Sender
+	messages       MessageLister
+	contacts       ContactStore
+	peers          PeerLister
+	logs           LogSource
+	broker         *Broker
+	contactManager ContactManager
 }
 
 func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
@@ -36,6 +37,9 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact", handler.addContact)
 	mux.HandleFunc("/api/v1/contacts", handler.listContacts)
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
+	mux.HandleFunc("/api/v1/contact/{id}/propose", handler.proposeContact)
+	mux.HandleFunc("/api/v1/contact/{id}/accept", handler.acceptContact)
+	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request
@@ -173,7 +177,58 @@ func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 	return store.Contact{
 		ID:     hex.EncodeToString(fingerprint[:]),
 		Pubkey: base64.StdEncoding.EncodeToString(decoded),
+		State:  store.ContactStateCandidate,
 	}, nil
+}
+
+func (handler apiHandler) proposeContact(w http.ResponseWriter, r *http.Request) {
+	contactAction(w, r, handler.contactManager, "proposed", func(manager ContactManager, contactID string) error {
+		return manager.ProposeContact(contactID)
+	})
+}
+
+func (handler apiHandler) acceptContact(w http.ResponseWriter, r *http.Request) {
+	contactAction(w, r, handler.contactManager, "accepted", func(manager ContactManager, contactID string) error {
+		return manager.AcceptContact(contactID)
+	})
+}
+
+func (handler apiHandler) refuseContact(w http.ResponseWriter, r *http.Request) {
+	contactAction(w, r, handler.contactManager, "refused", func(manager ContactManager, contactID string) error {
+		return manager.RefuseContact(contactID)
+	})
+}
+
+func contactAction(w http.ResponseWriter, r *http.Request, manager ContactManager, status string, action func(ContactManager, string) error) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if manager == nil {
+		http.Error(w, "contact manager unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	contactID := r.PathValue("id")
+	if err := action(manager, contactID); err != nil {
+		writeContactActionError(w, contactID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"status": status, "id": contactID})
+}
+
+func writeContactActionError(w http.ResponseWriter, contactID string, err error) {
+	switch {
+	case errors.Is(err, server.ErrContactNotFound):
+		http.Error(w, "contact not found", http.StatusNotFound)
+	case errors.Is(err, server.ErrPeerNotFound):
+		http.Error(w, "peer not connected", http.StatusBadRequest)
+	case errors.Is(err, server.ErrInvalidContactState):
+		http.Error(w, "invalid contact state", http.StatusConflict)
+	case errors.Is(err, server.ErrContactStoreUnavailable), errors.Is(err, server.ErrIdentityUnavailable):
+		http.Error(w, "contact exchange unavailable", http.StatusServiceUnavailable)
+	default:
+		log.Error("contact action failed", "id", contactID, "error", err)
+		http.Error(w, "contact action failed", http.StatusInternalServerError)
+	}
 }
 
 func validatePeerRequest(req *messageRequest) error {

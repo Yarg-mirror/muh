@@ -348,6 +348,10 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 		s.handlePeerList(remote, env, false)
 	case envelope.PEERS_ACK:
 		s.handlePeerList(remote, env, true)
+	case envelope.CONTACT_OFFER:
+		s.handleContactOffer(remote, env)
+	case envelope.CONTACT_OFFER_ACK:
+		s.handleContactOfferAck(remote, env)
 	case envelope.REJECT:
 		s.handleRejectEnvelope(remote, env)
 	default:
