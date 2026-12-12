@@ -11,28 +11,26 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestMessageStatusMappingAllBoolCombos(t *testing.T) {
-	cases := []struct {
-		message store.Message
-		want    store.MessageStatus
-	}{
-		{message: store.Message{}, want: store.StatusPending},
-		{message: store.Message{Delivered: true}, want: store.StatusDelivered},
-		{message: store.Message{Failed: true}, want: store.StatusFailed},
-		{message: store.Message{Limbo: true}, want: store.StatusQuarantined},
-		{message: store.Message{Delivered: true, Failed: true}, want: store.StatusFailed},
-		{message: store.Message{Delivered: true, Limbo: true}, want: store.StatusQuarantined},
-		{message: store.Message{Failed: true, Limbo: true}, want: store.StatusFailed},
-		{message: store.Message{Delivered: true, Failed: true, Limbo: true}, want: store.StatusFailed},
+func TestMessageStatusValidValues(t *testing.T) {
+	for _, status := range []store.MessageStatus{
+		store.StatusPending, store.StatusDelivered,
+		store.StatusFailed, store.StatusQuarantined,
+	} {
+		if !status.Valid() {
+			t.Fatalf("Status %q must be valid", status)
+		}
 	}
-	for _, tc := range cases {
-		if got := tc.message.Status(); got != tc.want {
-			t.Fatalf("Status(%+v) = %q, want %q", tc.message, got, tc.want)
+	for _, status := range []store.MessageStatus{"", "bogus", "DELIVERED"} {
+		if status.Valid() {
+			t.Fatalf("Status %q must be invalid", status)
 		}
 	}
 }
 
-const legacyMessageSchema = `CREATE TABLE message (
+// tranche2MessageSchema is the message table as written by the
+// tranche-1/2 code: boolean flags plus the dual-written status
+// column with the old precedence (failed wins over limbo).
+const tranche2MessageSchema = `CREATE TABLE message (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	received_at TEXT NOT NULL,
 	sent_at TEXT NOT NULL DEFAULT '',
@@ -43,7 +41,9 @@ const legacyMessageSchema = `CREATE TABLE message (
 	checksum TEXT NOT NULL DEFAULT '',
 	delivered INTEGER NOT NULL DEFAULT 0,
 	failed INTEGER NOT NULL DEFAULT 0,
-	limbo INTEGER NOT NULL DEFAULT 0
+	limbo INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'pending'
+		CHECK(status IN ('pending', 'delivered', 'failed', 'quarantined'))
 )`
 
 type boolCombo struct {
@@ -54,6 +54,23 @@ type boolCombo struct {
 	want      string
 }
 
+// oldStatus is the tranche-2 mapping (failed dominates), used to
+// seed the fixture rows as the previous code wrote them.
+func (combo boolCombo) oldStatus() string {
+	switch {
+	case combo.failed == 1:
+		return "failed"
+	case combo.limbo == 1:
+		return "quarantined"
+	case combo.delivered == 1:
+		return "delivered"
+	default:
+		return "pending"
+	}
+}
+
+// want is the tranche-3 mapping: quarantined dominates, so every
+// limbo row stays quarantined regardless of the other flags.
 var allCombos = []boolCombo{
 	{name: "c000", want: "pending"},
 	{name: "c100", delivered: 1, want: "delivered"},
@@ -61,8 +78,8 @@ var allCombos = []boolCombo{
 	{name: "c001", limbo: 1, want: "quarantined"},
 	{name: "c110", delivered: 1, failed: 1, want: "failed"},
 	{name: "c101", delivered: 1, limbo: 1, want: "quarantined"},
-	{name: "c011", failed: 1, limbo: 1, want: "failed"},
-	{name: "c111", delivered: 1, failed: 1, limbo: 1, want: "failed"},
+	{name: "c011", failed: 1, limbo: 1, want: "quarantined"},
+	{name: "c111", delivered: 1, failed: 1, limbo: 1, want: "quarantined"},
 }
 
 func queryStatuses(t *testing.T, path string) map[string]string {
@@ -91,27 +108,28 @@ func queryStatuses(t *testing.T, path string) map[string]string {
 	return statuses
 }
 
-func TestLegacyBoolRowsMigrateToStatusColumn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy.db")
+func TestTranche2DBMigratesToStatusOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tranche2.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
-		t.Fatalf("open legacy db: %v", err)
+		t.Fatalf("open fixture db: %v", err)
 	}
-	if _, err := db.Exec(legacyMessageSchema); err != nil {
-		t.Fatalf("create legacy schema: %v", err)
+	if _, err := db.Exec(tranche2MessageSchema); err != nil {
+		t.Fatalf("create tranche2 schema: %v", err)
 	}
 	for i, combo := range allCombos {
 		receivedAt := "2026-01-01T00:00:0" + string(rune('0'+i)) + "Z"
 		if _, err := db.Exec(`INSERT INTO message
-			(received_at, sender, recipient, message, checksum, delivered, failed, limbo)
-			VALUES (?, 'alice', 'bob', ?, ?, ?, ?, ?)`,
-			receivedAt, combo.name, "sum-"+combo.name, combo.delivered, combo.failed, combo.limbo); err != nil {
+			(received_at, sender, recipient, message, checksum, delivered, failed, limbo, status)
+			VALUES (?, 'alice', 'bob', ?, ?, ?, ?, ?, ?)`,
+			receivedAt, combo.name, "sum-"+combo.name,
+			combo.delivered, combo.failed, combo.limbo, combo.oldStatus()); err != nil {
 			t.Fatalf("insert %s: %v", combo.name, err)
 		}
 	}
 	if _, err := db.Exec(`INSERT INTO message
-		(received_at, sender, recipient, message, checksum, delivered, failed, limbo)
-		VALUES ('2026-01-01T00:00:09Z', 'alice', 'bob', 'c000-empty', '', 0, 0, 0)`); err != nil {
+		(received_at, sender, recipient, message, checksum, delivered, failed, limbo, status)
+		VALUES ('2026-01-01T00:00:09Z', 'alice', 'bob', 'c000-empty', '', 0, 0, 0, 'pending')`); err != nil {
 		t.Fatalf("insert empty-checksum row: %v", err)
 	}
 	db.Close()
@@ -121,7 +139,7 @@ func TestLegacyBoolRowsMigrateToStatusColumn(t *testing.T) {
 		t.Fatalf("open migrated store: %v", err)
 	}
 	defer messageStore.Close()
-	assignIDs(t, path, messageStore)
+	assignIDs(t, path)
 
 	statuses := queryStatuses(t, path)
 	for _, combo := range allCombos {
@@ -132,10 +150,41 @@ func TestLegacyBoolRowsMigrateToStatusColumn(t *testing.T) {
 	if statuses["c000-empty"] != "pending" {
 		t.Fatalf("status[c000-empty] = %q, want pending", statuses["c000-empty"])
 	}
-	assertLegacyVisibility(t, messageStore)
+	assertBoolColumnsDropped(t, path)
+	assertMigratedVisibility(t, messageStore)
 }
 
-func assignIDs(t *testing.T, path string, messageStore *store.Store) {
+func assertBoolColumnsDropped(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	defer db.Close()
+	rows, err := db.Query("PRAGMA table_info(message)")
+	if err != nil {
+		t.Fatalf("table_info: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, colType    string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			t.Fatalf("scan table_info: %v", err)
+		}
+		if name == "delivered" || name == "failed" || name == "limbo" {
+			t.Fatalf("bool column %q must be dropped by migration", name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+}
+
+func assignIDs(t *testing.T, path string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -147,19 +196,19 @@ func assignIDs(t *testing.T, path string, messageStore *store.Store) {
 	}
 }
 
-func assertLegacyVisibility(t *testing.T, messageStore *store.Store) {
+func assertMigratedVisibility(t *testing.T, messageStore *store.Store) {
 	t.Helper()
 	visible, err := messageStore.Messages(0, 0)
 	if err != nil {
 		t.Fatalf("messages: %v", err)
 	}
 	if len(visible) != 5 {
-		t.Fatalf("visible messages = %d, want 5 (limbo=0 rows incl. empty-checksum)", len(visible))
+		t.Fatalf("visible messages = %d, want 5 (non-quarantined rows incl. empty-checksum)", len(visible))
 	}
 	for _, msg := range visible {
 		want := statusesByName()[msg.Message]
-		if string(msg.Status()) != want {
-			t.Fatalf("computed Status(%s) = %q, want column %q", msg.Message, msg.Status(), want)
+		if string(msg.Status) != want {
+			t.Fatalf("scanned Status(%s) = %q, want column %q", msg.Message, msg.Status, want)
 		}
 	}
 	pending, err := messageStore.Pending("peerfp")
@@ -174,7 +223,7 @@ func assertLegacyVisibility(t *testing.T, messageStore *store.Store) {
 		t.Fatalf("limbo: %v", err)
 	}
 	if len(limbo) != 4 {
-		t.Fatalf("limbo = %d, want 4 (all limbo=1 combos)", len(limbo))
+		t.Fatalf("limbo = %d, want 4 (all quarantined combos)", len(limbo))
 	}
 }
 

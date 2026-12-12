@@ -267,7 +267,10 @@ func (r *recordingStore) Record(sender, recipient, message, checksum, sentAt str
 func (r *recordingStore) RecordIncoming(incoming store.IncomingMessage) (store.Message, bool, error) {
 	stored, inserted, err := r.Record(incoming.Sender, incoming.Recipient,
 		incoming.Message, incoming.Checksum, incoming.SentAt, incoming.RawEnvelope)
-	stored.Limbo = incoming.Limbo
+	stored.Status = store.StatusPending
+	if incoming.Limbo {
+		stored.Status = store.StatusQuarantined
+	}
 	return stored, inserted, err
 }
 

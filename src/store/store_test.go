@@ -331,8 +331,8 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	if msgs[0].Checksum != "abc123" {
 		t.Fatalf("expected checksum abc123, got %q", msgs[0].Checksum)
 	}
-	if msgs[0].Delivered {
-		t.Fatalf("message must start with delivered=false")
+	if msgs[0].Status == store.StatusDelivered {
+		t.Fatalf("message must start pending, got %q", msgs[0].Status)
 	}
 
 	if err := messageStore.Deliver("abc123"); err != nil {
@@ -342,8 +342,8 @@ func TestStoreDeliverMarksMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("messages failed: %v", err)
 	}
-	if !msgs[0].Delivered {
-		t.Fatalf("message must be delivered after Deliver")
+	if msgs[0].Status != store.StatusDelivered {
+		t.Fatalf("message must be delivered after Deliver, got %q", msgs[0].Status)
 	}
 }
 
@@ -368,8 +368,8 @@ func TestStoreFailAndDeliver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("messages failed: %v", err)
 	}
-	if !msgs[0].Failed || msgs[0].Delivered {
-		t.Fatalf("message must be failed and undelivered: %+v", msgs[0])
+	if msgs[0].Status != store.StatusFailed {
+		t.Fatalf("message must be failed: %+v", msgs[0])
 	}
 
 	if err := messageStore.Deliver("sum"); err != nil {
@@ -379,7 +379,7 @@ func TestStoreFailAndDeliver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("messages failed: %v", err)
 	}
-	if msgs[0].Failed || !msgs[0].Delivered {
+	if msgs[0].Status != store.StatusDelivered {
 		t.Fatalf("delivery must clear failure: %+v", msgs[0])
 	}
 	changed, err = messageStore.Fail("sum")
@@ -436,8 +436,8 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	if msgs[0].SentAt != "" || msgs[0].RawEnvelope != nil {
 		t.Fatalf("legacy row should have no sent_at/raw envelope: %+v", msgs[0])
 	}
-	if msgs[0].Delivered || msgs[0].Checksum != "" || msgs[0].Recipient != "" {
-		t.Fatalf("legacy row should default to checksum=\"\", recipient=\"\", delivered=false: %+v", msgs[0])
+	if msgs[0].Status != store.StatusPending || msgs[0].Checksum != "" || msgs[0].Recipient != "" {
+		t.Fatalf("legacy row should default to checksum=\"\", recipient=\"\", pending: %+v", msgs[0])
 	}
 	if msgs[1].Recipient != "alice" {
 		t.Fatalf("new row recipient = %q, want alice", msgs[1].Recipient)
@@ -462,8 +462,8 @@ func TestDeliverFailEmptyChecksumAreNoOps(t *testing.T) {
 		t.Fatalf("fail empty changed=%v err=%v, want false,nil", changed, err)
 	}
 	msgs, err := messageStore.Messages(0, 0)
-	if err != nil || len(msgs) != 1 || msgs[0].Delivered || msgs[0].Failed {
-		t.Fatalf("msgs=%+v err=%v, want 1 undelivered unfailed", msgs, err)
+	if err != nil || len(msgs) != 1 || msgs[0].Status != store.StatusPending {
+		t.Fatalf("msgs=%+v err=%v, want 1 pending", msgs, err)
 	}
 }
 
@@ -537,8 +537,8 @@ func TestStoreDeliverFailNeverBoth(t *testing.T) {
 		t.Fatalf("messages: %v", err)
 	}
 	for _, m := range msgs {
-		if m.Delivered && m.Failed {
-			t.Fatalf("message %s both delivered and failed: %+v", m.Checksum, m)
+		if !m.Status.Valid() {
+			t.Fatalf("message %s has invalid status %q: %+v", m.Checksum, m.Status, m)
 		}
 	}
 }

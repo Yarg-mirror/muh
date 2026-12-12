@@ -317,7 +317,7 @@ func TestWebAPIMessagesExposeFailed(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
 		t.Fatalf("decode messages: %v", err)
 	}
-	if len(msgs) != 1 || !msgs[0].Failed || msgs[0].Delivered {
+	if len(msgs) != 1 || msgs[0].Status != store.StatusFailed {
 		t.Fatalf("failed state not exposed: %+v", msgs)
 	}
 }
@@ -621,8 +621,8 @@ func TestWebAPILimboMessagesByContact(t *testing.T) {
 		t.Fatalf("limbo messages = %+v, want first then second by seq", messages)
 	}
 	for _, message := range messages {
-		if !message.Limbo {
-			t.Fatalf("limbo messages = %+v, want limbo rows only", messages)
+		if message.Status != store.StatusQuarantined {
+			t.Fatalf("limbo messages = %+v, want quarantined rows only", messages)
 		}
 	}
 

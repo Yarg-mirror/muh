@@ -80,7 +80,7 @@ func TestSendToUnknownFingerprintStoresFailedRow(t *testing.T) {
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("messages = %v err=%v, want one failed row", msgs, err)
 	}
-	if !msgs[0].Failed || msgs[0].RecipientID != unknown {
+	if msgs[0].Status != store.StatusFailed || msgs[0].RecipientID != unknown {
 		t.Fatalf("failed row = %+v, want failed with recipient_id %s", msgs[0], unknown)
 	}
 }

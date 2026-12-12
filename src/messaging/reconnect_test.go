@@ -47,7 +47,7 @@ func waitDelivered(t *testing.T, messageStore *store.Store, checksum string) {
 			t.Fatalf("Messages failed: %v", err)
 		}
 		for _, msg := range msgs {
-			if msg.Checksum == checksum && msg.Delivered {
+			if msg.Checksum == checksum && msg.Status == store.StatusDelivered {
 				return
 			}
 		}

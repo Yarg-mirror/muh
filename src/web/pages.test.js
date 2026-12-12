@@ -775,8 +775,8 @@ function buildChatEnv() {
     { id: 'fp-carol', name: 'carol', nickname: '', state: 'incoming' },
   ] });
   env.route('/api/v1/messages?limit=200&offset=0', { body: [
-    { id: 1, sender: 'alice', recipient: 'bob', message: 'yo bob', checksum: 'sum-out', delivered: true, failed: false, received_at: '2026-01-02T03:04:06', sent_at: '2026-01-02T03:04:05', sender_id: 'fp-alice', recipient_id: 'fp-bob', seq: 1 },
-    { id: 2, sender: 'bob', recipient: 'alice', message: 'hi alice', checksum: 'sum-in', delivered: false, failed: false, received_at: '2026-01-02T03:04:07', sent_at: '2026-01-02T03:04:06', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 1 },
+    { id: 1, sender: 'alice', recipient: 'bob', message: 'yo bob', checksum: 'sum-out', status: 'delivered', received_at: '2026-01-02T03:04:06', sent_at: '2026-01-02T03:04:05', sender_id: 'fp-alice', recipient_id: 'fp-bob', seq: 1 },
+    { id: 2, sender: 'bob', recipient: 'alice', message: 'hi alice', checksum: 'sum-in', status: 'pending', received_at: '2026-01-02T03:04:07', sent_at: '2026-01-02T03:04:06', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 1 },
   ] });
   els.doc = doc;
   return { env, els };

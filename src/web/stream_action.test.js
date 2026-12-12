@@ -165,9 +165,10 @@ assert.deepStrictEqual(missedIncomingMessages(loaded, new Set(['seen', 'new1', '
 
 // --- hoisted pure chat helpers ----------------------------------------------
 
-assert.strictEqual(deliveryState({ delivered: true }), 'delivered');
-assert.strictEqual(deliveryState({ delivered: true, failed: true }), 'delivered', 'delivered wins over failed');
-assert.strictEqual(deliveryState({ failed: true }), 'failed');
+assert.strictEqual(deliveryState({ status: 'delivered' }), 'delivered');
+assert.strictEqual(deliveryState({ status: 'failed' }), 'failed');
+assert.strictEqual(deliveryState({ status: 'pending' }), 'retrying');
+assert.strictEqual(deliveryState({ status: 'quarantined' }), 'retrying');
 assert.strictEqual(deliveryState({}), 'retrying');
 
 assert.ok(compareMessages({ received_at: '2026-01-01', id: 2 }, { received_at: '2026-01-02', id: 1 }) < 0, 'earlier received_at first');

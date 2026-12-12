@@ -58,7 +58,7 @@ func assertSingleFailedRow(t *testing.T, alphaStore *store.Store) {
 	if err != nil {
 		t.Fatalf("alpha messages: %v", err)
 	}
-	if len(messages) != 1 || !messages[0].Failed || messages[0].Delivered {
+	if len(messages) != 1 || messages[0].Status != store.StatusFailed {
 		t.Fatalf("alpha messages = %+v, want one failed, undelivered row", messages)
 	}
 }
@@ -161,7 +161,7 @@ func TestRejectUnknownSenderFailsPendingWithoutReconnect(t *testing.T) {
 		if err != nil {
 			t.Fatalf("alpha messages: %v", err)
 		}
-		if len(messages) == 1 && messages[0].Failed {
+		if len(messages) == 1 && messages[0].Status == store.StatusFailed {
 			break
 		}
 		if time.Now().After(deadline) {
