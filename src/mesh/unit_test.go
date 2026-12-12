@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 func unitServer(t *testing.T) *Server {
@@ -318,8 +319,8 @@ func fakeServer(fc *fakeConn) *Server {
 	return &Server{
 		Conn:      fc,
 		peers:     make(map[netip.AddrPort]*peer),
-		directory: make(map[string]netip.AddrPort),
-		searches:  make(map[string]*peerSearch),
+		directory: make(map[identity.Fingerprint]netip.AddrPort),
+		searches:  make(map[identity.Fingerprint]*peerSearch),
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),
 		name:      "me",

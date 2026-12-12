@@ -92,8 +92,10 @@ func (s *Service) sendByAddress(server, msg string) error {
 func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.addressSeq(snapshot))
 	if snapshot.PubKey != nil {
-		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
-		env.RecipientID = identity.Fingerprint(snapshot.PubKey)
+		if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
+			env.SenderID = ownFingerprint
+		}
+		env.RecipientID = identity.FingerprintOf(snapshot.PubKey)
 	}
 	return env
 }
@@ -101,8 +103,8 @@ func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg strin
 // sendByFingerprint delivers a message to a contact identified by its
 // key fingerprint: the directory gives the endpoint, the envelope carries
 // both key fingerprints. A miss starts a mesh search and fails the send.
-func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
-	text := hex.EncodeToString(fingerprint[:])
+func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string) error {
+	text := fingerprint.Hex()
 	if err := s.gateFingerprintEmission(text, fingerprint, msg); err != nil {
 		return err
 	}
@@ -113,7 +115,9 @@ func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
 		return mesh.ErrPeerNotFound
 	}
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(addr.String()), msg, s.nextSeq(text))
-	env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
+		env.SenderID = ownFingerprint
+	}
 	env.RecipientID = fingerprint
 	data, err := s.mesh.EncodeEnvelope(addr, env)
 	if err != nil {
@@ -163,7 +167,7 @@ func (s *Service) gateAddressEmission(snapshot mesh.PeerSnapshot, env *envelope.
 // gateFingerprintEmission applies the contact row requirement to a
 // fingerprint send before any mesh search; on refusal the message is
 // recorded failed, with no pending row and no emission.
-func (s *Service) gateFingerprintEmission(text string, fingerprint [16]byte, msg string) error {
+func (s *Service) gateFingerprintEmission(text string, fingerprint identity.Fingerprint, msg string) error {
 	if err := s.emissionGate(text); err != nil {
 		s.recordFailedSend(text, fingerprint, msg)
 		return err
@@ -192,9 +196,11 @@ func (s *Service) peerRejected(remote *net.UDPAddr, reason uint8) {
 
 // recordFailedSend stores an undeliverable message as failed so the UI
 // shows it immediately instead of a pending row that can never resolve.
-func (s *Service) recordFailedSend(text string, fingerprint [16]byte, msg string) {
+func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint, msg string) {
 	env := s.buildMessageEnvelope(text, msg, s.nextSeq(text))
-	env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
+		env.SenderID = ownFingerprint
+	}
 	env.RecipientID = fingerprint
 	raw, err := env.MarshalBinary()
 	if err != nil {
@@ -212,26 +218,18 @@ func (s *Service) recordFailedSend(text string, fingerprint [16]byte, msg string
 }
 
 // parseFingerprint decodes a 32-hex-character key fingerprint.
-func parseFingerprint(text string) ([16]byte, bool) {
-	var fingerprint [16]byte
-	if len(text) != 2*len(fingerprint) {
-		return fingerprint, false
-	}
-	raw, err := hex.DecodeString(text)
-	if err != nil {
-		return fingerprint, false
-	}
-	copy(fingerprint[:], raw)
-	return fingerprint, true
+func parseFingerprint(text string) (identity.Fingerprint, bool) {
+	fingerprint, err := identity.ParseFingerprintHex(text)
+	return fingerprint, err == nil
 }
 
-// ownFingerprintBytes returns this node's key fingerprint as header bytes.
-func ownFingerprintBytes(publicKey []byte) [16]byte {
-	var fingerprint [16]byte
+// ownFingerprintBytes returns this node's key fingerprint; ok is
+// false when the node has no usable public key.
+func ownFingerprintBytes(publicKey []byte) (identity.Fingerprint, bool) {
 	if len(publicKey) != ed25519.PublicKeySize {
-		return fingerprint
+		return identity.Fingerprint{}, false
 	}
-	return identity.Fingerprint(ed25519.PublicKey(publicKey))
+	return identity.FingerprintOf(ed25519.PublicKey(publicKey)), true
 }
 
 // markDelivered flags the stored message identified by checksum as delivered.

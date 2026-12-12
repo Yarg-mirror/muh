@@ -34,7 +34,7 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 		PeerCount: peer.peerCount,
 	}
 	if peer.pubKey != nil {
-		info.ID = fmt.Sprintf("%x", identity.Fingerprint(peer.pubKey))
+		info.ID = fmt.Sprintf("%x", identity.FingerprintOf(peer.pubKey))
 	}
 	if includeLatency {
 		info.Latency = formatDuration(peer.rtt)
@@ -254,9 +254,9 @@ func (s *Server) indexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 		return
 	}
 	if s.directory == nil {
-		s.directory = make(map[string]netip.AddrPort)
+		s.directory = make(map[identity.Fingerprint]netip.AddrPort)
 	}
-	fingerprint := FingerprintHex(knownPeer.pubKey)
+	fingerprint := identity.FingerprintOf(knownPeer.pubKey)
 	s.directory[fingerprint] = key
 	s.forgetSearchLocked(fingerprint)
 }
@@ -267,7 +267,7 @@ func (s *Server) unindexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 	if knownPeer.pubKey == nil || s.directory == nil {
 		return
 	}
-	fingerprint := FingerprintHex(knownPeer.pubKey)
+	fingerprint := identity.FingerprintOf(knownPeer.pubKey)
 	if s.directory[fingerprint] == key {
 		delete(s.directory, fingerprint)
 	}
@@ -427,9 +427,13 @@ func (s *Server) ResolveKnownPeer(key, server string) (PeerSnapshot, string, err
 // RemoteByFingerprint returns the address currently mapped to the given
 // key fingerprint: the last endpoint learned for it, if any.
 func (s *Server) RemoteByFingerprint(contactID string) (*net.UDPAddr, bool) {
+	fingerprint, err := identity.ParseFingerprintHex(contactID)
+	if err != nil {
+		return nil, false
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	key, mapped := s.directory[contactID]
+	key, mapped := s.directory[fingerprint]
 	if !mapped {
 		return nil, false
 	}
@@ -474,7 +478,7 @@ func (s *Server) OwnFingerprint() string {
 
 // FingerprintHex returns the hex fingerprint of a public key.
 func FingerprintHex(publicKey ed25519.PublicKey) string {
-	fingerprint := identity.Fingerprint(publicKey)
+	fingerprint := identity.FingerprintOf(publicKey)
 	return hex.EncodeToString(fingerprint[:])
 }
 

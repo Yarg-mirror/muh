@@ -6,6 +6,7 @@ import (
 	"net"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -21,7 +22,7 @@ func (s *Service) senderIdentity(remote *net.UDPAddr, env *envelope.Envelope) (s
 	senderID := ""
 	if publicKey, learned := s.mesh.PubKeyByAddr(remote); learned {
 		senderID = mesh.FingerprintHex(publicKey)
-	} else if env.SenderID != ([16]byte{}) {
+	} else if !identity.Fingerprint(env.SenderID).IsZero() {
 		senderID = hex.EncodeToString(env.SenderID[:])
 	}
 	if senderID == "" {

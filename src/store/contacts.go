@@ -1,9 +1,13 @@
 package store
 
 import (
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 // ContactState is a closed contact state for the mutual-acceptation
@@ -61,6 +65,21 @@ func validateContactFields(contact Contact) error {
 		if contact.OfferNonce != "" && !validOfferNonceHex(contact.OfferNonce) {
 			return fmt.Errorf("incoming contact offer nonce must be hex")
 		}
+	}
+	return validateContactID(contact)
+}
+
+// validateContactID checks ID against the fingerprint of a real
+// 32-byte public key. Placeholder pubkeys (legacy rows, tests)
+// carry no derived ID and pass unchecked.
+func validateContactID(contact Contact) error {
+	rawPubkey, err := base64.StdEncoding.DecodeString(contact.Pubkey)
+	if err != nil || len(rawPubkey) != ed25519.PublicKeySize {
+		return nil
+	}
+	want := identity.FingerprintOf(ed25519.PublicKey(rawPubkey)).Hex()
+	if contact.ID != want {
+		return fmt.Errorf("contact id %q does not match its public key fingerprint", contact.ID)
 	}
 	return nil
 }

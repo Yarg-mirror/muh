@@ -11,7 +11,7 @@ import (
 
 func keyFingerprint(t *testing.T, publicKey ed25519.PublicKey) [16]byte {
 	t.Helper()
-	return identity.Fingerprint(publicKey)
+	return identity.FingerprintOf(publicKey)
 }
 
 func fingerprintText(fingerprint [16]byte) string {

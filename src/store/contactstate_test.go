@@ -76,7 +76,7 @@ func TestContactWriteRejectsIDPubkeyMismatch(t *testing.T) {
 		t.Fatal("UpsertContact with ID not matching pubkey fingerprint must fail")
 	}
 	matched := mismatched
-	matched.ID = identity.Fingerprint(publicKey).Hex()
+	matched.ID = identity.FingerprintOf(publicKey).Hex()
 	if _, err := messageStore.UpsertContact(matched); err != nil {
 		t.Fatalf("UpsertContact with matching ID/pubkey must succeed: %v", err)
 	}

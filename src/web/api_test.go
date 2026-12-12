@@ -115,7 +115,7 @@ func TestWebAPIContactAddsByBase64Pubkey(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 	encodedPubkey := base64.StdEncoding.EncodeToString(publicKey)
-	fingerprint := identity.Fingerprint(publicKey)
+	fingerprint := identity.FingerprintOf(publicKey)
 	wantID := hex.EncodeToString(fingerprint[:])
 	for attempt := 0; attempt != 2; attempt++ {
 		body := fmt.Sprintf("{\"pubkey\":%q}", encodedPubkey)
@@ -160,7 +160,7 @@ func TestWebAPIContactAddOffersWhenPeerPresent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	fingerprint := identity.Fingerprint(publicKey)
+	fingerprint := identity.FingerprintOf(publicKey)
 	wantID := hex.EncodeToString(fingerprint[:])
 	body := fmt.Sprintf("{\"pubkey\":%q}", base64.StdEncoding.EncodeToString(publicKey))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/contact", strings.NewReader(body))
@@ -184,7 +184,7 @@ func TestWebAPIContactAddSucceedsWhenPeerAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	fingerprint := identity.Fingerprint(publicKey)
+	fingerprint := identity.FingerprintOf(publicKey)
 	wantID := hex.EncodeToString(fingerprint[:])
 	body := fmt.Sprintf("{\"pubkey\":%q}", base64.StdEncoding.EncodeToString(publicKey))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/contact", strings.NewReader(body))

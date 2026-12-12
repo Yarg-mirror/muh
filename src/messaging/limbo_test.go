@@ -57,7 +57,7 @@ func keyEnvelope(t *testing.T, publicKey ed25519.PublicKey,
 	env := envelope.New(envelope.MSG)
 	env.Sender = "peer"
 	env.Payload = []byte(text)
-	env.SenderID = identity.Fingerprint(publicKey)
+	env.SenderID = identity.FingerprintOf(publicKey)
 	raw, err := env.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal message: %v", err)

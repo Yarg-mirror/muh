@@ -1,12 +1,12 @@
 package mesh
 
 import (
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"sort"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
@@ -26,13 +26,13 @@ type peerSearch struct {
 // immediately; otherwise it asks the peers with the most peers, once per
 // fingerprint (dedup in flight).
 func (s *Server) SearchFingerprint(fingerprintText string) {
-	fingerprint, err := decodeFingerprintText(fingerprintText)
+	fingerprint, err := identity.ParseFingerprintHex(fingerprintText)
 	if err != nil {
 		log.Warn("invalid fingerprint search", "fingerprint", fingerprintText, "error", err)
 		return
 	}
 	s.mu.Lock()
-	targets, started := s.beginSearchLocked(fingerprintText)
+	targets, started := s.beginSearchLocked(fingerprint)
 	s.mu.Unlock()
 	if !started {
 		return
@@ -40,34 +40,20 @@ func (s *Server) SearchFingerprint(fingerprintText string) {
 	s.sendSearchPeerRequests(targets, fingerprint)
 }
 
-func (s *Server) beginSearchLocked(fingerprintText string) ([]*net.UDPAddr, bool) {
-	if _, known := s.directory[fingerprintText]; known {
+func (s *Server) beginSearchLocked(fingerprint identity.Fingerprint) ([]*net.UDPAddr, bool) {
+	if _, known := s.directory[fingerprint]; known {
 		return nil, false
 	}
 	if s.searches == nil {
-		s.searches = make(map[string]*peerSearch)
+		s.searches = make(map[identity.Fingerprint]*peerSearch)
 	}
-	if _, running := s.searches[fingerprintText]; running {
+	if _, running := s.searches[fingerprint]; running {
 		return nil, false
 	}
 	search := &peerSearch{asked: make(map[netip.AddrPort]struct{})}
-	s.searches[fingerprintText] = search
+	s.searches[fingerprint] = search
 	return s.pickSearchTargetsLocked(search), true
 }
-
-func decodeFingerprintText(text string) ([16]byte, error) {
-	var fingerprint [16]byte
-	raw, err := hex.DecodeString(text)
-	if err != nil || len(raw) != len(fingerprint) {
-		return fingerprint, errShortFingerprint{}
-	}
-	copy(fingerprint[:], raw)
-	return fingerprint, nil
-}
-
-type errShortFingerprint struct{}
-
-func (errShortFingerprint) Error() string { return "fingerprint must be 32 hex characters" }
 
 // pickSearchTargetsLocked selects up to searchBatchSize connected peers,
 // most peers first, skipping the ones already asked. Caller holds s.mu.
@@ -113,7 +99,7 @@ func sortSearchCandidates(candidates []searchCandidate) {
 	})
 }
 
-func (s *Server) sendSearchPeerRequests(targets []*net.UDPAddr, fingerprint [16]byte) {
+func (s *Server) sendSearchPeerRequests(targets []*net.UDPAddr, fingerprint identity.Fingerprint) {
 	payload := envelope.EncodeSearchPeer(fingerprint)
 	for _, target := range targets {
 		if err := s.sendPayload(target, envelope.SEARCH_PEER, payload); err != nil {
@@ -129,7 +115,7 @@ func (s *Server) handleSearchPeer(remote *net.UDPAddr, env *envelope.Envelope) {
 		log.Warn("invalid SEARCH_PEER payload", "remote", remote.String(), "error", err)
 		return
 	}
-	endpoint := s.directoryEndpoint(fingerprint)
+	endpoint := s.directoryEndpoint(identity.Fingerprint(fingerprint))
 	payload, err := envelope.EncodeSearchPeerAck(fingerprint, endpoint)
 	if err != nil {
 		log.Error("failed to encode SEARCH_PEER_ACK", "error", err)
@@ -140,10 +126,10 @@ func (s *Server) handleSearchPeer(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 }
 
-func (s *Server) directoryEndpoint(fingerprint [16]byte) string {
+func (s *Server) directoryEndpoint(fingerprint identity.Fingerprint) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	key, mapped := s.directory[hex.EncodeToString(fingerprint[:])]
+	key, mapped := s.directory[fingerprint]
 	if !mapped {
 		return ""
 	}
@@ -161,31 +147,31 @@ func (s *Server) handleSearchPeerAck(remote *net.UDPAddr, env *envelope.Envelope
 		log.Warn("invalid SEARCH_PEER_ACK payload", "remote", remote.String(), "error", err)
 		return
 	}
-	text := hex.EncodeToString(fingerprint[:])
+	fingerprintID := identity.Fingerprint(fingerprint)
 	if hint == "" {
-		s.continueSearch(text, fingerprint)
+		s.continueSearch(fingerprintID)
 		return
 	}
-	s.probeSearchHint(text, hint)
+	s.probeSearchHint(fingerprintID, hint)
 }
 
 // continueSearch asks the next batch while rounds remain, then forgets
 // the search: a later explicit request starts a fresh one.
-func (s *Server) continueSearch(text string, fingerprint [16]byte) {
+func (s *Server) continueSearch(fingerprint identity.Fingerprint) {
 	s.mu.Lock()
-	search, running := s.searches[text]
+	search, running := s.searches[fingerprint]
 	if !running {
 		s.mu.Unlock()
 		return
 	}
 	if len(search.asked) >= searchBatchSize*searchMaxRounds {
-		delete(s.searches, text)
+		delete(s.searches, fingerprint)
 		s.mu.Unlock()
 		return
 	}
 	targets := s.pickSearchTargetsLocked(search)
 	if len(targets) == 0 {
-		delete(s.searches, text)
+		delete(s.searches, fingerprint)
 	}
 	s.mu.Unlock()
 	s.sendSearchPeerRequests(targets, fingerprint)
@@ -193,14 +179,14 @@ func (s *Server) continueSearch(text string, fingerprint [16]byte) {
 
 // probeSearchHint verifies a hinted endpoint by sending HELLO; the pinned
 // key check happens when the HELLO answer arrives.
-func (s *Server) probeSearchHint(text, hint string) {
+func (s *Server) probeSearchHint(fingerprint identity.Fingerprint, hint string) {
 	addr, err := resolvePeerTarget(hint)
 	if err != nil || !validPeerTarget(addr) || s.isSelf(addr) {
 		log.Warn("invalid SEARCH_PEER hint", "hint", hint, "error", err)
 		return
 	}
 	s.mu.Lock()
-	delete(s.searches, text)
+	delete(s.searches, fingerprint)
 	s.mu.Unlock()
 	if _, _, err := s.registerPeer(addr); err != nil {
 		log.Warn("search hint refused", "hint", hint, "error", err)
@@ -211,9 +197,9 @@ func (s *Server) probeSearchHint(text, hint string) {
 
 // forgetSearchLocked drops a finished search when its key is learned.
 // Caller holds s.mu.
-func (s *Server) forgetSearchLocked(fingerprintText string) {
+func (s *Server) forgetSearchLocked(fingerprint identity.Fingerprint) {
 	if s.searches == nil {
 		return
 	}
-	delete(s.searches, fingerprintText)
+	delete(s.searches, fingerprint)
 }

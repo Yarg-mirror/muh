@@ -57,8 +57,8 @@ type Server struct {
 	Port           int
 	Conn           udpSocket
 	peers          map[netip.AddrPort]*peer
-	directory      map[string]netip.AddrPort // fingerprint hex -> peer key
-	searches       map[string]*peerSearch
+	directory      map[identity.Fingerprint]netip.AddrPort // fingerprint -> peer key
+	searches       map[identity.Fingerprint]*peerSearch
 	hooks          Hooks
 	mu             sync.RWMutex
 	sinkMu         sync.RWMutex

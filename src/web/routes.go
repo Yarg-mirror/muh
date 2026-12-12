@@ -3,7 +3,6 @@ package web
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -212,9 +211,9 @@ func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 		return store.Contact{}, fmt.Errorf("public key must be %d bytes", ed25519.PublicKeySize)
 	}
 	publicKey := ed25519.PublicKey(decoded)
-	fingerprint := identity.Fingerprint(publicKey)
+	fingerprint := identity.FingerprintOf(publicKey)
 	return store.Contact{
-		ID:     hex.EncodeToString(fingerprint[:]),
+		ID:     fingerprint.Hex(),
 		Pubkey: base64.StdEncoding.EncodeToString(decoded),
 		State:  store.ContactStateCandidate,
 	}, nil

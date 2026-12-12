@@ -17,8 +17,8 @@ func TestFingerprintParseHexAndZero(t *testing.T) {
 	if err != nil || parsed != fingerprint {
 		t.Fatalf("ParseFingerprintHex(Hex()) = %v,%v, want %v", parsed, err, fingerprint)
 	}
-	if Fingerprint(id.PublicKey()) != fingerprint {
-		t.Fatal("Fingerprint(PublicKey()) must equal ID()")
+	if FingerprintOf(id.PublicKey()) != fingerprint {
+		t.Fatal("FingerprintOf(PublicKey()) must equal ID()")
 	}
 	var zero Fingerprint
 	if !zero.IsZero() {

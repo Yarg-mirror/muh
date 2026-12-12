@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -178,18 +179,47 @@ func (id *Identity) PublicKey() ed25519.PublicKey {
 	return ed25519.PublicKey(bytes.Clone(id.publicKey()))
 }
 
-// Fingerprint dérive l'identifiant 16 octets d'une clé publique quelconque :
-// les 16 premiers octets de son SHA-256. Non réversible par construction.
-func Fingerprint(pub ed25519.PublicKey) [16]byte {
+// Fingerprint est l'identifiant 16 octets d'une clé publique :
+// les 16 premiers octets de son SHA-256. Le zéro est la sentinelle
+// « aucun fingerprint », jamais produit par une vraie clé.
+type Fingerprint [16]byte
+
+// Hex retourne la forme hexadécimale minuscule du fingerprint.
+func (fingerprint Fingerprint) Hex() string {
+	return hex.EncodeToString(fingerprint[:])
+}
+
+// IsZero rapporte si le fingerprint est la sentinelle zéro.
+func (fingerprint Fingerprint) IsZero() bool {
+	return fingerprint == Fingerprint{}
+}
+
+// ParseFingerprintHex parse un fingerprint hexadécimal de 32 caractères.
+func ParseFingerprintHex(text string) (Fingerprint, error) {
+	if len(text) != 32 {
+		return Fingerprint{}, fmt.Errorf("fingerprint must be 32 hex characters")
+	}
+	raw, err := hex.DecodeString(text)
+	if err != nil {
+		return Fingerprint{}, fmt.Errorf("fingerprint must be 32 hex characters: %w", err)
+	}
+	var fingerprint Fingerprint
+	copy(fingerprint[:], raw)
+	return fingerprint, nil
+}
+
+// FingerprintOf dérive l'identifiant d'une clé publique quelconque.
+// Non réversible par construction.
+func FingerprintOf(pub ed25519.PublicKey) Fingerprint {
 	sum := sha256.Sum256(pub)
-	var out [16]byte
+	var out Fingerprint
 	copy(out[:], sum[:16])
 	return out
 }
 
-// ID est l'identifiant stable du nœud : Fingerprint de sa clé publique.
-func (id *Identity) ID() [16]byte {
-	return Fingerprint(id.publicKey())
+// ID est l'identifiant stable du nœud : FingerprintOf de sa clé publique.
+func (id *Identity) ID() Fingerprint {
+	return FingerprintOf(id.publicKey())
 }
 
 // Sign produit la signature Ed25519 de message (64 octets).

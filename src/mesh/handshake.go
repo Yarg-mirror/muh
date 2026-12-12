@@ -9,6 +9,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
@@ -27,7 +28,11 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 // the peer's RTT, shared by HELLO and HELLO_ACK handling.
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	if s.hooks.OnPeerLearned != nil {
-		s.hooks.OnPeerLearned(remote, info.name, info.fingerprint)
+		fingerprintText := ""
+		if !info.fingerprint.IsZero() {
+			fingerprintText = info.fingerprint.Hex()
+		}
+		s.hooks.OnPeerLearned(remote, info.name, fingerprintText)
 	}
 	s.sendPing(remote)
 }
@@ -97,7 +102,7 @@ type helloInfo struct {
 	mode        NodeMode
 	peerCount   int
 	observed    string
-	fingerprint string
+	fingerprint identity.Fingerprint
 	outcome     peerOutcome
 }
 
@@ -122,11 +127,11 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 	}
 }
 
-func helloFingerprint(pubKey []byte) string {
+func helloFingerprint(pubKey []byte) identity.Fingerprint {
 	if len(pubKey) == ed25519.PublicKeySize {
-		return FingerprintHex(ed25519.PublicKey(pubKey))
+		return identity.FingerprintOf(ed25519.PublicKey(pubKey))
 	}
-	return ""
+	return identity.Fingerprint{}
 }
 
 // advertisedPeerCount counts this node's peers for a HELLO/HELLO_ACK to
