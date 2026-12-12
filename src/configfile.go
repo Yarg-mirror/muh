@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -110,16 +111,25 @@ func reportUnknownConfigFields(path string, rawFields map[string]json.RawMessage
 	}
 }
 
-func isKnownConfigField(fieldName string) bool {
-	switch strings.ToLower(fieldName) {
-	case "api-only", "bootstrap", "db", "headless", "log-level", "name":
-		return true
-	case "ping-interval", "port", "upnp":
-		return true
-	case "upnp-external-port", "web-addr", "web-port":
-		return true
+// knownConfigFields is derived once from the fileConfig JSON tags,
+// the single source of truth for config file keys.
+var knownConfigFields = buildKnownConfigFields()
+
+func buildKnownConfigFields() map[string]bool {
+	cfgType := reflect.TypeOf(fileConfig{})
+	fields := make(map[string]bool, cfgType.NumField())
+	for index := 0; index < cfgType.NumField(); index++ {
+		tag := cfgType.Field(index).Tag.Get("json")
+		name, _, _ := strings.Cut(tag, ",")
+		if name != "" && name != "-" {
+			fields[name] = true
+		}
 	}
-	return false
+	return fields
+}
+
+func isKnownConfigField(fieldName string) bool {
+	return knownConfigFields[strings.ToLower(fieldName)]
 }
 
 // overlayValue copies *source into *destination when source is set.

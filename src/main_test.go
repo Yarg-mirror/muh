@@ -88,13 +88,13 @@ func TestConnectBootstrap(t *testing.T) {
 	if env.Type != envelope.HELLO {
 		t.Fatalf("bootstrap datagram type = %s, want HELLO", env.Type.String())
 	}
-	mode, name, peerCount, _, _, err := envelope.DecodeHello(env.Payload)
+	body, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		t.Fatalf("decode HELLO payload: %v", err)
 	}
-	if mode != envelope.NodeModeNode || name != "test" || peerCount != 1 {
+	if body.Mode != envelope.NodeModeNode || body.Name != "test" || body.PeerCount != 1 {
 		t.Fatalf("HELLO payload = (%q, %q, %d), want (node, test, 1)",
-			mode, name, peerCount)
+			body.Mode, body.Name, body.PeerCount)
 	}
 	if peers := srv.PeerInfos(); len(peers) != 0 {
 		t.Fatalf("pending bootstrap peers must not be listed: %+v", peers)
