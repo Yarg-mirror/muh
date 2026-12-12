@@ -26,6 +26,37 @@ const (
 	maxUDPPort = math.MaxUint16
 )
 
+// webMode is the closed serving mode: full web UI, API only, or
+// headless (no HTTP server). Built once by parseWebMode.
+type webMode int
+
+const (
+	webModeUI webMode = iota
+	webModeAPIOnly
+	webModeHeadless
+)
+
+// parseWebMode builds a webMode from the api-only and headless
+// inputs of one configuration layer.
+func parseWebMode(apiOnly, headless bool) (webMode, error) {
+	switch {
+	case apiOnly && headless:
+		return webModeUI, fmt.Errorf("-headless and -api-only are mutually exclusive")
+	case apiOnly:
+		return webModeAPIOnly, nil
+	case headless:
+		return webModeHeadless, nil
+	default:
+		return webModeUI, nil
+	}
+}
+
+// flags returns the api-only and headless inputs matching mode,
+// for the flag/file/env frontiers that still speak booleans.
+func (mode webMode) flags() (apiOnly, headless bool) {
+	return mode == webModeAPIOnly, mode == webModeHeadless
+}
+
 type config struct {
 	port             int
 	bootstrap        string
@@ -34,8 +65,7 @@ type config struct {
 	webAddr          string
 	dbPath           string
 	logLevel         string
-	apiOnly          bool
-	headless         bool
+	mode             webMode
 	name             string
 	upnpEnabled      bool
 	upnpExternalPort int
@@ -79,9 +109,10 @@ func registerNetworkFlags(flagSet *flag.FlagSet, defaults config) networkFlags {
 }
 
 func registerNodeFlags(flagSet *flag.FlagSet, defaults config) nodeFlags {
-	apiOnly := flagSet.Bool("api-only", defaults.apiOnly,
+	apiOnlyDefault, headlessDefault := defaults.mode.flags()
+	apiOnly := flagSet.Bool("api-only", apiOnlyDefault,
 		"serve only the API, without the web UI")
-	headless := flagSet.Bool("headless", defaults.headless,
+	headless := flagSet.Bool("headless", headlessDefault,
 		"UDP-only mode: disable the HTTP server")
 	name := flagSet.String("name", defaults.name,
 		"node name (default: random 16-char alphanumeric)")
@@ -95,7 +126,11 @@ func registerNodeFlags(flagSet *flag.FlagSet, defaults config) nodeFlags {
 	}
 }
 
-func buildConfig(network networkFlags, node nodeFlags) config {
+func buildConfig(network networkFlags, node nodeFlags) (config, error) {
+	mode, err := parseWebMode(*node.apiOnly, *node.headless)
+	if err != nil {
+		return config{}, err
+	}
 	return config{
 		port:             *network.port,
 		bootstrap:        *network.bootstrap,
@@ -104,12 +139,11 @@ func buildConfig(network networkFlags, node nodeFlags) config {
 		webAddr:          *network.webAddr,
 		dbPath:           *network.dbPath,
 		logLevel:         *network.logLevel,
-		apiOnly:          *node.apiOnly,
-		headless:         *node.headless,
+		mode:             mode,
 		name:             *node.name,
 		upnpEnabled:      *node.upnpEnabled,
 		upnpExternalPort: *node.upnpExternalPort,
-	}
+	}, nil
 }
 
 // codedDefaults returns the built-in parameter values, before any

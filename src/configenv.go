@@ -67,10 +67,19 @@ func applyNetworkEnvDefaults(defaults *config, state *envOverlayState) {
 }
 
 func applyNodeEnvDefaults(defaults *config, state *envOverlayState) {
-	applyEnvOverlay(state, &defaults.apiOnly,
+	apiOnly, headless := defaults.mode.flags()
+	applyEnvOverlay(state, &apiOnly,
 		"UCHAT_API_ONLY", strconv.ParseBool)
-	applyEnvOverlay(state, &defaults.headless,
+	applyEnvOverlay(state, &headless,
 		"UCHAT_HEADLESS", strconv.ParseBool)
+	if state.err == nil {
+		mode, err := parseWebMode(apiOnly, headless)
+		if err != nil {
+			state.err = err
+		} else {
+			defaults.mode = mode
+		}
+	}
 	applyEnvOverlay(state, &defaults.name, "UCHAT_NAME", parseEnvString)
 	applyEnvOverlay(state, &defaults.upnpEnabled,
 		"UCHAT_UPNP", strconv.ParseBool)

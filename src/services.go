@@ -24,7 +24,7 @@ func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store
 	go udpServer.Serve()
 
 	var webServer *http.Server
-	if !cfg.headless {
+	if cfg.mode != webModeHeadless {
 		var err error
 		webServer, err = startWebServer(cfg, udpServer, service, messageStore, logStore, broker)
 		if err != nil {
@@ -37,7 +37,7 @@ func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store
 // newMessagingService plugs messaging into the mesh before Serve. A
 // headless node keeps no contacts: the untyped nil disables offers.
 func newMessagingService(cfg config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
-	if cfg.headless {
+	if cfg.mode == webModeHeadless {
 		// A headless node keeps no messages: it answers REJECT
 		// unknown_sender instead of acknowledging what it cannot store.
 		return messaging.New(udpServer, nil, nil)
@@ -54,7 +54,7 @@ func startWebServer(cfg config, udpServer *mesh.Server, service *messaging.Servi
 	})
 	addr := net.JoinHostPort(cfg.webAddr, strconv.Itoa(cfg.webPort))
 	return web.Start(addr, service, messageStore, messageStore,
-		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
+		udpServer, logStore, broker, cfg.name, cfg.mode == webModeAPIOnly)
 }
 
 func connectBootstrap(udpServer *mesh.Server, bootstrap string) {

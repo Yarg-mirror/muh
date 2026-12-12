@@ -82,9 +82,6 @@ func closeUPnPMapping(mapping *upnp.Mapping) {
 }
 
 func validateConfig(cfg config) error {
-	if cfg.headless && cfg.apiOnly {
-		return fmt.Errorf("-headless and -api-only are mutually exclusive")
-	}
 	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > maxUDPPort {
 		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
 	}

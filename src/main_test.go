@@ -23,13 +23,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
-func TestRunRejectsHeadlessWithAPIMode(t *testing.T) {
-	err := run(config{headless: true, apiOnly: true}, nil)
-	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
-		t.Fatalf("expected mode conflict error, got %v", err)
-	}
-}
-
 // newListener creates a TCP listener on an available port.
 func newListener() (net.Listener, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -272,7 +265,10 @@ func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store
 	if err != nil {
 		t.Fatalf("generate node identity: %v", err)
 	}
-	cfg := config{port: 0, name: "endpointtest", headless: headless}
+	cfg := config{port: 0, name: "endpointtest"}
+	if headless {
+		cfg.mode = webModeHeadless
+	}
 	udpServer, _, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
 		t.Fatalf("init endpoints (headless=%v): %v", headless, err)
@@ -288,7 +284,7 @@ func TestMessagingServiceHeadlessSkipsContactStore(t *testing.T) {
 	}
 	t.Cleanup(func() { messageStore.Close() })
 
-	headlessCfg := config{headless: true}
+	headlessCfg := config{mode: webModeHeadless}
 	headlessServer := initEndpointsForMode(t, true, messageStore)
 	headlessService := newMessagingService(headlessCfg, headlessServer, messageStore)
 	err = headlessService.OfferContact("00112233445566778899aabbccddeeff")
@@ -313,7 +309,7 @@ func TestRunSubprocessLifecycle(t *testing.T) {
 		dbPath := os.Getenv("GO_RUN_DB")
 		logStore := log.NewStore(log.HistorySize)
 		log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "info"))
-		cfg := config{port: 0, name: "runchild", headless: true, dbPath: dbPath}
+		cfg := config{port: 0, name: "runchild", mode: webModeHeadless, dbPath: dbPath}
 		go func() {
 			if err := run(cfg, logStore); err != nil {
 				os.Exit(2)

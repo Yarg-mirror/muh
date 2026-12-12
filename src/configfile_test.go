@@ -55,7 +55,7 @@ func TestApplyFileDefaultsOverridesCodedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("applyFileDefaults: %v", err)
 	}
-	if got.port != 40000 || got.name != "bob" || !got.headless {
+	if got.port != 40000 || got.name != "bob" || got.mode != webModeHeadless {
 		t.Fatalf("applied = %+v, want port/name/headless from file", got)
 	}
 	if got.pingInterval != 30*time.Second {

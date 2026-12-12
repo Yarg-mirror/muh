@@ -139,7 +139,7 @@ func applyFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	return applyNodeFileDefaults(defaults, fileCfg), nil
+	return applyNodeFileDefaults(defaults, fileCfg)
 }
 
 func applyNetworkFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
@@ -159,13 +159,19 @@ func applyNetworkFileDefaults(defaults config, fileCfg *fileConfig) (config, err
 	return defaults, nil
 }
 
-func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) config {
-	overlayValue(&defaults.apiOnly, fileCfg.APIOnly)
-	overlayValue(&defaults.headless, fileCfg.Headless)
+func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
+	apiOnly, headless := defaults.mode.flags()
+	overlayValue(&apiOnly, fileCfg.APIOnly)
+	overlayValue(&headless, fileCfg.Headless)
+	mode, err := parseWebMode(apiOnly, headless)
+	if err != nil {
+		return config{}, err
+	}
+	defaults.mode = mode
 	overlayValue(&defaults.name, fileCfg.Name)
 	overlayValue(&defaults.upnpEnabled, fileCfg.UPnPEnabled)
 	overlayValue(&defaults.upnpExternalPort, fileCfg.UPnPExternalPort)
-	return defaults
+	return defaults, nil
 }
 
 // loadConfigLayer loads the file layer at path. It reports whether
@@ -191,11 +197,12 @@ func loadConfigLayer(path string, explicit bool) (*fileConfig, bool, error) {
 // a seeded file stays valid if the binary moves directory.
 func toFileConfig(cfg config, exeDir string, exeOK bool) fileConfig {
 	pingValue := cfg.pingInterval.String()
+	apiOnly, headless := cfg.mode.flags()
 	fileCfg := fileConfig{
 		Port: &cfg.port, Bootstrap: &cfg.bootstrap,
 		PingInterval: &pingValue, WebPort: &cfg.webPort,
 		WebAddr: &cfg.webAddr, LogLevel: &cfg.logLevel,
-		APIOnly: &cfg.apiOnly, Headless: &cfg.headless,
+		APIOnly: &apiOnly, Headless: &headless,
 		Name:             &cfg.name,
 		UPnPEnabled:      &cfg.upnpEnabled,
 		UPnPExternalPort: &cfg.upnpExternalPort,
@@ -263,7 +270,11 @@ func parseWithDefaults(args []string, defaults config, configPath, exeDir string
 	if err := flagSet.Parse(args); err != nil {
 		return config{}, err
 	}
-	merged := withDefaults(buildConfig(network, node), exeDir, exeOK)
+	built, err := buildConfig(network, node)
+	if err != nil {
+		return config{}, err
+	}
+	merged := withDefaults(built, exeDir, exeOK)
 	if err := validateConfig(merged); err != nil {
 		return config{}, err
 	}

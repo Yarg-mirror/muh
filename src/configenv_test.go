@@ -41,7 +41,7 @@ func TestApplyEnvDefaultsOverridesProvidedDefaults(t *testing.T) {
 	if !declared {
 		t.Fatal("declared env variables must be reported")
 	}
-	if got.port != 40005 || got.pingInterval != 30*time.Second || !got.headless {
+	if got.port != 40005 || got.pingInterval != 30*time.Second || got.mode != webModeHeadless {
 		t.Fatalf("applied = %+v, want env port/ping/headless", got)
 	}
 	if got.name != "" {

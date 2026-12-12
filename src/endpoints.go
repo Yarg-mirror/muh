@@ -14,7 +14,7 @@ import (
 
 func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*mesh.Server, *upnp.Mapping, error) {
 	mode := mesh.ModeNode
-	if cfg.headless {
+	if cfg.mode == webModeHeadless {
 		mode = mesh.ModeHeadless
 	}
 	udpServer, err := mesh.New(cfg.port, cfg.name, mode)
