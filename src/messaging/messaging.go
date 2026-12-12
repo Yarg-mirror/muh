@@ -72,21 +72,24 @@ func (s *Service) SendMsg(server string, msg string) error {
 	if err != nil {
 		return err
 	}
-
-	recipient := s.mesh.PeerLabel(key)
-	seq := s.nextSeq(seqKey(snapshot))
-	env := s.buildMessageEnvelope(recipient, msg, seq)
-	if snapshot.HasPubKey {
-		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
-		env.RecipientID = identity.Fingerprint(ed25519.PublicKey(snapshot.PubKey[:]))
-	}
-
+	env := s.buildAddressMessage(snapshot, key, msg)
 	data, err := s.mesh.EncodeEnvelope(snapshot.Addr, env)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
 
 	return s.sendPreparedMessage(snapshot.Addr, env, data)
+}
+
+// buildAddressMessage fills a MSG envelope for an address target with the
+// key fingerprints once the peer key is learned.
+func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
+	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.nextSeq(seqKey(snapshot)))
+	if snapshot.HasPubKey {
+		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+		env.RecipientID = identity.Fingerprint(ed25519.PublicKey(snapshot.PubKey[:]))
+	}
+	return env
 }
 
 // sendByFingerprint delivers a message to a contact identified by its
@@ -268,19 +271,25 @@ func (s *Service) resendOne(remote *net.UDPAddr, message store.Message) {
 	}
 }
 
-func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte, senderID, recipientID string, limbo bool) {
+// validIncomingPayload rejects empty and invalid UTF-8 chat payloads.
+func validIncomingPayload(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	if env.Payload == nil || env.Sender == "" {
-		return
+		return false
 	}
 	if !utf8.Valid(env.Payload) {
 		log.Warn("invalid UTF-8 MSG payload", "remote", remote.String())
-		return
+		return false
 	}
+	return true
+}
+
+// incomingRecord builds the store row with authenticated key fingerprints.
+func (s *Service) incomingRecord(env *envelope.Envelope, data []byte, senderID, recipientID string, limbo bool) store.IncomingMessage {
 	recipient := env.Recipient
 	if recipient == "" {
 		recipient = s.mesh.Name()
 	}
-	stored, inserted, err := s.store.RecordIncoming(store.IncomingMessage{
+	return store.IncomingMessage{
 		SenderID:    senderID,
 		RecipientID: recipientID,
 		Sender:      env.Sender,
@@ -290,7 +299,15 @@ func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelo
 		SentAt:      env.Timestamp.Format(time.RFC3339Nano),
 		RawEnvelope: append([]byte(nil), data...),
 		Limbo:       limbo,
-	})
+	}
+}
+
+func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte, senderID, recipientID string, limbo bool) {
+	if !validIncomingPayload(remote, env) {
+		return
+	}
+	incoming := s.incomingRecord(env, data, senderID, recipientID, limbo)
+	stored, inserted, err := s.store.RecordIncoming(incoming)
 	if err != nil {
 		return // store already logged the failure
 	}

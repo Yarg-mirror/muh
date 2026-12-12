@@ -51,29 +51,47 @@ func (s *Service) OfferContact(contactID string) error {
 func (s *Service) AcceptContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
-	contact, found, err := s.lookupContact(contactID)
+	contact, err := s.incomingContact(contactID)
 	if err != nil {
 		return err
 	}
-	if !found {
-		return ErrContactNotFound
-	}
-	if contact.State != store.ContactStateIncoming {
-		return ErrInvalidContactState
-	}
 	offerNonce, decodeErr := hex.DecodeString(contact.OfferNonce)
-	contact.State = store.ContactStateAccepted
-	contact.OfferNonce = ""
-	updated, err := s.contacts.UpdateContact(contact)
+	updated, err := s.acceptContactRow(contact)
 	if err != nil {
 		return err
 	}
 	s.revealLimbo(contactID)
 	s.publishContact(updated)
-	if decodeErr == nil && len(offerNonce) == envelope.OfferNonceSize {
-		if remote, present := s.mesh.RemoteByFingerprint(contactID); present {
-			return s.writeOfferAck(remote, offerNonce)
-		}
+	return s.ackAcceptedOffer(contactID, offerNonce, decodeErr)
+}
+
+// incomingContact returns the contact if it is waiting for a decision.
+func (s *Service) incomingContact(contactID string) (store.Contact, error) {
+	contact, found, err := s.lookupContact(contactID)
+	if err != nil {
+		return store.Contact{}, err
+	}
+	if !found {
+		return store.Contact{}, ErrContactNotFound
+	}
+	if contact.State != store.ContactStateIncoming {
+		return store.Contact{}, ErrInvalidContactState
+	}
+	return contact, nil
+}
+
+func (s *Service) acceptContactRow(contact store.Contact) (store.Contact, error) {
+	contact.State = store.ContactStateAccepted
+	contact.OfferNonce = ""
+	return s.contacts.UpdateContact(contact)
+}
+
+func (s *Service) ackAcceptedOffer(contactID string, offerNonce []byte, decodeErr error) error {
+	if decodeErr != nil || len(offerNonce) != envelope.OfferNonceSize {
+		return nil
+	}
+	if remote, present := s.mesh.RemoteByFingerprint(contactID); present {
+		return s.writeOfferAck(remote, offerNonce)
 	}
 	return nil
 }
@@ -83,27 +101,25 @@ func (s *Service) AcceptContact(contactID string) error {
 func (s *Service) RefuseContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
-	contact, found, err := s.lookupContact(contactID)
+	contact, err := s.incomingContact(contactID)
 	if err != nil {
 		return err
 	}
-	if !found {
-		return ErrContactNotFound
-	}
-	if contact.State != store.ContactStateIncoming {
-		return ErrInvalidContactState
-	}
 	s.rememberRefused(contact)
-	if s.store != nil {
-		if err := s.store.DeleteMessagesBySender(contactID); err != nil {
-			return err
-		}
-	}
-	if err := s.contacts.DeleteContact(contactID); err != nil {
+	if err := s.purgeRefusedContact(contact); err != nil {
 		return err
 	}
 	s.publishContact(contact)
 	return nil
+}
+
+func (s *Service) purgeRefusedContact(contact store.Contact) error {
+	if s.store != nil {
+		if err := s.store.DeleteMessagesBySender(contact.ID); err != nil {
+			return err
+		}
+	}
+	return s.contacts.DeleteContact(contact.ID)
 }
 
 // handshakeContact returns the stored contact authenticated by the

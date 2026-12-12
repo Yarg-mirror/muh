@@ -42,28 +42,39 @@ func (s *Service) admitIncomingSender(remote *net.UDPAddr, env *envelope.Envelop
 	if s.contacts == nil {
 		return false, true, senderID, recipientID
 	}
+	limbo, admitted = s.contactAdmission(remote, senderID)
+	return limbo, admitted, senderID, recipientID
+}
+
+// contactAdmission checks the sender state and delegates the cap check.
+func (s *Service) contactAdmission(remote *net.UDPAddr, senderID string) (limbo, admitted bool) {
 	contact, found, err := s.contacts.GetContact(senderID)
 	if err != nil {
 		log.Error("contact lookup failed", "id", senderID, "error", err)
-		return false, false, "", ""
+		return false, false
 	}
 	if found && contact.State == store.ContactStateAccepted {
-		return false, true, senderID, recipientID
+		return false, true
 	}
 	if !found {
 		s.insertIncomingFromMessage(remote, senderID)
 	}
+	return s.limboAdmission(senderID)
+}
+
+// limboAdmission stores within the per-sender cap, or drops over it.
+func (s *Service) limboAdmission(senderID string) (limbo, admitted bool) {
 	count, err := s.store.CountLimbo(senderID)
 	if err != nil {
 		log.Error("count limbo messages failed", "id", senderID, "error", err)
-		return false, false, "", ""
+		return false, false
 	}
 	if count >= limboMaxPerSender {
 		log.Warn("limbo cap reached, message dropped", "id", senderID,
 			"cap", limboMaxPerSender)
-		return true, false, "", ""
+		return true, false
 	}
-	return true, true, senderID, recipientID
+	return true, true
 }
 
 // insertIncomingFromMessage creates the incoming contact row for a first
