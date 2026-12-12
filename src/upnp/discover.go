@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -152,34 +153,37 @@ func parseHeaders(response string) map[string]string {
 	return headers
 }
 
-func localAddress(gateway net.IP) (string, error) {
+func localAddress(gateway net.IP) (netip.Addr, error) {
 	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: gateway, Port: ssdpPort})
 	if err != nil {
-		return "", fmt.Errorf("resolve local UPnP address: %w", err)
+		return netip.Addr{}, fmt.Errorf("resolve local UPnP address: %w", err)
 	}
 	defer conn.Close()
 	local, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok || local.IP == nil {
-		return "", errors.New("UPnP local address unavailable")
+		return netip.Addr{}, errors.New("UPnP local address unavailable")
 	}
-	return local.IP.String(), nil
+	addr, ok := netip.AddrFromSlice(local.IP)
+	if !ok {
+		return netip.Addr{}, errors.New("UPnP local address unavailable")
+	}
+	return addr.Unmap(), nil
 }
 
-func publicIP(ip net.IP) bool {
-	if ip == nil || !ip.IsGlobalUnicast() || ip.IsUnspecified() ||
-		ip.IsLoopback() || ip.IsMulticast() || ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() {
+func publicIP(addr netip.Addr) bool {
+	if !addr.IsValid() || !addr.IsGlobalUnicast() || addr.IsUnspecified() ||
+		addr.IsLoopback() || addr.IsMulticast() || addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() {
 		return false
 	}
 	// RFC 6598 carrier-grade NAT: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
 	const cgnatFirstOctet = 100
 	const cgnatSecondOctetMin = 64
-	const cgnatSecondOctetMax = 127
-	if ip4 := ip.To4(); ip4 != nil &&
-		ip4[0] == cgnatFirstOctet &&
-		ip4[1] >= cgnatSecondOctetMin &&
-		ip4[1] <= cgnatSecondOctetMax {
-		return false
+	if addr.Is4() {
+		ip4 := addr.As4()
+		if ip4[0] == cgnatFirstOctet && ip4[1] >= cgnatSecondOctetMin && 127 >= ip4[1] {
+			return false
+		}
 	}
 	return true
 }

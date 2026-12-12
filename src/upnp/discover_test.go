@@ -190,7 +190,7 @@ func TestFirstMappingViaLoopbackSSDP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("firstMapping: %v", err)
 	}
-	if got := mapping.ExternalEndpoint(); got != "203.0.113.10:34568" {
+	if got := mapping.ExternalEndpoint().String(); got != "203.0.113.10:34568" {
 		t.Fatalf("endpoint = %q, want 203.0.113.10:34568", got)
 	}
 }

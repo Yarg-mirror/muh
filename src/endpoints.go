@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/identity"
@@ -60,7 +61,7 @@ func tryUPnP(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
 // advertiseUPnPMapping publishes the mapping endpoint on the server,
 // closing it when rejected. Reports whether accepted.
 func advertiseUPnPMapping(udpServer *mesh.Server, mapping *upnp.Mapping) bool {
-	if err := udpServer.SetLockedAdvertise(mapping.ExternalEndpoint()); err != nil {
+	if err := udpServer.SetLockedAdvertise(mapping.ExternalEndpoint().String()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)
 		if err := mapping.Close(); err != nil {
@@ -121,7 +122,7 @@ func (watchdog *endpointWatchdog) stop() {
 // advertised endpoint is never changed here (locked UPnP endpoint):
 // a divergence is logged only, since a hot-swap would break the
 // fingerprints of live peers.
-func endpointRefreshTick(previous string, refresh func() (string, error)) string {
+func endpointRefreshTick(previous netip.AddrPort, refresh func() (netip.AddrPort, error)) netip.AddrPort {
 	current, err := refresh()
 	if err != nil {
 		log.Warn("UPnP mapping refresh failed", "error", err,

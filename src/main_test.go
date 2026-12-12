@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -374,22 +375,22 @@ func TestRunSubprocessLifecycle(t *testing.T) {
 }
 
 func TestEndpointRefreshTickTracksCurrentEndpoint(t *testing.T) {
-	previousEndpoint := "203.0.113.10:34568"
-	sameEndpoint := func() (string, error) { return previousEndpoint, nil }
+	previousEndpoint := netip.MustParseAddrPort("203.0.113.10:34568")
+	sameEndpoint := func() (netip.AddrPort, error) { return previousEndpoint, nil }
 	if got := endpointRefreshTick(previousEndpoint, sameEndpoint); got != previousEndpoint {
-		t.Errorf("unchanged refresh: got %q, want %q", got, previousEndpoint)
+		t.Errorf("unchanged refresh: got %v, want %v", got, previousEndpoint)
 	}
-	changedEndpoint := func() (string, error) {
-		return "203.0.113.99:34568", nil
+	changed := netip.MustParseAddrPort("203.0.113.99:34568")
+	changedEndpoint := func() (netip.AddrPort, error) {
+		return changed, nil
 	}
-	changed := "203.0.113.99:34568"
 	if got := endpointRefreshTick(previousEndpoint, changedEndpoint); got != changed {
-		t.Errorf("changed refresh: got %q, want %q tracked", got, changed)
+		t.Errorf("changed refresh: got %v, want %v tracked", got, changed)
 	}
-	failingRefresh := func() (string, error) {
-		return "", fmt.Errorf("gateway unreachable")
+	failingRefresh := func() (netip.AddrPort, error) {
+		return netip.AddrPort{}, fmt.Errorf("gateway unreachable")
 	}
 	if got := endpointRefreshTick(previousEndpoint, failingRefresh); got != previousEndpoint {
-		t.Errorf("failed refresh: got %q, want previous %q kept", got, previousEndpoint)
+		t.Errorf("failed refresh: got %v, want previous %v kept", got, previousEndpoint)
 	}
 }

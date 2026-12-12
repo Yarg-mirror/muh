@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -81,9 +82,9 @@ func TestPublicIP(t *testing.T) {
 		"ff02::1":      false,
 	}
 	for input, want := range cases {
-		ip := net.ParseIP(input)
-		if ip == nil {
-			t.Fatalf("invalid test IP %q", input)
+		ip, err := netip.ParseAddr(input)
+		if err != nil {
+			t.Fatalf("invalid test IP %q: %v", input, err)
 		}
 		if got := publicIP(ip); got != want {
 			t.Errorf("publicIP(%s) = %v, want %v", input, got, want)
@@ -207,11 +208,11 @@ func TestMapCandidateEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mapCandidate: %v", err)
 	}
-	if got := mapping.ExternalEndpoint(); got != "203.0.113.10:34568" {
+	if got := mapping.ExternalEndpoint().String(); got != "203.0.113.10:34568" {
 		t.Fatalf("endpoint = %q, want 203.0.113.10:34568", got)
 	}
-	if mapping.internalIP != "127.0.0.1" {
-		t.Fatalf("internalIP = %q, want 127.0.0.1", mapping.internalIP)
+	if mapping.internalAddr.String() != "127.0.0.1" {
+		t.Fatalf("internalAddr = %q, want 127.0.0.1", mapping.internalAddr.String())
 	}
 	if gateway.count("GetExternalIPAddress") != 1 || gateway.count("AddPortMapping") != 1 {
 		t.Fatalf("soap counts = %v, want 1 get + 1 add", gateway.counts)
@@ -250,11 +251,11 @@ func TestMappingRefreshReaddsAndReportsNewEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
-	if endpoint != "203.0.113.99:34568" {
-		t.Fatalf("endpoint = %q, want 203.0.113.99:34568", endpoint)
+	if endpoint.String() != "203.0.113.99:34568" {
+		t.Fatalf("endpoint = %v, want 203.0.113.99:34568", endpoint)
 	}
 	if got := mapping.ExternalEndpoint(); got != endpoint {
-		t.Fatalf("ExternalEndpoint = %q, want %q", got, endpoint)
+		t.Fatalf("ExternalEndpoint = %v, want %v", got, endpoint)
 	}
 	if gateway.count("GetExternalIPAddress") != 2 {
 		t.Fatalf("GetExternalIPAddress count = %d, want 2", gateway.count("GetExternalIPAddress"))
@@ -270,7 +271,7 @@ func TestMappingRefreshRejectsNonPublicAddress(t *testing.T) {
 	if _, err := mapping.Refresh(); err == nil {
 		t.Fatal("refresh with private external address must fail")
 	}
-	if got := mapping.ExternalEndpoint(); got != "203.0.113.10:34568" {
+	if got := mapping.ExternalEndpoint().String(); got != "203.0.113.10:34568" {
 		t.Fatalf("endpoint = %q, want unchanged 203.0.113.10:34568", got)
 	}
 }

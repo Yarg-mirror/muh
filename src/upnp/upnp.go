@@ -5,8 +5,8 @@ package upnp
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"time"
@@ -21,17 +21,17 @@ const (
 type Mapping struct {
 	controlURL   *url.URL
 	serviceType  string
-	externalIP   string
-	externalPort int
-	internalPort int
-	internalIP   string
+	externalAddr netip.Addr
+	externalPort uint16
+	internalPort uint16
+	internalAddr netip.Addr
 	httpClient   *http.Client
 	closed       bool
 }
 
 // ExternalEndpoint returns the public IP:port of the mapping.
-func (m *Mapping) ExternalEndpoint() string {
-	return net.JoinHostPort(m.externalIP, strconv.Itoa(m.externalPort))
+func (m *Mapping) ExternalEndpoint() netip.AddrPort {
+	return netip.AddrPortFrom(m.externalAddr, m.externalPort)
 }
 
 // Close removes the mapping from the gateway.
@@ -42,7 +42,7 @@ func (m *Mapping) Close() error {
 	m.closed = true
 	_, err := m.soap("DeletePortMapping", []argument{
 		{"NewRemoteHost", ""},
-		{"NewExternalPort", strconv.Itoa(m.externalPort)},
+		{"NewExternalPort", strconv.Itoa(int(m.externalPort))},
 		{"NewProtocol", "UDP"},
 	})
 	return err
@@ -52,28 +52,28 @@ func (m *Mapping) Close() error {
 // on the gateway) and re-reads the external address, returning the
 // current external endpoint. A non-public address is rejected and
 // the previous endpoint is kept.
-func (m *Mapping) Refresh() (string, error) {
+func (m *Mapping) Refresh() (netip.AddrPort, error) {
 	if m.closed {
-		return "", fmt.Errorf("refresh closed UPnP mapping")
+		return netip.AddrPort{}, fmt.Errorf("refresh closed UPnP mapping")
 	}
 	if err := m.addMapping(); err != nil {
-		return "", err
+		return netip.AddrPort{}, err
 	}
-	externalIP, err := m.externalAddress()
+	externalAddr, err := m.externalAddress()
 	if err != nil {
-		return "", err
+		return netip.AddrPort{}, err
 	}
-	if !publicIP(net.ParseIP(externalIP)) {
-		return "", fmt.Errorf("UPnP external address %q is not public", externalIP)
+	if !publicIP(externalAddr) {
+		return netip.AddrPort{}, fmt.Errorf("UPnP external address %q is not public", externalAddr.String())
 	}
-	m.externalIP = externalIP
+	m.externalAddr = externalAddr
 	return m.ExternalEndpoint(), nil
 }
 
 // MapUDP discovers an Internet Gateway Device and maps a public UDP port to
 // localPort. An externalPort of 0 uses localPort.
 func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error) {
-	externalPort, timeout, err := validateMapPorts(localPort, externalPort, timeout)
+	validatedPort, timeout, err := validateMapPorts(localPort, externalPort, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -82,10 +82,10 @@ func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error
 		return nil, err
 	}
 	defer responders.Close()
-	return firstMapping(responders, localPort, externalPort, timeout)
+	return firstMapping(responders, uint16(localPort), validatedPort, timeout)
 }
 
-func validateMapPorts(localPort, externalPort int, timeout time.Duration) (int, time.Duration, error) {
+func validateMapPorts(localPort, externalPort int, timeout time.Duration) (uint16, time.Duration, error) {
 	if localPort <= 0 || localPort > maxPort {
 		return 0, 0, fmt.Errorf("invalid local port %d", localPort)
 	}
@@ -98,10 +98,10 @@ func validateMapPorts(localPort, externalPort int, timeout time.Duration) (int, 
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	return externalPort, timeout, nil
+	return uint16(externalPort), timeout, nil
 }
 
-func firstMapping(responders *discovery, localPort, externalPort int, timeout time.Duration) (*Mapping, error) {
+func firstMapping(responders *discovery, localPort, externalPort uint16, timeout time.Duration) (*Mapping, error) {
 	var lastErr error
 	for {
 		candidate, err := responders.next()
@@ -119,7 +119,7 @@ func firstMapping(responders *discovery, localPort, externalPort int, timeout ti
 	}
 }
 
-func mapCandidate(localPort, externalPort int, timeout time.Duration,
+func mapCandidate(localPort, externalPort uint16, timeout time.Duration,
 	candidate gatewayCandidate,
 ) (*Mapping, error) {
 	mapping, err := gatewayMapping(localPort, externalPort, timeout, candidate)
@@ -130,14 +130,14 @@ func mapCandidate(localPort, externalPort int, timeout time.Duration,
 	if err != nil {
 		return nil, err
 	}
-	mapping.internalIP = internalIP
+	mapping.internalAddr = internalIP
 	if err := mapping.addMapping(); err != nil {
 		return nil, err
 	}
 	return mapping, nil
 }
 
-func newGatewayMapping(service string, base *url.URL, localPort, externalPort int, timeout time.Duration) *Mapping {
+func newGatewayMapping(service string, base *url.URL, localPort, externalPort uint16, timeout time.Duration) *Mapping {
 	return &Mapping{
 		controlURL:   base,
 		serviceType:  service,
@@ -147,7 +147,7 @@ func newGatewayMapping(service string, base *url.URL, localPort, externalPort in
 	}
 }
 
-func gatewayMapping(localPort, externalPort int, timeout time.Duration,
+func gatewayMapping(localPort, externalPort uint16, timeout time.Duration,
 	candidate gatewayCandidate,
 ) (*Mapping, error) {
 	service, base, err := fetchService(candidate.location, timeout)
@@ -155,36 +155,40 @@ func gatewayMapping(localPort, externalPort int, timeout time.Duration,
 		return nil, err
 	}
 	mapping := newGatewayMapping(service, base, localPort, externalPort, timeout)
-	externalIP, err := mapping.externalAddress()
+	externalAddr, err := mapping.externalAddress()
 	if err != nil {
 		return nil, err
 	}
-	if !publicIP(net.ParseIP(externalIP)) {
-		return nil, fmt.Errorf("UPnP external address %q is not public", externalIP)
+	if !publicIP(externalAddr) {
+		return nil, fmt.Errorf("UPnP external address %q is not public", externalAddr.String())
 	}
-	mapping.externalIP = externalIP
+	mapping.externalAddr = externalAddr
 	return mapping, nil
 }
 
-func (m *Mapping) externalAddress() (string, error) {
+func (m *Mapping) externalAddress() (netip.Addr, error) {
 	body, err := m.soap("GetExternalIPAddress", nil)
 	if err != nil {
-		return "", err
+		return netip.Addr{}, err
 	}
 	value := elementText(body, "NewExternalIPAddress")
 	if value == "" {
-		return "", errors.New("UPnP gateway returned no external address")
+		return netip.Addr{}, errors.New("UPnP gateway returned no external address")
 	}
-	return value, nil
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("parse UPnP external address %q: %w", value, err)
+	}
+	return addr, nil
 }
 
 func (m *Mapping) addMapping() error {
 	_, err := m.soap("AddPortMapping", []argument{
 		{"NewRemoteHost", ""},
-		{"NewExternalPort", strconv.Itoa(m.externalPort)},
+		{"NewExternalPort", strconv.Itoa(int(m.externalPort))},
 		{"NewProtocol", "UDP"},
-		{"NewInternalPort", strconv.Itoa(m.internalPort)},
-		{"NewInternalClient", m.internalIP},
+		{"NewInternalPort", strconv.Itoa(int(m.internalPort))},
+		{"NewInternalClient", m.internalAddr.String()},
 		{"NewEnabled", "1"},
 		{"NewPortMappingDescription", mappingDesc},
 		{"NewLeaseDuration", "0"},
