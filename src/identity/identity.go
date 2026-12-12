@@ -23,10 +23,10 @@ const keyFilePerm = 0o600
 const pubFilePerm = 0o644
 
 // Identity est une paire de clés Ed25519. La clé privée ne quitte
-// jamais le package.
+// jamais le package ; la clé publique est toujours dérivée de la
+// privée, jamais stockée séparément.
 type Identity struct {
 	private ed25519.PrivateKey
-	public  ed25519.PublicKey
 }
 
 // Generate crée une identité éphémère en mémoire, sans persistance.
@@ -35,7 +35,7 @@ func Generate() (*Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generate identity: %w", err)
 	}
-	return &Identity{private: priv, public: priv.Public().(ed25519.PublicKey)}, nil
+	return &Identity{private: priv}, nil
 }
 
 // fromSeed reconstruit une identité depuis un seed Ed25519 de 32 octets,
@@ -45,7 +45,7 @@ func fromSeed(seed []byte) (*Identity, error) {
 		return nil, fmt.Errorf("identity seed must be %d bytes, got %d", ed25519.SeedSize, len(seed))
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
-	return &Identity{private: priv, public: priv.Public().(ed25519.PublicKey)}, nil
+	return &Identity{private: priv}, nil
 }
 
 // keyPath et pubPath dérivent les deux fichiers de la paire depuis base :
@@ -64,7 +64,7 @@ func Load(base string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(pub, id.public) {
+	if !bytes.Equal(pub, id.publicKey()) {
 		return nil, fmt.Errorf("load identity %s: public key in .pub does not match .key", base)
 	}
 	return id, nil
@@ -136,7 +136,7 @@ func Save(id *Identity, base string) error {
 	if err := writeAtomic(keyPath(base), keyData, keyFilePerm); err != nil {
 		return err
 	}
-	pubData := append([]byte(base64.StdEncoding.EncodeToString(id.public)), '\n')
+	pubData := append([]byte(base64.StdEncoding.EncodeToString(id.publicKey())), '\n')
 	return writeAtomic(pubPath(base), pubData, pubFilePerm)
 }
 
@@ -168,9 +168,14 @@ func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	return writeAndCloseTemp(tmp, tmpName, path, data)
 }
 
+// publicKey dérive la clé publique de la privée, sans copie.
+func (id *Identity) publicKey() ed25519.PublicKey {
+	return id.private.Public().(ed25519.PublicKey)
+}
+
 // PublicKey retourne une copie de la clé publique (32 octets).
 func (id *Identity) PublicKey() ed25519.PublicKey {
-	return ed25519.PublicKey(bytes.Clone(id.public))
+	return ed25519.PublicKey(bytes.Clone(id.publicKey()))
 }
 
 // Fingerprint dérive l'identifiant 16 octets d'une clé publique quelconque :
@@ -184,7 +189,7 @@ func Fingerprint(pub ed25519.PublicKey) [16]byte {
 
 // ID est l'identifiant stable du nœud : Fingerprint de sa clé publique.
 func (id *Identity) ID() [16]byte {
-	return Fingerprint(id.public)
+	return Fingerprint(id.publicKey())
 }
 
 // Sign produit la signature Ed25519 de message (64 octets).
