@@ -114,6 +114,14 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 		s.recordFailedSend(text, fingerprint, msg)
 		return mesh.ErrPeerNotFound
 	}
+	env, data, err := s.encodeFingerprintMessage(addr, text, fingerprint, msg)
+	if err != nil {
+		return err
+	}
+	return s.sendPreparedMessage(addr, env, data)
+}
+
+func (s *Service) encodeFingerprintMessage(addr *net.UDPAddr, text string, fingerprint identity.Fingerprint, msg string) (*envelope.Envelope, []byte, error) {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(addr.String()), msg, s.nextSeq(text))
 	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
 		env.SenderID = ownFingerprint
@@ -121,9 +129,9 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 	env.RecipientID = fingerprint
 	data, err := s.mesh.EncodeEnvelope(addr, env)
 	if err != nil {
-		return fmt.Errorf("marshal message: %w", err)
+		return nil, nil, fmt.Errorf("marshal message: %w", err)
 	}
-	return s.sendPreparedMessage(addr, env, data)
+	return env, data, nil
 }
 
 // emissionGate reports whether a message may be emitted toward the
