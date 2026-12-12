@@ -16,6 +16,9 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	message TEXT NOT NULL,
 	raw_envelope BLOB,
 	checksum TEXT NOT NULL DEFAULT '',
+	seq INTEGER NOT NULL DEFAULT 0,
+	sender_id TEXT NOT NULL DEFAULT '',
+	recipient_id TEXT NOT NULL DEFAULT '',
 	status TEXT NOT NULL DEFAULT 'pending'
 		CHECK(status IN ('pending', 'delivered', 'failed', 'quarantined'))
 )`
@@ -37,39 +40,23 @@ func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(contactSchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
-	if err := runMigrations(db); err != nil {
+	if err := ensureIndexes(db); err != nil {
 		return err
 	}
 	log.Debug("schema created/verified")
 	return nil
 }
 
-func scanColumnExists(rows *sql.Rows, column string) (bool, error) {
-	for rows.Next() {
-		var (
-			cid, notNull, pk int
-			name, colType    string
-			defaultValue     sql.NullString
-		)
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
-			return false, fmt.Errorf("scan table_info: %w", err)
-		}
-		if name == column {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
+var schemaIndexes = []string{
+	"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
+	"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(status, recipient_id)",
 }
 
-func hasColumn(db *sql.DB, column string) (bool, error) {
-	return hasTableColumn(db, "message", column)
-}
-
-func hasTableColumn(db *sql.DB, table, column string) (bool, error) {
-	rows, err := db.Query("PRAGMA table_info(" + table + ")")
-	if err != nil {
-		return false, fmt.Errorf("inspect %s table: %w", table, err)
+func ensureIndexes(db *sql.DB) error {
+	for _, index := range schemaIndexes {
+		if _, err := db.Exec(index); err != nil {
+			return fmt.Errorf("ensure indexes: %w", err)
+		}
 	}
-	defer rows.Close()
-	return scanColumnExists(rows, column)
+	return nil
 }

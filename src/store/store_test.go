@@ -391,60 +391,6 @@ func TestStoreFailAndDeliver(t *testing.T) {
 	}
 }
 
-func TestStoreMigratesLegacySchema(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open legacy db: %v", err)
-	}
-	const legacySchema = `CREATE TABLE message (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		timestamp TEXT NOT NULL,
-		sender TEXT NOT NULL,
-		message TEXT NOT NULL
-	)`
-	if _, err := db.Exec(legacySchema); err != nil {
-		t.Fatalf("create legacy schema: %v", err)
-	}
-	const insert = "INSERT INTO message (timestamp, sender, message) VALUES (?, ?, ?)"
-	if _, err := db.Exec(insert, "2026-01-01T00:00:00Z", "old", "legacy"); err != nil {
-		t.Fatalf("insert legacy row: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close legacy db: %v", err)
-	}
-
-	messageStore, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open migrated store: %v", err)
-	}
-	defer messageStore.Close()
-
-	if _, _, err := messageStore.Record("bob", "alice", "hi", "def456", "2026-01-02T03:04:05Z", nil); err != nil {
-		t.Fatalf("record on migrated store: %v", err)
-	}
-	msgs, err := messageStore.Messages(0, 0)
-	if err != nil {
-		t.Fatalf("messages failed: %v", err)
-	}
-	if len(msgs) != 2 {
-		t.Fatalf("expected 2 messages, got %d", len(msgs))
-	}
-	if msgs[0].ReceivedAt != "2026-01-01T00:00:00Z" {
-		t.Fatalf("legacy received_at = %q", msgs[0].ReceivedAt)
-	}
-	if msgs[0].SentAt != "" || msgs[0].RawEnvelope != nil {
-		t.Fatalf("legacy row should have no sent_at/raw envelope: %+v", msgs[0])
-	}
-	if msgs[0].Status != store.StatusPending || msgs[0].Checksum != "" || msgs[0].Recipient != "" {
-		t.Fatalf("legacy row should default to checksum=\"\", recipient=\"\", pending: %+v", msgs[0])
-	}
-	if msgs[1].Recipient != "alice" {
-		t.Fatalf("new row recipient = %q, want alice", msgs[1].Recipient)
-	}
-	assertContactColumns(t, dbPath)
-}
-
 func TestDeliverFailEmptyChecksumAreNoOps(t *testing.T) {
 	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -542,27 +488,6 @@ func TestStoreDeliverFailNeverBoth(t *testing.T) {
 		default:
 			t.Fatalf("message %s has invalid status %q: %+v", m.Checksum, m.Status, m)
 		}
-	}
-}
-
-func TestStoreMigratesSchemaWithoutTimestampColumns(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "ancient.db")
-	raw, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("raw open: %v", err)
-	}
-	if _, err := raw.Exec(`CREATE TABLE message (
-		id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, message TEXT NOT NULL)`); err != nil {
-		t.Fatalf("create legacy table: %v", err)
-	}
-	raw.Close()
-	messageStore, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open migrated: %v", err)
-	}
-	defer messageStore.Close()
-	if _, _, err := messageStore.Record("alice", "bob", "hi", "c1", "2026-01-02T03:04:05Z", nil); err != nil {
-		t.Fatalf("record after migration: %v", err)
 	}
 }
 
