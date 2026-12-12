@@ -20,8 +20,18 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	failed INTEGER NOT NULL DEFAULT 0
 )`
 
+const contactSchema = `CREATE TABLE IF NOT EXISTS contact (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL DEFAULT '',
+	pubkey TEXT NOT NULL,
+	lastseen TEXT NOT NULL DEFAULT ''
+)`
+
 func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(messageSchema); err != nil {
+		return fmt.Errorf("create schema: %w", err)
+	}
+	if _, err := db.Exec(contactSchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
 	if err := runMigrations(db); err != nil {
