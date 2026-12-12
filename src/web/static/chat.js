@@ -108,6 +108,7 @@ function createChatState() {
     localName: '',
     peerList: [],
     contactList: [],
+    cachedViews: null,
     selectedContactID: null,
     peerRenderTimer: 0,
     allMessages: [],
@@ -155,8 +156,17 @@ function captureChatElements(state) {
   captureComposeElements(state);
 }
 
+// invalidateContactViews drops the cached contact views; the
+// next currentContactViews call rebuilds them from the lists.
+function invalidateContactViews(state) {
+  state.cachedViews = null;
+}
+
 function currentContactViews(state) {
-  return contactViews(state.contactList, state.peerList);
+  if (!state.cachedViews) {
+    state.cachedViews = contactViews(state.contactList, state.peerList);
+  }
+  return state.cachedViews;
 }
 
 function selectedContact(state) {
@@ -395,6 +405,7 @@ function schedulePeerRender(state) {
 
 function replacePeers(state, peers) {
   state.peerList = Array.isArray(peers) ? peers : [];
+  invalidateContactViews(state);
   schedulePeerRender(state);
 }
 
@@ -412,11 +423,13 @@ function upsertPeer(state, peer) {
     peerPort(first) - peerPort(second) ||
     first.address.localeCompare(second.address)
   );
+  invalidateContactViews(state);
   schedulePeerRender(state);
 }
 
 function applyLoadedList(state, key, loaded) {
   state[key] = loaded;
+  invalidateContactViews(state);
   const changed = ensureSelection(state);
   renderPeerList(state);
   if (changed) renderMessages(state);
