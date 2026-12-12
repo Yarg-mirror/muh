@@ -1,13 +1,11 @@
 package mesh
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"net"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
-	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
@@ -134,14 +132,6 @@ func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data
 
 // rejectUnverified answers a signed, well-formed envelope that failed
 // signature verification with RejectUnknownPeer (non-HELLO types only).
-func (s *Server) rejectUnverified(remote *net.UDPAddr, env *envelope.Envelope) {
-	if !env.Signed() {
-		return
-	}
-	if !isHelloType(env.Type) {
-		s.sendReject(remote, envelope.RejectUnknownPeer)
-	}
-}
 
 // touchAndAdmit records peer activity and reports whether the sender
 // is admitted: known-but-full peers and unknown non-HELLO senders are not.
@@ -166,95 +156,22 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	return s.touchAndAdmit(remote, env, allowPending)
 }
 
-func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, peer := s.peerByAddrLocked(remote)
-	if peer == nil {
-		return nil, false
-	}
-	if peer.pubKey == nil {
-		return nil, false
-	}
-	return append(ed25519.PublicKey(nil), peer.pubKey...), true
-}
-
 // verifyEnvelope is the single signature gate for non-endpoint types.
 // HELLO verifies against the announced key, others the learned key.
-func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) bool {
-	if s.identity == nil {
-		return true
-	}
-	if isHelloType(env.Type) {
-		return s.verifySignedHello(remote, env, data, helloBody)
-	}
-	_, ok := s.verifyCommon(remote, env, data, helloBody)
-	return ok
-}
 
 // verifyCommon checks signed flag, signature size, recipient binding and
 // the Ed25519 signature, returning the signing key (announced or learned).
-func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) (ed25519.PublicKey, bool) {
-	if !signedShapeOK(remote, env) {
-		return nil, false
-	}
-	pub, ok := s.signingPubKey(remote, env, helloBody)
-	if !ok {
-		return nil, false
-	}
-	if !verifySignedData(remote, env, data, pub) {
-		return nil, false
-	}
-	return pub, true
-}
 
 // signedShapeOK checks the signed flag and signature size of an envelope.
-func signedShapeOK(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	if !env.Signed() {
-		log.Debug("unsigned envelope rejected", "remote", remote.String(), "type", env.Type.String())
-		return false
-	}
-	if env.Signature == nil {
-		log.Debug("signed envelope missing signature trailer", "remote", remote.String(), "type", env.Type.String())
-		return false
-	}
-	return true
-}
 
 // signingPubKey resolves the key that must have signed the envelope:
 // the announced key for HELLO types, the learned key otherwise.
-func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope, helloBody *envelope.HelloBody) (ed25519.PublicKey, bool) {
-	if isHelloType(env.Type) {
-		if helloBody == nil {
-			return nil, false
-		}
-		return ed25519.PublicKey(helloBody.PubKey), true
-	}
-	learned, ok := s.learnedPubKey(remote)
-	if !ok {
-		log.Debug("signed envelope from peer without learned key", "remote", remote.String(), "type", env.Type.String())
-		return nil, false
-	}
-	return learned, true
-}
 
 // verifySignedData verifies the Ed25519 signature over the envelope
 // bytes preceding the signature trailer.
-func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, pub ed25519.PublicKey) bool {
-	signedData := data[:len(data)-ed25519.SignatureSize]
-	if !identity.Verify(pub, signedData, env.Signature[:]) {
-		log.Debug("signed envelope signature invalid", "remote", remote.String(), "type", env.Type.String())
-		return false
-	}
-	return true
-}
 
 // verifySignedHello proves possession of the announced HELLO key and
 // binds sender_id to it. No legacy unsigned form is accepted.
-func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) bool {
-	_, ok := s.verifyCommon(remote, env, data, helloBody)
-	return ok
-}
 
 // rejectUnknownPeer answers a first-contact non-HELLO envelope: REJECT is
 // silently ignored, anything else gets RejectUnknownPeer.
