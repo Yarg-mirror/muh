@@ -43,7 +43,14 @@
             Contact public key (base64)</label>
           <div class="add-peer-row">
             <input id="contact-pubkey" name="pubkey" type="text"
-                   placeholder="Base64 public key" autocomplete="off" required>
+                   placeholder="Base64" autocomplete="off" required>
+            <label class="upload-button" for="contact-pubkey-file"
+                   title="Upload .pub file"
+                   aria-label="Upload .pub file"
+                   data-i18n-title="chat.upload_pubkey_file"
+                   data-i18n-aria-label="chat.upload_pubkey_file">↑</label>
+            <input id="contact-pubkey-file" class="visually-hidden"
+                   type="file" accept=".pub,text/plain">
             <button type="submit" data-i18n="chat.add_contact">Add contact</button>
           </div>
           <p id="contact-status" class="status" role="status" aria-live="polite"></p>

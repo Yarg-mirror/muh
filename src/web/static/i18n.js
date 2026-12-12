@@ -25,6 +25,7 @@ const I18N = {
     "chat.add_contact": "Ajouter le contact",
     "chat.contact_added": "Contact ajouté : {id}.",
     "chat.contact_add_failed": "Échec de l'ajout du contact : {error}",
+    "chat.upload_pubkey_file": "Importer un fichier .pub",
     "chat.no_messages": "Aucun message pour le moment.",
     "chat.envelope_bytes": "enveloppe : {bytes} / {max} octets",
     "chat.too_large": "Enveloppe trop volumineuse : {bytes} octets (max {max}).",

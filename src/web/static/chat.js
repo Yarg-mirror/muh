@@ -539,6 +539,7 @@ function notifyDesktop(title, body) {
   const peerStatusElement = document.getElementById('peer-status');
   const contactForm = document.getElementById('contact-form');
   const contactPubkeyInput = document.getElementById('contact-pubkey');
+  const contactPubkeyFileInput = document.getElementById('contact-pubkey-file');
   const contactStatusElement = document.getElementById('contact-status');
   const statusElement = document.getElementById('status');
   const messageInput = document.getElementById('message');
@@ -641,6 +642,23 @@ function notifyDesktop(title, body) {
         { id: result.id || pubkey }
       );
       contactStatusElement.className = 'status ok';
+    } catch (err) {
+      contactStatusElement.textContent = t(
+        'chat.contact_add_failed',
+        'Contact add failed: {error}',
+        { error: err.message }
+      );
+      contactStatusElement.className = 'status error';
+    }
+  });
+
+  contactPubkeyFileInput.addEventListener('change', async function () {
+    const selectedFile = contactPubkeyFileInput.files[0];
+    contactPubkeyFileInput.value = '';
+    if (!selectedFile) return;
+    try {
+      contactPubkeyInput.value = (await selectedFile.text()).trim();
+      contactForm.requestSubmit();
     } catch (err) {
       contactStatusElement.textContent = t(
         'chat.contact_add_failed',
