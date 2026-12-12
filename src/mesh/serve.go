@@ -111,28 +111,6 @@ func (s *Server) rejectUnverified(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 }
 
-// senderAndLocalIDs resolves expected sender and local IDs for admission.
-// Identity keys when configured; endpoint fingerprints for fake test servers.
-func (s *Server) senderAndLocalIDs(remote *net.UDPAddr, env *envelope.Envelope) ([16]byte, [16]byte) {
-	expected := envelope.Fingerprint(remote.String())
-	localID := s.endpointID(remote)
-	if s.identity != nil {
-		localID = s.ID()
-		if isHelloType(env.Type) {
-			if _, _, _, pub, _, err := envelope.DecodeHello(env.Payload); err == nil {
-				if pub != nil {
-					expected = identity.Fingerprint(ed25519.PublicKey(pub))
-				}
-			}
-		} else {
-			if pub, ok := s.learnedPubKey(remote); ok {
-				expected = identity.Fingerprint(pub)
-			}
-		}
-	}
-	return expected, localID
-}
-
 // touchAndAdmit records peer activity and reports whether the sender
 // is admitted: known-but-full peers and unknown non-HELLO senders are not.
 func (s *Server) touchAndAdmit(remote *net.UDPAddr, env *envelope.Envelope, allowPending bool) bool {
@@ -147,21 +125,9 @@ func (s *Server) touchAndAdmit(remote *net.UDPAddr, env *envelope.Envelope, allo
 	return true
 }
 
-// admitPeer verifies fingerprints and registers the sender when allowed.
+// admitPeer registers the sender when allowed. Header IDs are
+// informational: signature and key pinning already proved the sender.
 func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	expected, localID := s.senderAndLocalIDs(remote, env)
-	if env.SenderID != expected {
-		log.Debug("sender ID mismatch", "remote", remote.String(),
-			"got", env.SenderID, "expected", expected)
-		return false
-	}
-	if env.RecipientID != ([16]byte{}) {
-		if env.RecipientID != localID {
-			log.Debug("recipient ID mismatch", "remote", remote.String(),
-				"got", env.RecipientID, "expected", localID)
-			return false
-		}
-	}
 	allowPending := env.Type == envelope.HELLO ||
 		env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT ||
 		env.Type == envelope.GOODBYE
@@ -190,21 +156,8 @@ func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, dat
 	if isHelloType(env.Type) {
 		return s.verifySignedHello(remote, env, data)
 	}
-	pub, ok := s.verifyCommon(remote, env, data)
-	if !ok {
-		return false
-	}
-	return senderBoundToPubKey(remote, env, pub)
-}
-
-// senderBoundToPubKey reports whether env.SenderID is the fingerprint
-// of the key that signed the envelope.
-func senderBoundToPubKey(remote *net.UDPAddr, env *envelope.Envelope, pub ed25519.PublicKey) bool {
-	if env.SenderID != identity.Fingerprint(pub) {
-		log.Debug("signed envelope sender mismatch", "remote", remote.String(), "type", env.Type.String())
-		return false
-	}
-	return true
+	_, ok := s.verifyCommon(remote, env, data)
+	return ok
 }
 
 // verifyCommon checks signed flag, signature size, recipient binding and
@@ -215,9 +168,6 @@ func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data 
 	}
 	pub, ok := s.signingPubKey(remote, env)
 	if !ok {
-		return nil, false
-	}
-	if !s.checkSignedRecipient(remote, env) {
 		return nil, false
 	}
 	if !verifySignedData(remote, env, data, pub) {
@@ -262,14 +212,6 @@ func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope) (ed2
 	return learned, true
 }
 
-func (s *Server) checkSignedRecipient(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	if env.RecipientID != ([16]byte{}) && env.RecipientID != s.ID() {
-		log.Debug("signed envelope recipient mismatch", "remote", remote.String(), "type", env.Type.String())
-		return false
-	}
-	return true
-}
-
 // verifySignedData verifies the Ed25519 signature over the envelope
 // bytes preceding the signature trailer.
 func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, pub ed25519.PublicKey) bool {
@@ -284,16 +226,8 @@ func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, 
 // verifySignedHello proves possession of the announced HELLO key and
 // binds sender_id to it. No legacy unsigned form is accepted.
 func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	pub, ok := s.verifyCommon(remote, env, data)
-	if !ok {
-		return false
-	}
-	want := identity.Fingerprint(pub)
-	if env.SenderID != want {
-		log.Debug("signed HELLO sender mismatch", "remote", remote.String())
-		return false
-	}
-	return true
+	_, ok := s.verifyCommon(remote, env, data)
+	return ok
 }
 
 // rejectUnknownPeer answers a first-contact non-HELLO envelope: REJECT is

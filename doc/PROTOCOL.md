@@ -65,8 +65,10 @@ toutes les connexions réseau.
 
 Le format des payloads `HELLO`/`HELLO_ACK` est dans
 [`FORMAT.md`](FORMAT.md) (`[mode][name_len][peer_count][name][pubkey]`, mode
-`headless` avec `-headless`, `node` sinon) ; les fingerprints de clés
-voyagent dans le header. Chaque nœud apprend nom, mode, nombre de pairs
+`headless` avec `-headless`, `node` sinon) ; la clé publique annoncée
+est dans le payload, les `sender_id`/`recipient_id` du header sont des
+fingerprints d'endpoints informatifs, jamais contrôlés. Chaque nœud
+apprend nom, mode, nombre de pairs
 et clé publique Ed25519 de l'autre (vérifiée par la signature du HELLO,
 premier usage puis épinglée : une autre clé pour le même endpoint est
 rejetée). Le `HELLO_ACK` et le `PONG` portent en suffixe le « vu »

@@ -89,11 +89,10 @@ valide est rejeté. Le `vu` n’existe qu’après une clé publique : un
 `HELLO_ACK` sans clé ne porte donc jamais de `vu`.
 
 Les noms ne sont pas répétés dans le header. Pour un `HELLO`/`HELLO_ACK`
-signé, `sender_id` est le fingerprint de la clé publique annoncée
-(16 premiers octets de son SHA-256, non réversible) et l'enveloppe est
-signée avec la clé privée correspondante : le récepteur vérifie la
-signature avec la clé annoncée, ce qui prouve la possession de la clé
-privée, pas à elle seule le nom déclaré. La clé apprise est mémorisée
+signé, l'enveloppe est signée avec la clé privée annoncée : le récepteur
+vérifie la signature avec cette clé, ce qui prouve la possession de la
+clé privée, pas à elle seule le nom déclaré. `sender_id` reste
+informatif (voir « Identifiants »). La clé apprise est mémorisée
 pour le pair (premier usage) ; un HELLO ultérieur annonçant une autre clé
 pour le même endpoint est rejeté. Un payload sans clé publique est
 rejeté : il n'y a pas de forme non signée acceptée.
@@ -175,18 +174,21 @@ au plus une fois par heure et par fingerprint.
 
 ## Identifiants
 
-Pour tout type (tous sont signés), `sender_id` et
-`recipient_id` sont les fingerprints de clés publiques Ed25519 :
+`sender_id` et `recipient_id` décrivent le saut mesh : fingerprints des
+endpoints `ip:port`, jamais nuls.
 
 ```text
-sender_id    = SHA-256(sender pubkey)[:16]
-recipient_id = SHA-256(recipient pubkey)[:16]
+sender_id    = SHA-256(endpoint local ou annoncé)[:16]
+recipient_id = SHA-256(endpoint distant observé)[:16]
 ```
 
-L’identité survit aux changements d’endpoint (NAT, port) : seul le
-handshake a besoin d’une adresse joignable. `recipient_id` entièrement
-nul reste autorisé si la clé du destinataire n’est pas encore apprise,
-notamment pour un premier `HELLO`.
+Ces champs sont **informatifs** : la preuve d’identité vient de la
+signature et de l’épinglage de la clé sur l’endpoint, pas de leur
+valeur. Le récepteur ne les compare à rien — un écart `ip:port` est
+normal par design derrière un NAT (mapping dépendant de la destination,
+port UPnP différent) et ne produit aucun avertissement. L’identité
+utilisateur, elle, est portée par les fingerprints de clés dans les
+payloads (`HELLO`, `CONTACT_OFFER`, `MSG`).
 
 L’endpoint annoncé (celui qu’un pair utilise pour nous joindre) vient,
 par priorité : de l’endpoint UPnP verrouillé s’il existe, sinon du
@@ -226,14 +228,11 @@ Ordre appliqué :
     apprise du pair pour les autres types — une enveloppe non signée, ou
     signée par une clé non apprise, est rejetée (un `REJECT` signé est
     renvoyé à un émetteur signé mais inconnu, hors `HELLO`) ;
-10. vérifier que `sender_id` est le fingerprint de la clé vérifiée ;
-11. accepter `recipient_id` nul, ou vérifier qu'il correspond au
-    fingerprint de l'identité locale ;
-12. vérifier la politique applicative (`HELLO` peut ajouter un pair
+10. vérifier la politique applicative (`HELLO` peut ajouter un pair
     inconnu, les autres types exigent un pair connu).
 
-Un checksum valide mais une mauvaise signature ou une mauvaise empreinte
-d'émetteur ou de destinataire entraîne le drop du paquet.
+Un checksum valide mais une mauvaise signature entraîne le drop du
+paquet ; `sender_id`/`recipient_id` ne sont jamais contrôlés.
 
 ## Tailles
 
@@ -277,7 +276,7 @@ Le paquet complet (107 octets) est :
 
 Une version `2` pourra réutiliser le même header :
 
-- `sender_id`/`recipient_id` = fingerprints de clés publiques ;
+- `sender_id`/`recipient_id` = fingerprints de clés publiques (v2) ;
 - `flags` avec un bit `encrypted` et un bit `signed` ;
 - `nonce` rempli ;
 - `MSG.payload` = ciphertext AEAD ;

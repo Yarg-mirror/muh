@@ -1,7 +1,6 @@
 package mesh
 
 import (
-	"crypto/ed25519"
 	"fmt"
 	"net"
 	"time"
@@ -9,7 +8,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
-	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 // udpSocket is the subset of net.UDPConn the server uses. Production
@@ -28,28 +26,17 @@ func isHelloType(typ envelope.EnvelopeType) bool {
 	return typ == envelope.HELLO || typ == envelope.HELLO_ACK
 }
 
-// peerFingerprint returns the fingerprint of remote's learned public key,
-// or the zero fingerprint if remote has not presented one yet.
-func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	peer, ok := s.peers[remote.String()]
-	if !ok || !peer.hasPubKey {
-		return [16]byte{}
-	}
-	return identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:]))
-}
-
-// prepareSignedEnvelope assigns sender/recipient fingerprints and the
-// signed flag, reporting whether signing applies.
+// prepareSignedEnvelope assigns the informational mesh IDs and the signed
+// flag, reporting whether signing applies. IDs are endpoint fingerprints:
+// sender = local or advertised endpoint, recipient = remote endpoint,
+// never zero. They describe the mesh hop and are not authenticated by the
+// signature; key pinning alone proves identity.
 func (s *Server) prepareSignedEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
 	if s.identity == nil {
 		return false
 	}
-	env.SenderID = s.identity.ID()
-	env.RecipientID = s.peerFingerprint(remote)
 	env.Flags |= envelope.FlagsSigned
 	return true
 }
