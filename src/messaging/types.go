@@ -40,6 +40,10 @@ const retryMaxAttempts = 3
 // Store is the message persistence used by the delivery exchange.
 type Store interface {
 	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
+	RecordIncoming(incoming store.IncomingMessage) (store.Message, bool, error)
+	CountLimbo(senderID string) (int, error)
+	DeleteMessagesBySender(senderID string) error
+	RevealLimbo(senderID string) error
 	Deliver(checksum string) error
 	Fail(checksum string) (bool, error)
 	Pending(recipientID string) ([]store.Message, error)

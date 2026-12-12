@@ -68,6 +68,7 @@ func (s *Service) AcceptContact(contactID string) error {
 	if err != nil {
 		return err
 	}
+	s.revealLimbo(contactID)
 	s.publishContact(updated)
 	if decodeErr == nil && len(offerNonce) == envelope.OfferNonceSize {
 		if remote, present := s.mesh.RemoteByFingerprint(contactID); present {
@@ -93,6 +94,11 @@ func (s *Service) RefuseContact(contactID string) error {
 		return ErrInvalidContactState
 	}
 	s.rememberRefused(contact)
+	if s.store != nil {
+		if err := s.store.DeleteMessagesBySender(contactID); err != nil {
+			return err
+		}
+	}
 	if err := s.contacts.DeleteContact(contactID); err != nil {
 		return err
 	}
@@ -388,8 +394,23 @@ func (s *Service) updateAndPublishContact(contact store.Contact) (store.Contact,
 		log.Error("contact update failed", "id", contact.ID, "error", err)
 		return store.Contact{}, false
 	}
+	if updated.State == store.ContactStateAccepted {
+		s.revealLimbo(updated.ID)
+	}
 	s.publishContact(updated)
 	return updated, true
+}
+
+// revealLimbo makes quarantined messages readable once the contact is
+// accepted; a storage failure is logged and self-heals on the next
+// acceptance path.
+func (s *Service) revealLimbo(senderID string) {
+	if s.store == nil {
+		return
+	}
+	if err := s.store.RevealLimbo(senderID); err != nil {
+		log.Error("reveal limbo messages failed", "id", senderID, "error", err)
+	}
 }
 
 func (s *Service) publishContact(contact store.Contact) {

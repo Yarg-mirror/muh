@@ -76,6 +76,10 @@ func (s *Service) SendMsg(server string, msg string) error {
 	recipient := s.mesh.PeerLabel(key)
 	seq := s.nextSeq(seqKey(snapshot))
 	env := s.buildMessageEnvelope(recipient, msg, seq)
+	if snapshot.HasPubKey {
+		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+		env.RecipientID = identity.Fingerprint(ed25519.PublicKey(snapshot.PubKey[:]))
+	}
 
 	data, err := s.mesh.EncodeEnvelope(snapshot.Addr, env)
 	if err != nil {
@@ -264,7 +268,7 @@ func (s *Service) resendOne(remote *net.UDPAddr, message store.Message) {
 	}
 }
 
-func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte, senderID, recipientID string, limbo bool) {
 	if env.Payload == nil || env.Sender == "" {
 		return
 	}
@@ -276,9 +280,23 @@ func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelo
 	if recipient == "" {
 		recipient = s.mesh.Name()
 	}
-	raw := append([]byte(nil), data...)
-	s.recordIfChat(env.Sender, recipient, string(env.Payload),
-		env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
+	stored, inserted, err := s.store.RecordIncoming(store.IncomingMessage{
+		SenderID:    senderID,
+		RecipientID: recipientID,
+		Sender:      env.Sender,
+		Recipient:   recipient,
+		Message:     string(env.Payload),
+		Checksum:    env.Checksum,
+		SentAt:      env.Timestamp.Format(time.RFC3339Nano),
+		RawEnvelope: append([]byte(nil), data...),
+		Limbo:       limbo,
+	})
+	if err != nil {
+		return // store already logged the failure
+	}
+	if inserted && !limbo {
+		s.mesh.Publish(mesh.EventMessage, stored)
+	}
 }
 
 func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum string) error {
@@ -296,7 +314,11 @@ func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []
 		s.mesh.SendReject(remote, envelope.RejectUnknownSender)
 		return
 	}
-	s.storeIncomingMessage(remote, env, data)
+	limbo, admitted, senderID, recipientID := s.admitIncomingSender(remote, env)
+	if !admitted {
+		return
+	}
+	s.storeIncomingMessage(remote, env, data, senderID, recipientID, limbo)
 	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
 		return
 	}

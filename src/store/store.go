@@ -48,6 +48,7 @@ type Message struct {
 	Seq         int64  `json:"seq"`
 	Delivered   bool   `json:"delivered"`
 	Failed      bool   `json:"failed"`
+	Limbo       bool   `json:"limbo"`
 }
 
 const maxOpenConns = 16

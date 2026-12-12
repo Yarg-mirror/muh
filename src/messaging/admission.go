@@ -1,0 +1,90 @@
+package messaging
+
+import (
+	"encoding/base64"
+	"encoding/hex"
+	"net"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+// limboMaxPerSender caps quarantined messages kept per sender key.
+const limboMaxPerSender = 3
+
+// senderIdentity resolves the authenticated fingerprints of a MSG. The
+// mesh learned the signing key at handshake; header IDs are informational
+// and only used when no key is learned (identity-less test harness).
+func (s *Service) senderIdentity(remote *net.UDPAddr, env *envelope.Envelope) (string, string, bool) {
+	senderID := ""
+	if publicKey, learned := s.mesh.PubKeyByAddr(remote); learned {
+		senderID = mesh.FingerprintHex(publicKey)
+	} else if env.SenderID != ([16]byte{}) {
+		senderID = hex.EncodeToString(env.SenderID[:])
+	}
+	if senderID == "" {
+		log.Warn("MSG without sender identity", "remote", remote.String())
+		return "", "", false
+	}
+	return senderID, s.mesh.OwnFingerprint(), true
+}
+
+// admitIncomingSender applies the admission policy: accepted contacts are
+// readable, every other state is quarantined within the per-sender cap,
+// and an over-cap message is dropped without acknowledgement.
+func (s *Service) admitIncomingSender(remote *net.UDPAddr, env *envelope.Envelope) (limbo, admitted bool, senderID, recipientID string) {
+	senderID, recipientID, resolved := s.senderIdentity(remote, env)
+	if !resolved {
+		return false, false, "", ""
+	}
+	if s.contacts == nil {
+		return false, true, senderID, recipientID
+	}
+	contact, found, err := s.contacts.GetContact(senderID)
+	if err != nil {
+		log.Error("contact lookup failed", "id", senderID, "error", err)
+		return false, false, "", ""
+	}
+	if found && contact.State == store.ContactStateAccepted {
+		return false, true, senderID, recipientID
+	}
+	if !found {
+		s.insertIncomingFromMessage(remote, senderID)
+	}
+	count, err := s.store.CountLimbo(senderID)
+	if err != nil {
+		log.Error("count limbo messages failed", "id", senderID, "error", err)
+		return false, false, "", ""
+	}
+	if count >= limboMaxPerSender {
+		log.Warn("limbo cap reached, message dropped", "id", senderID,
+			"cap", limboMaxPerSender)
+		return true, false, "", ""
+	}
+	return true, true, senderID, recipientID
+}
+
+// insertIncomingFromMessage creates the incoming contact row for a first
+// message from a stranger whose key the mesh already learned.
+func (s *Service) insertIncomingFromMessage(remote *net.UDPAddr, senderID string) {
+	publicKey, learned := s.mesh.PubKeyByAddr(remote)
+	if !learned {
+		return
+	}
+	contact := store.Contact{
+		ID:       senderID,
+		Pubkey:   base64.StdEncoding.EncodeToString(publicKey),
+		LastSeen: contactTimestamp(),
+		State:    store.ContactStateIncoming,
+	}
+	s.contactMu.Lock()
+	stored, err := s.contacts.UpsertContact(contact)
+	s.contactMu.Unlock()
+	if err != nil {
+		log.Error("store incoming contact failed", "id", senderID, "error", err)
+		return
+	}
+	s.publishContact(stored)
+}

@@ -17,7 +17,8 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	raw_envelope BLOB,
 	checksum TEXT NOT NULL DEFAULT '',
 	delivered INTEGER NOT NULL DEFAULT 0,
-	failed INTEGER NOT NULL DEFAULT 0
+	failed INTEGER NOT NULL DEFAULT 0,
+	limbo INTEGER NOT NULL DEFAULT 0
 )`
 
 const contactSchema = `CREATE TABLE IF NOT EXISTS contact (

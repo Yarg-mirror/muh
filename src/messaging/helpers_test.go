@@ -203,6 +203,16 @@ func (f *fakeStore) Record(_, _, _, _, _ string, _ []byte) (store.Message, bool,
 	return store.Message{}, true, nil
 }
 
+func (f *fakeStore) RecordIncoming(store.IncomingMessage) (store.Message, bool, error) {
+	return store.Message{}, true, nil
+}
+
+func (f *fakeStore) CountLimbo(string) (int, error) { return 0, nil }
+
+func (f *fakeStore) DeleteMessagesBySender(string) error { return nil }
+
+func (f *fakeStore) RevealLimbo(string) error { return nil }
+
 func (f *fakeStore) Deliver(string) error { return f.deliverErr }
 
 func (f *fakeStore) Fail(string) (bool, error) {
@@ -239,6 +249,19 @@ func (r *recordingStore) Record(sender, recipient, message, checksum, sentAt str
 		SentAt:    sentAt,
 	}, true, nil
 }
+
+func (r *recordingStore) RecordIncoming(incoming store.IncomingMessage) (store.Message, bool, error) {
+	stored, inserted, err := r.Record(incoming.Sender, incoming.Recipient,
+		incoming.Message, incoming.Checksum, incoming.SentAt, incoming.RawEnvelope)
+	stored.Limbo = incoming.Limbo
+	return stored, inserted, err
+}
+
+func (r *recordingStore) CountLimbo(string) (int, error) { return 0, nil }
+
+func (r *recordingStore) DeleteMessagesBySender(string) error { return nil }
+
+func (r *recordingStore) RevealLimbo(string) error { return nil }
 
 func (r *recordingStore) Deliver(string) error { return nil }
 

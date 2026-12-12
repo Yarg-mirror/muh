@@ -3,12 +3,12 @@ package store
 import "github.com/Yarg-mirror/muh/src/log"
 
 // Pending returns undelivered outgoing messages for a recipient key
-// fingerprint.
+// fingerprint. Quarantined incoming rows are never replayed.
 func (s *Store) Pending(recipientID string) ([]Message, error) {
 	const query = `SELECT ` + messageColumns + `
 		FROM message
-		WHERE delivered = 0 AND failed = 0 AND checksum <> ''
-			AND recipient_id = ?
+		WHERE delivered = 0 AND failed = 0 AND checksum != ''
+			AND limbo = 0 AND recipient_id = ?
 		ORDER BY received_at ASC, id ASC`
 	rows, err := s.db.Query(query, recipientID)
 	if err != nil {
