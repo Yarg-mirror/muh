@@ -4,9 +4,7 @@ func (s *Store) Deliver(checksum string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	const query = `UPDATE message SET delivered = 1, failed = 0,
-		status = CASE WHEN limbo = 1 THEN 'quarantined' ELSE 'delivered' END
-		WHERE checksum = ? AND checksum != ''`
+	const query = "UPDATE message SET status = 'delivered' WHERE checksum = ? AND checksum != '' AND status != 'quarantined'"
 	_, err := s.db.Exec(query, checksum)
 	return err
 }
@@ -17,7 +15,7 @@ func (s *Store) Fail(checksum string) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	const query = "UPDATE message SET failed = 1, status = 'failed' WHERE checksum = ? AND checksum != '' AND delivered = 0"
+	const query = "UPDATE message SET status = 'failed' WHERE checksum = ? AND checksum != '' AND status IN ('pending', 'failed')"
 	result, err := s.db.Exec(query, checksum)
 	if err != nil {
 		return false, err

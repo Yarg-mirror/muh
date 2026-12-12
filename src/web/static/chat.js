@@ -598,8 +598,11 @@ function updateDelivered(state, checksum, delivered) {
   let deliveryStatus = 'retrying';
   for (const message of state.allMessages) {
     if (message.checksum === checksum) {
-      message.delivered = delivered;
-      if (delivered) message.failed = false;
+      if (delivered) {
+        message.status = 'delivered';
+      } else if (message.status === 'delivered') {
+        message.status = 'pending';
+      }
       receivedAt = message.received_at;
       deliveryStatus = deliveryState(message);
     }
@@ -615,8 +618,8 @@ function markMessageFailed(state, checksum) {
   let deliveryStatus = null;
   for (const message of state.allMessages) {
     if (message.checksum !== checksum) continue;
-    if (message.delivered) return;
-    message.failed = true;
+    if (message.status === 'delivered') return;
+    message.status = 'failed';
     receivedAt = message.received_at;
     deliveryStatus = deliveryState(message);
   }

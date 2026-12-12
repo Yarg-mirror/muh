@@ -187,25 +187,25 @@ Le transport reste best-effort, mais l'application ajoute un retry borné :
 - retry en mémoire, indexé par checksum, avec le datagramme brut et l'adresse ;
 - délais de 2 s, 4 s puis 8 s, limités à trois retransmissions ;
 - un `MSG_ACK` supprime immédiatement l'entrée de retry ;
-- après la dernière tentative et un délai de grâce, `failed = 1` est persisté
-  et un événement `message_failed` est publié ;
-- un ACK tardif remet `failed = 0` et le message repasse à `delivered = 1`.
+- après la dernière tentative et un délai de grâce, le statut `failed`
+  est persisté et un événement `message_failed` est publié ;
+- un ACK tardif repasse le message au statut `delivered`.
 
 Stockage associé : un fichier SQLite par instance
 (`uchat_<port>.db` par défaut, WAL, `synchronous=NORMAL`,
 `busy_timeout` 30 s) portant `sender`, `recipient`, `message`,
-`checksum`, `raw_envelope`, `received_at`, `sent_at`, `delivered`,
-`failed`. Checksum non vide unique : une enveloppe déjà stockée est
+`checksum`, `raw_envelope`, `received_at`, `sent_at`, `status`
+(`pending`, `delivered`, `failed` ou `quarantined`). Checksum non vide unique : une enveloppe déjà stockée est
 ignorée, mais son `MSG_ACK` est quand même renvoyé. Une base existante
 migre `timestamp` vers `received_at` et ajoute les colonnes manquantes.
 
 L'interface affiche :
 
 - **orange** : retry en cours ;
-- **rouge** : retry abandonné (`failed = true`) ;
+- **rouge** : retry abandonné (statut `failed`) ;
 - **vert** : message livré.
 
-Un message échoué reste `delivered = 0`, mais il est exclu de la reprise
+Un message échoué garde le statut `failed`, mais il est exclu de la reprise
 automatique après handshake : il reste rouge jusqu'à un ACK tardif ou un
 nouvel envoi explicite.
 
@@ -213,8 +213,8 @@ nouvel envoi explicite.
 
 - `Seq` vaut toujours `0` ; l'ordre d'affichage reste basé sur `received_at`.
 - L'état de retry n'est pas persisté au redémarrage : la base conserve
-  seulement `delivered`, `failed` et l'enveloppe brute. Un handshake rejoue les
-  messages non livrés et non échoués.
+  seulement le statut du message et l'enveloppe brute. Un handshake rejoue les
+  messages `pending`.
 - Il n'y a pas encore de fenêtre par pair : un pair très sollicité peut
   recevoir plusieurs retries rapprochés.
 - Pas de NACK : un trou de séquence ne déclenche pas de renvoi ciblé.

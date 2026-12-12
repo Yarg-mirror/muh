@@ -12,7 +12,7 @@ import (
 
 // messageColumns is the column list selected by every message query.
 const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
-	"raw_envelope, checksum, delivered, failed, limbo, seq, sender_id, recipient_id"
+	"raw_envelope, checksum, seq, sender_id, recipient_id, status"
 
 // Messages returns stored messages in timestamp order, paginated by
 // limit/offset; a non-positive limit returns all remaining.
@@ -37,7 +37,7 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 func (s *Store) MessagesLimboBySender(senderID string) ([]Message, error) {
 	const query = `SELECT ` + messageColumns + `
 		FROM message
-		WHERE limbo = 1 AND sender_id = ?
+		WHERE status = 'quarantined' AND sender_id = ?
 		ORDER BY seq ASC, id ASC`
 	return s.queryMessages(query, senderID)
 }
@@ -74,7 +74,7 @@ func buildMessagesQuery(limit, offset int, descending bool) (string, []any) {
 	}
 	query := `SELECT ` + messageColumns + `
 		FROM message
-		WHERE limbo = 0
+		WHERE status != 'quarantined'
 		ORDER BY received_at ` + direction + `, id ` + direction
 	query, args := appendMessagesLimit(query, limit, offset)
 	return query, args
@@ -103,8 +103,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var msg Message
 	if err := row.Scan(&msg.ID, &msg.ReceivedAt, &msg.SentAt, &msg.Sender,
 		&msg.Recipient, &msg.Message, &msg.RawEnvelope, &msg.Checksum,
-		&msg.Delivered, &msg.Failed, &msg.Limbo, &msg.Seq,
-		&msg.SenderID, &msg.RecipientID); err != nil {
+		&msg.Seq, &msg.SenderID, &msg.RecipientID, &msg.Status); err != nil {
 		return Message{}, fmt.Errorf("scan message: %w", err)
 	}
 	return msg, nil
@@ -113,7 +112,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 // CountLimbo returns the number of quarantined messages from senderID.
 func (s *Store) CountLimbo(senderID string) (int, error) {
 	var count int
-	const query = "SELECT COUNT(*) FROM message WHERE limbo = 1 AND sender_id = ?"
+	const query = "SELECT COUNT(*) FROM message WHERE status = 'quarantined' AND sender_id = ?"
 	if err := s.db.QueryRow(query, senderID).Scan(&count); err != nil {
 		return 0, log.Fail("count limbo messages", err, "sender_id", senderID)
 	}
@@ -136,9 +135,7 @@ func (s *Store) DeleteMessagesBySender(senderID string) error {
 func (s *Store) RevealLimbo(senderID string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	const query = `UPDATE message SET limbo = 0,
-		status = CASE WHEN failed = 1 THEN 'failed' WHEN delivered = 1 THEN 'delivered' ELSE 'pending' END
-		WHERE limbo = 1 AND sender_id = ?`
+	const query = "UPDATE message SET status = 'delivered' WHERE status = 'quarantined' AND sender_id = ?"
 	if _, err := s.db.Exec(query, senderID); err != nil {
 		return log.Fail("reveal limbo messages", err, "sender_id", senderID)
 	}

@@ -35,20 +35,18 @@ type Store struct {
 
 // Message is a stored chat message.
 type Message struct {
-	ID          int64  `json:"id"`
-	ReceivedAt  string `json:"received_at"`
-	SentAt      string `json:"sent_at"`
-	Sender      string `json:"sender"`
-	Recipient   string `json:"recipient"`
-	SenderID    string `json:"sender_id"`
-	RecipientID string `json:"recipient_id"`
-	Message     string `json:"message"`
-	RawEnvelope []byte `json:"-"`
-	Checksum    string `json:"checksum"`
-	Seq         int64  `json:"seq"`
-	Delivered   bool   `json:"delivered"`
-	Failed      bool   `json:"failed"`
-	Limbo       bool   `json:"limbo"`
+	ID          int64         `json:"id"`
+	ReceivedAt  string        `json:"received_at"`
+	SentAt      string        `json:"sent_at"`
+	Sender      string        `json:"sender"`
+	Recipient   string        `json:"recipient"`
+	SenderID    string        `json:"sender_id"`
+	RecipientID string        `json:"recipient_id"`
+	Message     string        `json:"message"`
+	RawEnvelope []byte        `json:"-"`
+	Checksum    string        `json:"checksum"`
+	Seq         int64         `json:"seq"`
+	Status      MessageStatus `json:"status"`
 }
 
 const maxOpenConns = 16

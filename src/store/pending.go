@@ -45,8 +45,7 @@ func scanOutgoingSeqs(rows *sql.Rows) (map[string]uint64, error) {
 func (s *Store) Pending(recipientID string) ([]Message, error) {
 	const query = `SELECT ` + messageColumns + `
 		FROM message
-		WHERE delivered = 0 AND failed = 0 AND checksum != ''
-			AND limbo = 0 AND recipient_id = ?
+		WHERE status = 'pending' AND checksum != '' AND recipient_id = ?
 		ORDER BY received_at ASC, id ASC`
 	rows, err := s.db.Query(query, recipientID)
 	if err != nil {

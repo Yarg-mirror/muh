@@ -37,18 +37,18 @@ func messageTableColumns(t *testing.T, dbPath string) []string {
 	return columns
 }
 
-func assertLimboColumn(t *testing.T, dbPath string) {
+func assertStatusColumn(t *testing.T, dbPath string) {
 	t.Helper()
 	columns := messageTableColumns(t, dbPath)
 	for _, column := range columns {
-		if column == "limbo" {
+		if column == "status" {
 			return
 		}
 	}
-	t.Fatalf("message columns = %v, want limbo", columns)
+	t.Fatalf("message columns = %v, want status", columns)
 }
 
-func TestMessageTableHasLimboColumn(t *testing.T) {
+func TestMessageTableHasStatusColumn(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "fresh.db")
 	messageStore, err := store.Open(dbPath)
 	if err != nil {
@@ -57,36 +57,7 @@ func TestMessageTableHasLimboColumn(t *testing.T) {
 	if err := messageStore.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
-	assertLimboColumn(t, dbPath)
-}
-
-func TestMessageLimboColumnMigratesLegacySchema(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open legacy db: %v", err)
-	}
-	const legacySchema = `CREATE TABLE message (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		timestamp TEXT NOT NULL,
-		sender TEXT NOT NULL,
-		message TEXT NOT NULL
-	)`
-	if _, err := db.Exec(legacySchema); err != nil {
-		t.Fatalf("create legacy schema: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close legacy db: %v", err)
-	}
-
-	messageStore, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open migrated store: %v", err)
-	}
-	if err := messageStore.Close(); err != nil {
-		t.Fatalf("close migrated store: %v", err)
-	}
-	assertLimboColumn(t, dbPath)
+	assertStatusColumn(t, dbPath)
 }
 
 func TestMessagesAndPendingHideLimboRows(t *testing.T) {
@@ -102,9 +73,9 @@ func TestMessagesAndPendingHideLimboRows(t *testing.T) {
 		t.Fatalf("open raw db: %v", err)
 	}
 	const insert = `INSERT INTO message
-		(received_at, sender, recipient, message, checksum, delivered,
-		 failed, limbo, seq, sender_id, recipient_id)
-		VALUES (?, ?, ?, ?, ?, 0, 0, 1, 1, ?, ?)`
+		(received_at, sender, recipient, message, checksum, status,
+		 seq, sender_id, recipient_id)
+		VALUES (?, ?, ?, ?, ?, 'quarantined', 1, ?, ?)`
 	if _, err := db.Exec(insert, "2026-01-01T00:00:00Z", "alice", "bob",
 		"hidden", "limbo-sum", "alice-key", "bob-key"); err != nil {
 		t.Fatalf("insert limbo row: %v", err)

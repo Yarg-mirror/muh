@@ -16,9 +16,6 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	message TEXT NOT NULL,
 	raw_envelope BLOB,
 	checksum TEXT NOT NULL DEFAULT '',
-	delivered INTEGER NOT NULL DEFAULT 0,
-	failed INTEGER NOT NULL DEFAULT 0,
-	limbo INTEGER NOT NULL DEFAULT 0,
 	status TEXT NOT NULL DEFAULT 'pending'
 		CHECK(status IN ('pending', 'delivered', 'failed', 'quarantined'))
 )`

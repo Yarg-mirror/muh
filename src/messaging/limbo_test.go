@@ -96,7 +96,7 @@ func countLimboRows(t *testing.T, dbPath, senderID string) int {
 	}
 	defer db.Close()
 	var count int
-	const query = "SELECT COUNT(*) FROM message WHERE limbo = 1 AND sender_id = ?"
+	const query = "SELECT COUNT(*) FROM message WHERE status = 'quarantined' AND sender_id = ?"
 	if err := db.QueryRow(query, senderID).Scan(&count); err != nil {
 		t.Fatalf("count limbo rows: %v", err)
 	}

@@ -16,7 +16,7 @@ func runMigrations(db *sql.DB) error {
 			return err
 		}
 	}
-	if err := backfillMessageStatus(db); err != nil {
+	if err := convertBoolFlagsToStatus(db); err != nil {
 		return err
 	}
 	for _, migration := range contactColumnMigrations {
@@ -31,9 +31,6 @@ var columnMigrations = []struct{ column, ddl string }{
 	{"sent_at", "ALTER TABLE message ADD COLUMN sent_at TEXT NOT NULL DEFAULT ''"},
 	{"raw_envelope", "ALTER TABLE message ADD COLUMN raw_envelope BLOB"},
 	{"checksum", "ALTER TABLE message ADD COLUMN checksum TEXT NOT NULL DEFAULT ''"},
-	{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
-	{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
-	{"limbo", "ALTER TABLE message ADD COLUMN limbo INTEGER NOT NULL DEFAULT 0"},
 	{"status", "ALTER TABLE message ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"},
 	{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	{"seq", "ALTER TABLE message ADD COLUMN seq INTEGER NOT NULL DEFAULT 0"},
@@ -48,22 +45,48 @@ var contactColumnMigrations = []struct{ column, ddl string }{
 
 var schemaIndexes = []string{
 	"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
-	"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(sender, delivered, recipient)",
+	"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(status, recipient_id)",
 }
 
-// backfillMessageStatus derives the status column from the boolean
-// flags for rows written before dual-write existed. It runs on
-// every open and only touches rows still marked pending with a
-// flag set, so rows written by the dual-write paths are untouched.
-func backfillMessageStatus(db *sql.DB) error {
-	const query = `UPDATE message SET status = CASE
-		WHEN failed = 1 THEN 'failed'
+// convertBoolFlagsToStatus is the one-shot conversion for databases
+// written by the boolean-flags schema: status is recomputed from
+// the flags with quarantined dominating (every limbo row stays
+// quarantined, preserving read visibility), then the flag columns
+// are dropped. Databases already status-only skip it entirely.
+func convertBoolFlagsToStatus(db *sql.DB) error {
+	hasLimbo, err := hasColumn(db, "limbo")
+	if err != nil {
+		return err
+	}
+	if !hasLimbo {
+		return nil
+	}
+	const recompute = `UPDATE message SET status = CASE
 		WHEN limbo = 1 THEN 'quarantined'
+		WHEN failed = 1 THEN 'failed'
 		WHEN delivered = 1 THEN 'delivered'
-		ELSE 'pending' END
-		WHERE status = 'pending' AND (delivered = 1 OR failed = 1 OR limbo = 1)`
-	if _, err := db.Exec(query); err != nil {
-		return fmt.Errorf("backfill message status: %w", err)
+		ELSE 'pending' END`
+	if _, err := db.Exec(recompute); err != nil {
+		return fmt.Errorf("convert message flags to status: %w", err)
+	}
+	if _, err := db.Exec("DROP INDEX IF EXISTS idx_message_pending"); err != nil {
+		return fmt.Errorf("drop pending index: %w", err)
+	}
+	return dropBoolColumns(db)
+}
+
+func dropBoolColumns(db *sql.DB) error {
+	for _, column := range []string{"delivered", "failed", "limbo"} {
+		exists, err := hasColumn(db, column)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if _, err := db.Exec("ALTER TABLE message DROP COLUMN " + column); err != nil {
+			return fmt.Errorf("drop column %s: %w", column, err)
+		}
 	}
 	return nil
 }

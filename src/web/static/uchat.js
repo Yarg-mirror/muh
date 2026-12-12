@@ -149,10 +149,10 @@ function contactViews(contacts, peers) {
   return views;
 }
 
-// deliveryState maps a message's flags to its UI delivery state.
+// deliveryState maps a message's status to its UI delivery state.
 function deliveryState(message) {
-  if (message.delivered) return 'delivered';
-  return message.failed ? 'failed' : 'retrying';
+  if (message.status === 'delivered') return 'delivered';
+  return message.status === 'failed' ? 'failed' : 'retrying';
 }
 
 // parseStreamEvent parses one SSE data payload; malformed frames are
