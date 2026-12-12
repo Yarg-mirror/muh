@@ -122,6 +122,7 @@ Le payload est un code `u8` :
 |---:|---|
 | 0 | `unknown_peer` |
 | 1 | `full` : le nœud a déjà `maxPeers` pairs ; le demandeur retire l'entrée pending sans réessayer |
+| 2 | `unknown_sender` : nœud sans store de messages ; le `MSG` n'est ni stocké ni acquitté |
 
 ### `PEERS` et `PEERS_ACK`
 

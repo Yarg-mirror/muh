@@ -145,6 +145,27 @@ S’ajouter soi-même est ignoré silencieusement (ligne
 supprimée, aucune offre). Détails des payloads dans
 [`FORMAT.md`](FORMAT.md).
 
+## Admission des messages
+
+L'identité de l'expéditeur d'un `MSG` est la clé apprise au handshake,
+jamais les `sender_id`/`recipient_id` informatifs de l'en-tête. Le
+message n'est stocké et acquitté que selon l'état du contact
+expéditeur :
+
+- `accepted` : stocké, acquitté et lisible ;
+- tout autre état, ou aucune ligne : le premier `MSG` crée la ligne
+  `incoming`, puis le message est stocké et acquitté en **limbo** —
+  illisible dans le chat principal — dans la limite de 3 messages
+  limbo par clé d'expéditeur ; au-delà, drop sans stockage ni
+  `MSG_ACK` ;
+- l'acceptation du contact rend ses messages limbo lisibles ; le
+  refus supprime le contact et tous ses messages ;
+- un serveur sans store de messages répond `REJECT` code 2
+  (`unknown_sender`) au lieu d'acquitter.
+
+Les messages limbo ne sont ni publiés sur le flux d'événements ni
+rejoués après un handshake.
+
 ## Fiabilité actuelle
 
 Le transport reste best-effort, mais l'application ajoute un retry borné :

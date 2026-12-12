@@ -108,7 +108,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 
 | Route | Rôle |
 |---|---|
-| `GET /api/v1/messages?limit=&offset=&order=` | messages paginés (50 par défaut, 200 max ; `order=desc` = récents d’abord) |
+| `GET /api/v1/messages?limit=&offset=&order=` | messages lisibles paginés (50 par défaut, 200 max ; `order=desc` = récents d’abord) ; la quarantaine des contacts non `accepted` est exclue |
 | `GET /api/v1/peers` | pairs connectés uniquement (voir ci-dessous) |
 | `GET /api/v1/contacts` | contacts stockés (`id`, `name`, `nickname`, `pubkey`, `lastseen`, `state`) |
 | `GET /api/v1/logs` | 80 derniers événements de log |
@@ -118,6 +118,14 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 | `POST /api/v1/contact` | `{"pubkey":"..."}` (clé publique base64, 32 octets) ; contact créé en état `candidate`, offre envoyée dès l’ajout si le pair est connecté, sinon au prochain handshake |
 | `POST /api/v1/contact/{id}/accept` | accepte une demande `incoming` et répond par l’ACK signé |
 | `POST /api/v1/contact/{id}/refuse` | refuse une demande `incoming` (suppression silencieuse) |
+
+Admission des messages : seuls les messages des contacts `accepted`
+sont lisibles. Ceux d'un contact non `accepted` — ou d'un inconnu, dont
+le premier message crée une ligne `incoming` — sont stockés en
+quarantaine, trois par clé au maximum, et ne deviennent lisibles qu'à
+l'acceptation ; le refus purge contact et messages. Un nœud sans store
+répond `REJECT unknown_sender` (code 2). Détail :
+[`doc/PROTOCOL.md`](doc/PROTOCOL.md).
 
 ```json
 [{"address":"127.0.0.1:34569","name":"bob","mode":"node","peer_count":1,"latency":"0 ms"}]
