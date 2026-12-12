@@ -211,14 +211,15 @@ func (b *Broker) subscribe(lastID uint64, allocateSnapshot bool) (subscription, 
 	}
 	registered := b.registerSubscriber()
 	initial := resumeInitial(nil)
+	var replay []Event
+	replayOK := false
 	if lastID > 0 {
-		if replay, replayOK := b.eventsAfterLocked(lastID); replayOK {
-			initial = resumeInitial(replay)
-		} else if allocateSnapshot {
-			b.nextID++
-			initial = snapshotInitial(b.nextID)
-		}
-	} else if allocateSnapshot {
+		replay, replayOK = b.eventsAfterLocked(lastID)
+	}
+	switch {
+	case replayOK:
+		initial = resumeInitial(replay)
+	case allocateSnapshot:
 		b.nextID++
 		initial = snapshotInitial(b.nextID)
 	}
