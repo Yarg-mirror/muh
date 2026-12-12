@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net"
+	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
@@ -57,19 +58,51 @@ func (s *Server) Serve() {
 	}
 }
 
+// decodedBodies carries payloads decoded once at dispatch entry,
+// shared by signature verification, admission and handlers.
+type decodedBodies struct {
+	hello     *envelope.HelloBody
+	goodbyeAt time.Time
+}
+
+func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedBodies, bool) {
+	var bodies decodedBodies
+	if isHelloType(env.Type) {
+		body, err := envelope.DecodeHello(env.Payload)
+		if err != nil {
+			log.Debug("undecodable HELLO payload", "remote", remote.String(), "error", err)
+			return bodies, false
+		}
+		bodies.hello = &body
+	}
+	if env.Type == envelope.GOODBYE {
+		ts, err := envelope.DecodeGoodbye(env.Payload)
+		if err != nil {
+			log.Warn("invalid GOODBYE payload", "remote", remote.String(), "error", err)
+			return bodies, false
+		}
+		bodies.goodbyeAt = ts
+	}
+	return bodies, true
+}
+
 func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	remoteStr := remote.String()
 	env, ok := s.decodeAndValidate(remote, data)
 	if !ok {
 		return
 	}
-	if !s.admitDatagram(remote, env, data) {
+	bodies, ok := decodeDatagramBodies(remote, env)
+	if !ok {
+		return
+	}
+	if !s.admitDatagram(remote, env, data, bodies) {
 		return
 	}
 	env.Sender = s.peerLabel(remoteStr)
 	env.Recipient = s.name
 	log.Debug("envelope received", "remote", remoteStr, "type", env.Type.String(), "sender", env.Sender, "seq", env.Seq)
-	s.dispatchEnvelope(remote, env, data)
+	s.dispatchEnvelope(remote, env, data, bodies)
 }
 
 // decodeAndValidate decodes one datagram and validates its binary
@@ -89,12 +122,12 @@ func (s *Server) decodeAndValidate(remote *net.UDPAddr, data []byte) (*envelope.
 
 // admitDatagram gates an envelope: signature check, GOODBYE freshness
 // window, then peer admission. Reports whether it may be dispatched.
-func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	if !s.verifyEnvelope(remote, env, data) {
+func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies) bool {
+	if !s.verifyEnvelope(remote, env, data, bodies.hello) {
 		s.rejectUnverified(remote, env)
 		return false
 	}
-	if env.Type == envelope.GOODBYE && !goodbyeIsFresh(remote, env) {
+	if env.Type == envelope.GOODBYE && !goodbyeFreshAt(remote, bodies.goodbyeAt) {
 		return false
 	}
 	return s.admitPeer(remote, env)
@@ -149,24 +182,24 @@ func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
 
 // verifyEnvelope is the single signature gate for non-endpoint types.
 // HELLO verifies against the announced key, others the learned key.
-func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
+func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) bool {
 	if s.identity == nil {
 		return true
 	}
 	if isHelloType(env.Type) {
-		return s.verifySignedHello(remote, env, data)
+		return s.verifySignedHello(remote, env, data, helloBody)
 	}
-	_, ok := s.verifyCommon(remote, env, data)
+	_, ok := s.verifyCommon(remote, env, data, helloBody)
 	return ok
 }
 
 // verifyCommon checks signed flag, signature size, recipient binding and
 // the Ed25519 signature, returning the signing key (announced or learned).
-func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data []byte) (ed25519.PublicKey, bool) {
+func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) (ed25519.PublicKey, bool) {
 	if !signedShapeOK(remote, env) {
 		return nil, false
 	}
-	pub, ok := s.signingPubKey(remote, env)
+	pub, ok := s.signingPubKey(remote, env, helloBody)
 	if !ok {
 		return nil, false
 	}
@@ -191,14 +224,12 @@ func signedShapeOK(remote *net.UDPAddr, env *envelope.Envelope) bool {
 
 // signingPubKey resolves the key that must have signed the envelope:
 // the announced key for HELLO types, the learned key otherwise.
-func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope) (ed25519.PublicKey, bool) {
+func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope, helloBody *envelope.HelloBody) (ed25519.PublicKey, bool) {
 	if isHelloType(env.Type) {
-		_, _, _, announced, _, err := envelope.DecodeHello(env.Payload)
-		if err != nil {
-			log.Debug("signed HELLO payload undecodable", "remote", remote.String(), "error", err)
+		if helloBody == nil {
 			return nil, false
 		}
-		return ed25519.PublicKey(announced), true
+		return ed25519.PublicKey(helloBody.PubKey), true
 	}
 	learned, ok := s.learnedPubKey(remote)
 	if !ok {
@@ -221,8 +252,8 @@ func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, 
 
 // verifySignedHello proves possession of the announced HELLO key and
 // binds sender_id to it. No legacy unsigned form is accepted.
-func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	_, ok := s.verifyCommon(remote, env, data)
+func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte, helloBody *envelope.HelloBody) bool {
+	_, ok := s.verifyCommon(remote, env, data, helloBody)
 	return ok
 }
 
@@ -243,8 +274,8 @@ func (s *Server) SetHooks(hooks Hooks) {
 }
 
 // dispatchEnvelope calls the handler for the envelope type.
-func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
-	if s.dispatchLifecycleEnvelope(remote, env) {
+func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies) {
+	if s.dispatchLifecycleEnvelope(remote, env, bodies) {
 		return
 	}
 	if s.dispatchMessageEnvelope(remote, env, data) {
@@ -281,18 +312,18 @@ func (s *Server) dispatchMessageEnvelope(remote *net.UDPAddr, env *envelope.Enve
 
 // dispatchLifecycleEnvelope handles peer lifecycle types (HELLO,
 // HELLO_ACK, PING, PONG, GOODBYE). It reports whether the type was handled.
-func (s *Server) dispatchLifecycleEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
+func (s *Server) dispatchLifecycleEnvelope(remote *net.UDPAddr, env *envelope.Envelope, bodies decodedBodies) bool {
 	switch env.Type {
 	case envelope.HELLO:
-		s.handleHello(remote, env)
+		s.handleHello(remote, env, bodies.hello)
 	case envelope.HELLO_ACK:
-		s.handleHelloAck(remote, env)
+		s.handleHelloAck(remote, env, bodies.hello)
 	case envelope.PING:
 		s.handlePing(remote, env)
 	case envelope.PONG:
 		s.handlePong(remote, env)
 	case envelope.GOODBYE:
-		s.handleGoodbye(remote, env)
+		s.handleGoodbye(remote, bodies.goodbyeAt)
 	default:
 		return false
 	}

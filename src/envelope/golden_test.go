@@ -107,12 +107,12 @@ func FuzzDecodeHello(f *testing.F) {
 	f.Add([]byte{0, 5, 0, 7, 'a', 'l', 'i', 'c', 'e'})
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		mode, name, count, pub, observed, err := DecodeHello(data)
+		body, err := DecodeHello(data)
 		if err != nil {
 			return
 		}
-		if _, err := EncodeHelloObserved(mode, name, count, pub, observed); err != nil {
-			t.Fatalf("decoded hello does not re-encode: mode=%q name=%q count=%d err=%v", mode, name, count, err)
+		if _, err := EncodeHelloObserved(body.Mode, body.Name, body.PeerCount, body.PubKey, body.Observed); err != nil {
+			t.Fatalf("decoded hello does not re-encode: mode=%q name=%q count=%d err=%v", body.Mode, body.Name, body.PeerCount, err)
 		}
 	})
 }

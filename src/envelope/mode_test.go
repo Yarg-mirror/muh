@@ -26,11 +26,11 @@ func TestHelloModeRoundTripTyped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
-	mode, name, peerCount, _, _, err := DecodeHello(payload)
+	body, err := DecodeHello(payload)
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
-	if mode != NodeModeHeadless || name != "alice" || peerCount != 3 {
-		t.Fatalf("decoded = %v,%q,%d, want headless/alice/3", mode, name, peerCount)
+	if body.Mode != NodeModeHeadless || body.Name != "alice" || body.PeerCount != 3 {
+		t.Fatalf("decoded = %v,%q,%d, want headless/alice/3", body.Mode, body.Name, body.PeerCount)
 	}
 }

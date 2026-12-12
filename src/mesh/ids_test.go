@@ -116,7 +116,7 @@ func TestPongSenderIDNotBoundToKey(t *testing.T) {
 		t.Fatalf("encode pong: %v", err)
 	}
 	data := forgedEnvelope(t, peerID, envelope.PONG, pong)
-	if !srv.admitDatagram(remote, mustDecode(t, data), data) {
+	if !srv.admitDatagram(remote, mustDecode(t, data), data, decodedBodies{}) {
 		t.Fatal("PONG with arbitrary sender_id not admitted")
 	}
 }

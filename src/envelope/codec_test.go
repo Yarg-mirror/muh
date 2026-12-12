@@ -22,19 +22,19 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 			t.Fatalf("EncodeHello(%q, %q, %d): %v",
 				tc.mode, tc.name, tc.peerCount, err)
 		}
-		mode, name, peerCount, pub, observed, err := DecodeHello(payload)
+		body, err := DecodeHello(payload)
 		if err != nil {
 			t.Fatalf("DecodeHello: %v", err)
 		}
-		if mode != tc.mode || name != tc.name || peerCount != tc.peerCount {
+		if body.Mode != tc.mode || body.Name != tc.name || body.PeerCount != tc.peerCount {
 			t.Fatalf("round trip = (%q, %q, %d), want (%q, %q, %d)",
-				mode, name, peerCount, tc.mode, tc.name, tc.peerCount)
+				body.Mode, body.Name, body.PeerCount, tc.mode, tc.name, tc.peerCount)
 		}
-		if string(pub) != string(testPub) {
-			t.Fatalf("HELLO pub = %x, want %x", pub, testPub)
+		if string(body.PubKey) != string(testPub) {
+			t.Fatalf("HELLO pub = %x, want %x", body.PubKey, testPub)
 		}
-		if observed != "" {
-			t.Fatalf("HELLO observed = %q, want empty", observed)
+		if body.Observed != "" {
+			t.Fatalf("HELLO observed = %q, want empty", body.Observed)
 		}
 	}
 }
@@ -69,7 +69,7 @@ func TestHelloPayloadErrors(t *testing.T) {
 		"invalid utf8":  {0, 1, 0, 0, 0xff},
 	}
 	for name, payload := range cases {
-		if _, _, _, _, _, err := DecodeHello(payload); err == nil {
+		if _, err := DecodeHello(payload); err == nil {
 			t.Fatalf("%s: DecodeHello should fail", name)
 		}
 	}
@@ -84,18 +84,18 @@ func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHello with pub: %v", err)
 	}
-	mode, name, count, gotPub, gotObserved, err := DecodeHello(payload)
+	body, err := DecodeHello(payload)
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
-	if mode != NodeModeNode || name != "alice" || count != 3 {
-		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
+	if body.Mode != NodeModeNode || body.Name != "alice" || body.PeerCount != 3 {
+		t.Fatalf("decoded = (%q, %q, %d)", body.Mode, body.Name, body.PeerCount)
 	}
-	if string(gotPub) != string(pub) {
-		t.Fatalf("pub = %x, want %x", gotPub, pub)
+	if string(body.PubKey) != string(pub) {
+		t.Fatalf("pub = %x, want %x", body.PubKey, pub)
 	}
-	if gotObserved != "" {
-		t.Fatalf("observed = %q, want empty without suffix", gotObserved)
+	if body.Observed != "" {
+		t.Fatalf("observed = %q, want empty without suffix", body.Observed)
 	}
 }
 
@@ -109,18 +109,18 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
-	mode, name, count, gotPub, gotObserved, err := DecodeHello(payload)
+	body, err := DecodeHello(payload)
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
-	if mode != NodeModeNode || name != "alice" || count != 3 {
-		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
+	if body.Mode != NodeModeNode || body.Name != "alice" || body.PeerCount != 3 {
+		t.Fatalf("decoded = (%q, %q, %d)", body.Mode, body.Name, body.PeerCount)
 	}
-	if string(gotPub) != string(pub) {
-		t.Fatalf("pub = %x, want %x", gotPub, pub)
+	if string(body.PubKey) != string(pub) {
+		t.Fatalf("pub = %x, want %x", body.PubKey, pub)
 	}
-	if gotObserved != observed {
-		t.Fatalf("observed = %q, want %q", gotObserved, observed)
+	if body.Observed != observed {
+		t.Fatalf("observed = %q, want %q", body.Observed, observed)
 	}
 	if _, err := EncodeHelloObserved(NodeModeNode, "alice", 0, nil, observed); err == nil {
 		t.Fatal("observed without pubkey must not encode")
@@ -131,7 +131,7 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 	}
 	oversized := append(append([]byte{}, payload...),
 		strings.Repeat("a", MaxObservedSize)...)
-	if _, _, _, _, _, err := DecodeHello(oversized); err == nil {
+	if _, err := DecodeHello(oversized); err == nil {
 		t.Fatal("oversized suffix must be rejected")
 	}
 }

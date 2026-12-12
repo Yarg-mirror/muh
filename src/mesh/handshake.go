@@ -12,8 +12,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/identity"
 )
 
-func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
-	info := s.learnFromHello(remote, env)
+func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) {
+	info := s.learnFromHello(remote, env, body)
 	switch info.outcome {
 	case peerOutcomeAdded, peerOutcomeUpdated:
 		s.sendHello(remote, envelope.HELLO_ACK)
@@ -37,8 +37,8 @@ func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	s.sendPing(remote)
 }
 
-func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
-	info := s.learnFromHello(remote, env)
+func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) {
+	info := s.learnFromHello(remote, env, body)
 	if info.outcome != peerOutcomeAdded && info.outcome != peerOutcomeUpdated {
 		return
 	}
@@ -106,24 +106,18 @@ type helloInfo struct {
 	outcome     peerOutcome
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) helloInfo {
+func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) helloInfo {
 	name := env.Sender
-	helloMode, helloName, peerCount, pubKey, observed, err := envelope.DecodeHello(env.Payload)
-	if err != nil {
-		log.Warn("invalid HELLO payload", "remote", remote.String(), "error", err)
-		return helloInfo{name: name}
+	if body.Name != "" {
+		name = body.Name
 	}
-	if helloName != "" {
-		name = helloName
-	}
-	fingerprint := helloFingerprint(pubKey)
 	return helloInfo{
 		name:        name,
-		mode:        helloMode,
-		peerCount:   peerCount,
-		observed:    observed,
-		fingerprint: fingerprint,
-		outcome:     s.learnPeer(remote, name, helloMode, peerCount, pubKey),
+		mode:        body.Mode,
+		peerCount:   body.PeerCount,
+		observed:    body.Observed,
+		fingerprint: helloFingerprint(body.PubKey),
+		outcome:     s.learnPeer(remote, name, body.Mode, body.PeerCount, body.PubKey),
 	}
 }
 

@@ -110,6 +110,15 @@ func helloEnv(t *testing.T, typ envelope.EnvelopeType, payload []byte) *envelope
 	return env
 }
 
+func decodeHelloBody(t *testing.T, env *envelope.Envelope) *envelope.HelloBody {
+	t.Helper()
+	body, err := envelope.DecodeHello(env.Payload)
+	if err != nil {
+		t.Fatalf("DecodeHello: %v", err)
+	}
+	return &body
+}
+
 func TestHandleHelloAckAdoptsObserved(t *testing.T) {
 	srv := fakeServer(newFakeConn())
 	remote := mustUDPAddr(t, "127.0.0.1:9307")
@@ -122,7 +131,8 @@ func TestHandleHelloAckAdoptsObserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
-	srv.handleHelloAck(remote, helloEnv(t, envelope.HELLO_ACK, payload))
+	env := helloEnv(t, envelope.HELLO_ACK, payload)
+	srv.handleHelloAck(remote, env, decodeHelloBody(t, env))
 	if got := srv.advertisedAddr(); got == nil || got.String() != "203.0.113.9:54321" {
 		t.Fatalf("advertised after HELLO_ACK vu = %v, want 203.0.113.9:54321", got)
 	}
@@ -140,7 +150,8 @@ func TestHandleHelloAckInvalidObservedKeepsHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
-	srv.handleHelloAck(remote, helloEnv(t, envelope.HELLO_ACK, payload))
+	env := helloEnv(t, envelope.HELLO_ACK, payload)
+	srv.handleHelloAck(remote, env, decodeHelloBody(t, env))
 	if srv.advertisedAddr() != nil {
 		t.Fatalf("invalid vu adopted: %v", srv.advertisedAddr())
 	}
@@ -172,17 +183,18 @@ func TestHandleHelloRepliesObservedInHelloAck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}
-	srv.handleHello(remote, helloEnv(t, envelope.HELLO, payload))
+	env := helloEnv(t, envelope.HELLO, payload)
+	srv.handleHello(remote, env, decodeHelloBody(t, env))
 	for _, write := range fc.writtenEnvelopes(t) {
 		if write.Type != envelope.HELLO_ACK {
 			continue
 		}
-		_, _, _, _, observed, err := envelope.DecodeHello(write.Payload)
+		body, err := envelope.DecodeHello(write.Payload)
 		if err != nil {
 			t.Fatalf("DecodeHello HELLO_ACK: %v", err)
 		}
-		if observed != remote.String() {
-			t.Fatalf("HELLO_ACK observed = %q, want %q", observed, remote.String())
+		if body.Observed != remote.String() {
+			t.Fatalf("HELLO_ACK observed = %q, want %q", body.Observed, remote.String())
 		}
 		return
 	}

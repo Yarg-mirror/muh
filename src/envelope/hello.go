@@ -121,23 +121,37 @@ func helloShortLen(payload []byte) (int, error) {
 	return shortLen, nil
 }
 
-// decodeHelloBody decodes mode, name, peer count, the optional
-// announced public key and its observed-endpoint suffix.
-func decodeHelloBody(payload []byte, shortLen int) (NodeMode, string, int, []byte, string, error) {
+// HelloBody is a decoded HELLO or HELLO_ACK payload.
+type HelloBody struct {
+	Mode      NodeMode
+	Name      string
+	PeerCount int
+	PubKey    []byte
+	Observed  string
+}
+
+// decodeHelloBody decodes mode, name, peer count, the announced
+// public key and its observed-endpoint suffix.
+func decodeHelloBody(payload []byte, shortLen int) (HelloBody, error) {
 	mode, err := modeName(payload[0])
 	if err != nil {
-		return NodeModeUnknown, "", 0, nil, "", err
+		return HelloBody{}, err
 	}
 	name := string(payload[helloHeaderSize:shortLen])
 	if !utf8.ValidString(name) {
-		return NodeModeUnknown, "", 0, nil, "", errors.New("name is not valid UTF-8")
+		return HelloBody{}, errors.New("name is not valid UTF-8")
 	}
-	peerCount := int(binary.BigEndian.Uint16(payload[2:4]))
 	pubKey, observed, err := helloKeyAndObserved(payload, shortLen)
 	if err != nil {
-		return NodeModeUnknown, "", 0, nil, "", err
+		return HelloBody{}, err
 	}
-	return mode, name, peerCount, pubKey, observed, nil
+	return HelloBody{
+		Mode:      mode,
+		Name:      name,
+		PeerCount: int(binary.BigEndian.Uint16(payload[2:4])),
+		PubKey:    pubKey,
+		Observed:  observed,
+	}, nil
 }
 
 func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
@@ -150,17 +164,16 @@ func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
 	return pubKey, string(suffix), nil
 }
 
-// DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced
-// public key and observed endpoint.
-func DecodeHello(payload []byte) (mode NodeMode, name string, peerCount int, pubKey []byte, observed string, err error) {
+// DecodeHello parses a HELLO or HELLO_ACK payload.
+func DecodeHello(payload []byte) (HelloBody, error) {
 	if len(payload) >= helloHeaderSize {
 		shortLen, err := helloShortLen(payload)
 		if err != nil {
-			return NodeModeUnknown, "", 0, nil, "", err
+			return HelloBody{}, err
 		}
 		return decodeHelloBody(payload, shortLen)
 	}
-	return NodeModeUnknown, "", 0, nil, "", fmt.Errorf("hello payload too short: %d bytes", len(payload))
+	return HelloBody{}, fmt.Errorf("hello payload too short: %d bytes", len(payload))
 }
 
 func modeByte(mode NodeMode) (uint8, error) {
