@@ -120,6 +120,16 @@
           </tr>
           <tr>
             <td><code>GET</code></td>
+            <td><code>/api/v1/contacts</code></td>
+            <td>Liste des contacts stockés : <code>id</code>
+              (fingerprint hexadécimal), <code>name</code>,
+              <code>nickname</code>, <code>pubkey</code> (base64)
+              et <code>lastseen</code>. La barre latérale de discussion
+              ne montre que ces contacts, avec une pastille de
+              présence selon la connexion du pair.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
             <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON,
               du plus ancien au plus récent.</td>

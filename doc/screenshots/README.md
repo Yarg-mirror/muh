@@ -16,7 +16,7 @@ rouge = retry abandonné.
 
 | Fichier | Contenu |
 |---|---|
-| `chat-all.png` | Vue globale « Tous les messages » : messages entrants de bob et carol, sortant d’alice vers bob acquitté (pastille verte), composer désactivé faute de pair sélectionné. Le nœud headless est masqué. |
+| `chat-all.png` | Vue globale « Tous les messages » : messages entrants de bob et carol, sortant d’alice vers bob acquitté (pastille verte), composer désactivé faute de contact sélectionné. La barre latérale ne liste que les contacts (bob seul, en présence) ; carol, simple pair, n’y figure pas. Le nœud headless est masqué. |
 | `chat-live.png` | Vue filtrée sur bob, composer rempli non envoyé : entrant de bob, puis sortants d’alice en pastilles verte (livré), rouge (retry abandonné, bob muet) et orange (retry en cours, second message pendant l’absence de bob). Le nœud headless est masqué. |
 | `chat-delivered.png` | Vue filtrée sur bob juste après acquittement : entrant de bob et sortant d’alice à la pastille verte. |
 | `logs-live.png` | Page de logs alimentée par SSE (événements INFO de démarrage d’alice). |

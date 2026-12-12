@@ -112,6 +112,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 |---|---|
 | `GET /api/v1/messages?limit=&offset=&order=` | messages paginés (50 par défaut, 200 max ; `order=desc` = récents d’abord) |
 | `GET /api/v1/peers` | pairs connectés uniquement (voir ci-dessous) |
+| `GET /api/v1/contacts` | contacts stockés (`id`, `name`, `nickname`, `pubkey`, `lastseen`) |
 | `GET /api/v1/logs` | 80 derniers événements de log |
 | `GET /api/v1/events` | flux SSE (ci-dessous) |
 | `POST /api/v1/message` | `{"address":"...","message":"..."}` |
