@@ -8,8 +8,17 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
+// timestampLayout forces a 9-digit fraction so stored timestamps
+// sort lexicographically in chronological order (RFC3339Nano trims
+// trailing zeros, breaking order within the same second).
+const timestampLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
+func formatTimestamp(moment time.Time) string {
+	return moment.UTC().Format(timestampLayout)
+}
+
 func timestamp() string {
-	return time.Now().UTC().Format(time.RFC3339Nano)
+	return formatTimestamp(time.Now())
 }
 
 // recordScanResult maps a Record scan error: duplicates are ignored,
