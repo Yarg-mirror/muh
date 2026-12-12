@@ -6,7 +6,9 @@ viewport 1365×768, locale `fr-FR`, thème sombre), sur un scénario réel
 vrais messages. Pour les états orange/rouge de `chat-live.png`, bob a
 été temporairement mis en pause (`SIGSTOP`) le temps des retries —
 aucune donnée inventée, aucune image retouchée. La page de
-documentation est capturée en pleine hauteur.
+documentation est capturée en pleine hauteur. La capture
+`docs-normal.png` a été régénérée le 2026-12-12 depuis un nœud réel
+(même protocole), après l'alignement documentaire du 2026-12-10.
 
 Pastilles des messages sortants : verte = livré, orange = retry en cours,
 rouge = retry abandonné.
