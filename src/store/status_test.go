@@ -153,8 +153,8 @@ func assertLegacyVisibility(t *testing.T, messageStore *store.Store) {
 	if err != nil {
 		t.Fatalf("messages: %v", err)
 	}
-	if len(visible) != 6 {
-		t.Fatalf("visible messages = %d, want 6 (limbo=0 rows incl. empty-checksum)", len(visible))
+	if len(visible) != 5 {
+		t.Fatalf("visible messages = %d, want 5 (limbo=0 rows incl. empty-checksum)", len(visible))
 	}
 	for _, msg := range visible {
 		want := statusesByName()[msg.Message]

@@ -136,7 +136,9 @@ func (s *Store) DeleteMessagesBySender(senderID string) error {
 func (s *Store) RevealLimbo(senderID string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	const query = "UPDATE message SET limbo = 0 WHERE limbo = 1 AND sender_id = ?"
+	const query = `UPDATE message SET limbo = 0,
+		status = CASE WHEN failed = 1 THEN 'failed' WHEN delivered = 1 THEN 'delivered' ELSE 'pending' END
+		WHERE limbo = 1 AND sender_id = ?`
 	if _, err := s.db.Exec(query, senderID); err != nil {
 		return log.Fail("reveal limbo messages", err, "sender_id", senderID)
 	}

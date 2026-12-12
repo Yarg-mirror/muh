@@ -16,6 +16,9 @@ func runMigrations(db *sql.DB) error {
 			return err
 		}
 	}
+	if err := backfillMessageStatus(db); err != nil {
+		return err
+	}
 	for _, migration := range contactColumnMigrations {
 		if err := ensureTableColumn(db, "contact", migration.column, migration.ddl); err != nil {
 			return err
@@ -31,6 +34,7 @@ var columnMigrations = []struct{ column, ddl string }{
 	{"delivered", "ALTER TABLE message ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"},
 	{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
 	{"limbo", "ALTER TABLE message ADD COLUMN limbo INTEGER NOT NULL DEFAULT 0"},
+	{"status", "ALTER TABLE message ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"},
 	{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	{"seq", "ALTER TABLE message ADD COLUMN seq INTEGER NOT NULL DEFAULT 0"},
 	{"sender_id", "ALTER TABLE message ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''"},
@@ -45,6 +49,23 @@ var contactColumnMigrations = []struct{ column, ddl string }{
 var schemaIndexes = []string{
 	"CREATE INDEX IF NOT EXISTS idx_message_checksum ON message(checksum)",
 	"CREATE INDEX IF NOT EXISTS idx_message_pending ON message(sender, delivered, recipient)",
+}
+
+// backfillMessageStatus derives the status column from the boolean
+// flags for rows written before dual-write existed. It runs on
+// every open and only touches rows still marked pending with a
+// flag set, so rows written by the dual-write paths are untouched.
+func backfillMessageStatus(db *sql.DB) error {
+	const query = `UPDATE message SET status = CASE
+		WHEN failed = 1 THEN 'failed'
+		WHEN limbo = 1 THEN 'quarantined'
+		WHEN delivered = 1 THEN 'delivered'
+		ELSE 'pending' END
+		WHERE status = 'pending' AND (delivered = 1 OR failed = 1 OR limbo = 1)`
+	if _, err := db.Exec(query); err != nil {
+		return fmt.Errorf("backfill message status: %w", err)
+	}
+	return nil
 }
 
 func ensureIndexes(db *sql.DB) error {
