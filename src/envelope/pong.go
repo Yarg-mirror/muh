@@ -27,17 +27,16 @@ func EncodePongObserved(timestamp time.Time, peerCount int, observed string) ([]
 }
 
 // DecodePong parses a PONG payload. A suffix longer than
-// MaxObservedSize is ignored (empty observed), never an error.
+// MaxObservedSize is rejected.
 func DecodePong(payload []byte) (time.Time, int, string, error) {
 	if pongPayloadSize > len(payload) {
 		return time.Time{}, 0, "", errors.New("invalid PONG payload size")
 	}
 	timestamp := int64(binary.BigEndian.Uint64(payload[0:8]))
 	count := int(binary.BigEndian.Uint16(payload[8:10]))
-	observed := ""
 	suffix := payload[pongPayloadSize:]
-	if len(suffix) > 0 && MaxObservedSize >= len(suffix) {
-		observed = string(suffix)
+	if len(suffix) > MaxObservedSize {
+		return time.Time{}, 0, "", fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
 	}
-	return time.Unix(0, timestamp).UTC(), count, observed, nil
+	return time.Unix(0, timestamp).UTC(), count, string(suffix), nil
 }

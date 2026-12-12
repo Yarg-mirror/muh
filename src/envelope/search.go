@@ -39,7 +39,7 @@ func EncodeSearchPeerAck(
 }
 
 // DecodeSearchPeerAck parses a SEARCH_PEER_ACK payload. An oversized
-// endpoint suffix is ignored, never rejected.
+// endpoint suffix is rejected.
 func DecodeSearchPeerAck(payload []byte) ([SearchFingerprintSize]byte, string, error) {
 	var fingerprint [SearchFingerprintSize]byte
 	if len(payload) < SearchFingerprintSize {
@@ -47,10 +47,9 @@ func DecodeSearchPeerAck(payload []byte) ([SearchFingerprintSize]byte, string, e
 			len(payload))
 	}
 	copy(fingerprint[:], payload[:SearchFingerprintSize])
-	endpoint := ""
-	if suffix := payload[SearchFingerprintSize:]; len(suffix) > 0 &&
-		len(suffix) <= MaxObservedSize {
-		endpoint = string(suffix)
+	suffix := payload[SearchFingerprintSize:]
+	if len(suffix) > MaxObservedSize {
+		return fingerprint, "", fmt.Errorf("search endpoint exceeds %d bytes", MaxObservedSize)
 	}
-	return fingerprint, endpoint, nil
+	return fingerprint, string(suffix), nil
 }

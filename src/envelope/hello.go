@@ -136,22 +136,24 @@ func decodeHelloBody(payload []byte, shortLen int) (NodeMode, string, int, []byt
 		return NodeModeUnknown, "", 0, nil, "", errors.New("name is not valid UTF-8")
 	}
 	peerCount := int(binary.BigEndian.Uint16(payload[2:4]))
-	pubKey, observed := helloKeyAndObserved(payload, shortLen)
+	pubKey, observed, err := helloKeyAndObserved(payload, shortLen)
+	if err != nil {
+		return NodeModeUnknown, "", 0, nil, "", err
+	}
 	return mode, name, peerCount, pubKey, observed, nil
 }
 
-func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string) {
+func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
 	keyLen := shortLen + ed25519.PublicKeySize
 	if len(payload) >= keyLen {
 		pubKey := append([]byte(nil), payload[shortLen:keyLen]...)
 		suffix := payload[keyLen:]
-		observed := ""
-		if len(suffix) > 0 && MaxObservedSize >= len(suffix) {
-			observed = string(suffix)
+		if len(suffix) > MaxObservedSize {
+			return nil, "", fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
 		}
-		return pubKey, observed
+		return pubKey, string(suffix), nil
 	}
-	return nil, ""
+	return nil, "", nil
 }
 
 // DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced
