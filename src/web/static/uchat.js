@@ -119,23 +119,31 @@ function compareContactViews(first, second) {
 // contactViews merges stored contacts with connected peers by
 // fingerprint id: a connected peer marks presence and brings its
 // address and latency; absent contacts stay listed, offline.
-function contactViews(contacts, peers) {
-  const peersByID = new Map();
+function peersByID(peers) {
+  const byID = new Map();
   for (const peer of peers || []) {
-    if (peer && peer.id) peersByID.set(peer.id, peer);
+    if (peer && peer.id) byID.set(peer.id, peer);
   }
+  return byID;
+}
+
+function contactViewFor(contact, peer) {
+  return {
+    id: contact.id,
+    nickname: contact.nickname || '',
+    name: contact.name || (peer ? peer.name || '' : ''),
+    state: contact.state || 'candidate',
+    present: peer !== null,
+    address: peer ? peer.address : '',
+    latency: peer ? peer.latency || '' : '',
+  };
+}
+
+function contactViews(contacts, peers) {
+  const byID = peersByID(peers);
   const views = [];
   for (const contact of contacts || []) {
-    const peer = peersByID.get(contact.id) || null;
-    views.push({
-      id: contact.id,
-      nickname: contact.nickname || '',
-      name: contact.name || (peer ? peer.name || '' : ''),
-      state: contact.state || 'candidate',
-      present: peer !== null,
-      address: peer ? peer.address : '',
-      latency: peer ? peer.latency || '' : '',
-    });
+    views.push(contactViewFor(contact, byID.get(contact.id) || null));
   }
   views.sort(compareContactViews);
   return views;
@@ -157,72 +165,92 @@ function parseStreamEvent(event) {
   }
 }
 
+function createStreamState(options) {
+  return {
+    options,
+    eventSource: null,
+    reconnectTimer: 0,
+    lastHeartbeatAt: 0,
+  };
+}
+
+function streamIsOpen(state) {
+  return !!state.eventSource && state.eventSource.readyState === STREAM_OPEN;
+}
+
+function bindStreamHandlers(state, source) {
+  source.onopen = function () {
+    state.lastHeartbeatAt = Date.now();
+    if (state.options.onOpen) state.options.onOpen();
+  };
+  source.onerror = function () {
+    if (state.options.onError) state.options.onError();
+    if (source.readyState === STREAM_CLOSED) scheduleReconnect(state, source);
+  };
+  source.addEventListener('heartbeat', function () {
+    state.lastHeartbeatAt = Date.now();
+  });
+}
+
+function bindNamedHandlers(state, source) {
+  const handlers = state.options.handlers || {};
+  for (const name of Object.keys(handlers)) {
+    source.addEventListener(name, function (event) {
+      const data = parseStreamEvent(event);
+      if (data !== null) handlers[name](data);
+    });
+  }
+}
+
+function startStream(state) {
+  if (typeof EventSource === 'undefined') {
+    if (state.options.onUnsupported) state.options.onUnsupported();
+    return;
+  }
+  state.eventSource = new EventSource('/api/v1/events');
+  bindStreamHandlers(state, state.eventSource);
+  bindNamedHandlers(state, state.eventSource);
+}
+
+// A stream closed while the tab was hidden (throttled or discarded by
+// the browser) is recreated on return.
+function resumeStream(state) {
+  if (!state.eventSource || typeof EventSource === 'undefined') return;
+  const action = streamAction(state.eventSource.readyState, state.lastHeartbeatAt, Date.now());
+  if (action === 'recreate') {
+    state.eventSource.close();
+    state.eventSource = null;
+    startStream(state);
+  }
+}
+
+// CLOSED means the browser gave up retrying: recreate once after the
+// retry delay, unless resumeStream already replaced this stream.
+function scheduleReconnect(state, failed) {
+  if (state.reconnectTimer) return;
+  state.reconnectTimer = setTimeout(function () {
+    state.reconnectTimer = 0;
+    if (state.eventSource === failed) {
+      state.eventSource = null;
+      startStream(state);
+    }
+  }, RECONNECT_MS);
+}
+
 // connectEvents owns the SSE lifecycle for all pages: guard, heartbeat,
 // CLOSED reconnect, visibility resume. Pages supply callbacks + handlers.
 function connectEvents(options) {
-  let eventSource = null;
-  let reconnectTimer = 0;
-  let lastHeartbeatAt = 0;
-
-  function startStream() {
-    if (typeof EventSource === 'undefined') {
-      if (options.onUnsupported) options.onUnsupported();
-      return;
-    }
-    eventSource = new EventSource('/api/v1/events');
-    eventSource.onopen = function () {
-      lastHeartbeatAt = Date.now();
-      if (options.onOpen) options.onOpen();
-    };
-    eventSource.onerror = function () {
-      const failed = eventSource;
-      if (options.onError) options.onError();
-      if (failed.readyState === STREAM_CLOSED) scheduleReconnect(failed);
-    };
-    eventSource.addEventListener('heartbeat', function () {
-      lastHeartbeatAt = Date.now();
-    });
-    for (const name of Object.keys(options.handlers || {})) {
-      eventSource.addEventListener(name, function (event) {
-        const data = parseStreamEvent(event);
-        if (data !== null) options.handlers[name](data);
-      });
-    }
-  }
-
-  // A stream closed while the tab was hidden (throttled or discarded by
-  // the browser) is recreated on return.
-  function resumeStream() {
-    if (!eventSource || typeof EventSource === 'undefined') return;
-    if (streamAction(eventSource.readyState, lastHeartbeatAt, Date.now()) === 'recreate') {
-      eventSource.close();
-      eventSource = null;
-      startStream();
-    }
-  }
-
-  // CLOSED means the browser gave up retrying: recreate once after the
-  // retry delay, unless resumeStream already replaced this stream.
-  function scheduleReconnect(failed) {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(function () {
-      reconnectTimer = 0;
-      if (eventSource === failed) {
-        eventSource = null;
-        startStream();
-      }
-    }, RECONNECT_MS);
-  }
-
+  const state = createStreamState(options);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) resumeStream();
+    if (!document.hidden) resumeStream(state);
   });
-  window.addEventListener('pageshow', resumeStream);
-  startStream();
-
+  window.addEventListener('pageshow', function () {
+    resumeStream(state);
+  });
+  startStream(state);
   return {
     isOpen: function () {
-      return !!eventSource && eventSource.readyState === STREAM_OPEN;
+      return streamIsOpen(state);
     },
   };
 }
