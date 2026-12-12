@@ -322,6 +322,7 @@ func fakeServer(fc *fakeConn) *Server {
 	return &Server{
 		Conn:      fc,
 		peers:     make(map[string]*peer),
+		directory: make(map[string]string),
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),
 		name:      "me",

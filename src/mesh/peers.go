@@ -193,6 +193,7 @@ func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName
 		update.changed = *changed
 	}
 	if pubLearned {
+		s.indexPeerLocked(peerAddr, peer)
 		update.changed = peerInfo(peerAddr, peer, false)
 	}
 	if !wasConnected {
@@ -242,11 +243,38 @@ func attachPeerPubKey(created *peer, pubKey []byte) {
 	}
 }
 
+// indexPeerLocked maps a learned key fingerprint to its endpoint. The
+// last learned endpoint wins; the old peer entry itself is untouched.
+// Caller must hold s.mu.
+func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
+	if !knownPeer.hasPubKey {
+		return
+	}
+	if s.directory == nil {
+		s.directory = make(map[string]string)
+	}
+	fingerprint := FingerprintHex(ed25519.PublicKey(knownPeer.pubKey[:]))
+	s.directory[fingerprint] = key
+}
+
+// unindexPeerLocked removes the mapping only when it still points at key.
+// Caller must hold s.mu.
+func (s *Server) unindexPeerLocked(key string, knownPeer *peer) {
+	if !knownPeer.hasPubKey || s.directory == nil {
+		return
+	}
+	fingerprint := FingerprintHex(ed25519.PublicKey(knownPeer.pubKey[:]))
+	if s.directory[fingerprint] == key {
+		delete(s.directory, fingerprint)
+	}
+}
+
 // registerNewPeerLocked inserts a new peer and increments the counter.
 // Caller must hold s.mu.
 func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 	s.peers[key] = peer
 	s.connectedCount++
+	s.indexPeerLocked(key, peer)
 	return peerUpdate{
 		key:     key,
 		found:   true,
@@ -295,6 +323,7 @@ func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
 		return "", false
 	}
 	delete(s.peers, key)
+	s.unindexPeerLocked(key, peer)
 	if peer.connected {
 		s.connectedCount--
 	}
@@ -385,21 +414,20 @@ func (s *Server) ResolveKnownPeer(key, server string) (PeerSnapshot, string, err
 	return snapshot, resolvedKey, nil
 }
 
-// RemoteByFingerprint returns the address of the known peer whose learned
-// public key fingerprints to contactID, if any.
+// RemoteByFingerprint returns the address currently mapped to the given
+// key fingerprint: the last endpoint learned for it, if any.
 func (s *Server) RemoteByFingerprint(contactID string) (*net.UDPAddr, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, knownPeer := range s.peers {
-		if !knownPeer.hasPubKey {
-			continue
-		}
-		peerKey := ed25519.PublicKey(knownPeer.pubKey[:])
-		if FingerprintHex(peerKey) == contactID {
-			return knownPeer.addr, true
-		}
+	key, mapped := s.directory[contactID]
+	if !mapped {
+		return nil, false
 	}
-	return nil, false
+	knownPeer, present := s.peers[key]
+	if !present {
+		return nil, false
+	}
+	return knownPeer.addr, true
 }
 
 // PubKeyByAddr returns the public key learned from remote, if any.
