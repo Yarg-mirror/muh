@@ -64,6 +64,11 @@ func TestSearchPeerAnswersUnknown(t *testing.T) {
 func TestSearchPeerAckSendsHelloToHint(t *testing.T) {
 	fc := newFakeConn()
 	srv := fakeServer(fc)
+	serverIdentity, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate server identity: %v", err)
+	}
+	srv.SetIdentity(serverIdentity)
 	var fingerprint [16]byte
 	copy(fingerprint[:], "hinted-key-00001")
 	payload, err := envelope.EncodeSearchPeerAck(fingerprint, "127.0.0.1:9605")

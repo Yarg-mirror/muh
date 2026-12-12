@@ -22,7 +22,7 @@ func TestNodeModeString(t *testing.T) {
 }
 
 func TestHelloModeRoundTripTyped(t *testing.T) {
-	payload, err := EncodeHelloObserved(NodeModeHeadless, "alice", 3, nil, "")
+	payload, err := EncodeHelloObserved(NodeModeHeadless, "alice", 3, make([]byte, 32), "")
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}

@@ -38,7 +38,8 @@ func (mode NodeMode) String() string {
 }
 
 // HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes]
-// plus clé publique 32 o optionnelle ; toute autre longueur est rejetée.
+// [clé publique 32 o][suffixe observed optionnel] ; toute autre
+// longueur est rejetée.
 const helloHeaderSize = 4
 
 const (
@@ -58,15 +59,14 @@ func validateHelloFields(mode NodeMode, name string, pubKey []byte) (byte, error
 	if !utf8.ValidString(name) {
 		return 0, errors.New("name must be valid UTF-8")
 	}
-	if pubKey != nil && len(pubKey) != ed25519.PublicKeySize {
+	if len(pubKey) != ed25519.PublicKeySize {
 		return 0, fmt.Errorf("public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pubKey))
 	}
 	return modeB, nil
 }
 
 // EncodeHelloObserved builds a HELLO payload with an observed-endpoint
-// suffix after the public key. A non-empty observed requires a
-// 32-byte pubKey and at most MaxObservedSize bytes.
+// suffix after the 32-byte public key.
 func EncodeHelloObserved(
 	mode NodeMode, name string, peerCount int, pubKey []byte, observed string,
 ) ([]byte, error) {
@@ -115,10 +115,7 @@ func helloShortLen(payload []byte) (int, error) {
 	if nameLen > MaxNameSize {
 		return 0, fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
 	}
-	invalid := shortLen > len(payload) ||
-		(len(payload) > shortLen &&
-			shortLen+ed25519.PublicKeySize > len(payload))
-	if invalid {
+	if shortLen+ed25519.PublicKeySize > len(payload) {
 		return 0, fmt.Errorf("hello length %d does not match name %d", len(payload), nameLen)
 	}
 	return shortLen, nil
@@ -145,19 +142,16 @@ func decodeHelloBody(payload []byte, shortLen int) (NodeMode, string, int, []byt
 
 func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
 	keyLen := shortLen + ed25519.PublicKeySize
-	if len(payload) >= keyLen {
-		pubKey := append([]byte(nil), payload[shortLen:keyLen]...)
-		suffix := payload[keyLen:]
-		if len(suffix) > MaxObservedSize {
-			return nil, "", fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
-		}
-		return pubKey, string(suffix), nil
+	pubKey := append([]byte(nil), payload[shortLen:keyLen]...)
+	suffix := payload[keyLen:]
+	if len(suffix) > MaxObservedSize {
+		return nil, "", fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
 	}
-	return nil, "", nil
+	return pubKey, string(suffix), nil
 }
 
 // DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced
-// public key (nil for the legacy short form) and observed endpoint.
+// public key and observed endpoint.
 func DecodeHello(payload []byte) (mode NodeMode, name string, peerCount int, pubKey []byte, observed string, err error) {
 	if len(payload) >= helloHeaderSize {
 		shortLen, err := helloShortLen(payload)

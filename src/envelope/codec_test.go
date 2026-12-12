@@ -7,6 +7,7 @@ import (
 )
 
 func TestHelloPayloadRoundTrip(t *testing.T) {
+	testPub := make([]byte, 32)
 	for _, tc := range []struct {
 		mode      NodeMode
 		name      string
@@ -16,7 +17,7 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 		{NodeModeHeadless, strings.Repeat("a", MaxNameSize), 200},
 		{NodeModeNode, "", 65535},
 	} {
-		payload, err := EncodeHelloObserved(tc.mode, tc.name, tc.peerCount, nil, "")
+		payload, err := EncodeHelloObserved(tc.mode, tc.name, tc.peerCount, testPub, "")
 		if err != nil {
 			t.Fatalf("EncodeHello(%q, %q, %d): %v",
 				tc.mode, tc.name, tc.peerCount, err)
@@ -29,11 +30,11 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 			t.Fatalf("round trip = (%q, %q, %d), want (%q, %q, %d)",
 				mode, name, peerCount, tc.mode, tc.name, tc.peerCount)
 		}
-		if pub != nil {
-			t.Fatalf("legacy HELLO pub = %x, want nil", pub)
+		if string(pub) != string(testPub) {
+			t.Fatalf("HELLO pub = %x, want %x", pub, testPub)
 		}
 		if observed != "" {
-			t.Fatalf("legacy HELLO observed = %q, want empty", observed)
+			t.Fatalf("HELLO observed = %q, want empty", observed)
 		}
 	}
 }
@@ -55,14 +56,14 @@ func TestHelloPayloadErrors(t *testing.T) {
 		t.Fatal("short public key must not encode")
 	}
 
-	valid, err := EncodeHelloObserved(NodeModeNode, "alice", 1, nil, "")
+	valid, err := EncodeHelloObserved(NodeModeNode, "alice", 1, make([]byte, 32), "")
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}
 	cases := map[string][]byte{
 		"short":         {},
 		"truncated":     valid[:len(valid)-1],
-		"extra":         append(append([]byte{}, valid...), 'x'),
+		"extra":         append(append([]byte{}, valid...), strings.Repeat("x", MaxObservedSize+1)...),
 		"bad mode":      append([]byte{9, 5, 0, 0}, []byte("alice")...),
 		"oversized len": {0, MaxNameSize + 1, 0, 0},
 		"invalid utf8":  {0, 1, 0, 0, 0xff},

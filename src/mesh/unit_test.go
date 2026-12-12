@@ -18,6 +18,11 @@ func unitServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate identity: %v", err)
+	}
+	srv.SetIdentity(id)
 	t.Cleanup(func() { srv.Close() })
 	return srv
 }
@@ -351,12 +356,29 @@ func buildPacket(t *testing.T, typ envelope.EnvelopeType, payload []byte, remote
 func TestFakeConnHelloRepliesHelloAckAndPing(t *testing.T) {
 	fc := newFakeConn()
 	srv := fakeServer(fc)
+	serverIdentity, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate server identity: %v", err)
+	}
+	srv.SetIdentity(serverIdentity)
+	bobIdentity, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("Generate bob identity: %v", err)
+	}
 	remote := mustUDPAddr(t, "127.0.0.1:9301")
-	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, nil, "")
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, bobIdentity.PublicKey(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.handleDatagram(remote, buildPacket(t, envelope.HELLO, payload, remote))
+	env := envelope.New(envelope.HELLO)
+	env.Payload = payload
+	env.SenderID = bobIdentity.ID()
+	env.Flags |= envelope.FlagsSigned
+	data, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal HELLO: %v", err)
+	}
+	srv.handleDatagram(remote, append(data, bobIdentity.Sign(data)...))
 	writes := fc.writtenEnvelopes(t)
 	if len(writes) != 2 || writes[0].Type != envelope.HELLO_ACK || writes[1].Type != envelope.PING {
 		t.Fatalf("writes = %v, want [HELLO_ACK PING]", envelopeTypes(writes))
