@@ -12,6 +12,79 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+func contactColumns(t *testing.T, dbPath string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	defer db.Close()
+	rows, err := db.Query("PRAGMA table_info(contact)")
+	if err != nil {
+		t.Fatalf("inspect contact table: %v", err)
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var columnIndex, notNull, primaryKey int
+		var columnName, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&columnIndex, &columnName, &columnType,
+			&notNull, &defaultValue, &primaryKey); err != nil {
+			t.Fatalf("scan contact columns: %v", err)
+		}
+		names = append(names, columnName)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("inspect contact table rows: %v", err)
+	}
+	return names
+}
+
+func assertContactColumns(t *testing.T, dbPath string) {
+	t.Helper()
+	want := []string{"id", "name", "pubkey", "lastseen"}
+	got := contactColumns(t, dbPath)
+	if len(got) != len(want) {
+		t.Fatalf("contact columns = %v, want %v", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("contact columns = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestStoreCreatesContactTable(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	messageStore, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	if err := messageStore.Close(); err != nil {
+		t.Fatalf("failed to close store: %v", err)
+	}
+	assertContactColumns(t, dbPath)
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	defer db.Close()
+	const insert = "INSERT INTO contact (id, pubkey) VALUES (?, ?)"
+	if _, err := db.Exec(insert, "00112233445566778899aabbccddeeff", "pubkey-hex"); err != nil {
+		t.Fatalf("insert minimal contact: %v", err)
+	}
+	var contactName, contactLastSeen string
+	const selectRow = "SELECT name, lastseen FROM contact WHERE id = ?"
+	row := db.QueryRow(selectRow, "00112233445566778899aabbccddeeff")
+	if err := row.Scan(&contactName, &contactLastSeen); err != nil {
+		t.Fatalf("select minimal contact: %v", err)
+	}
+	if contactName != "" || contactLastSeen != "" {
+		t.Fatalf("defaults name=%q lastseen=%q, want empty", contactName, contactLastSeen)
+	}
+}
+
 func TestStoreOpenAndClose(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.db")
@@ -361,6 +434,7 @@ func TestStoreMigratesLegacySchema(t *testing.T) {
 	if msgs[1].Recipient != "alice" {
 		t.Fatalf("new row recipient = %q, want alice", msgs[1].Recipient)
 	}
+	assertContactColumns(t, dbPath)
 }
 
 func TestDeliverFailEmptyChecksumAreNoOps(t *testing.T) {
