@@ -129,7 +129,6 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 
 func (s *Server) dropExpiredPeerLocked(key string, peer *peer, checks *peerChecks) {
 	delete(s.peers, key)
-	s.connectedCount--
 	s.unindexPeerLocked(key, peer)
 	checks.removed = append(checks.removed, peer.addr)
 }

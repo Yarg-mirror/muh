@@ -78,7 +78,6 @@ type Server struct {
 	advertised     atomic.Pointer[net.UDPAddr]
 	endpointLocked atomic.Bool
 	observedLogged atomic.Bool
-	connectedCount int
 }
 
 // Hooks are the mesh-to-messaging callbacks, installed once by the

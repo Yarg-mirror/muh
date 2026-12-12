@@ -34,7 +34,6 @@ func seedKnownPeer(t *testing.T, srv *Server, addr *net.UDPAddr, publicKey ed255
 	seeded.hasPubKey = true
 	srv.mu.Lock()
 	srv.peers[addr.String()] = seeded
-	srv.connectedCount++
 	srv.mu.Unlock()
 }
 

@@ -13,15 +13,14 @@ import (
 
 func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	info := s.learnFromHello(remote, env)
-	if !info.accepted {
+	switch info.outcome {
+	case peerOutcomeAdded, peerOutcomeUpdated:
+		s.sendHello(remote, envelope.HELLO_ACK)
+		s.finishHandshake(remote, info)
+	case peerOutcomeRejectedFull:
 		// learnPeer already logged the rejection (logPeerChange).
-		if s.peerSlotsFull() {
-			s.sendReject(remote, envelope.RejectFull)
-		}
-		return
+		s.sendReject(remote, envelope.RejectFull)
 	}
-	s.sendHello(remote, envelope.HELLO_ACK)
-	s.finishHandshake(remote, info)
 }
 
 // finishHandshake emits PeerLearned and sends an initial PING to measure
@@ -35,7 +34,7 @@ func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {
 	info := s.learnFromHello(remote, env)
-	if !info.accepted {
+	if info.outcome != peerOutcomeAdded && info.outcome != peerOutcomeUpdated {
 		return
 	}
 	s.considerObservedEndpoint(info.observed)
@@ -101,7 +100,7 @@ type helloInfo struct {
 	peerCount   int
 	observed    string
 	fingerprint string
-	accepted    bool
+	outcome     peerOutcome
 }
 
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) helloInfo {
@@ -121,7 +120,7 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 		peerCount:   peerCount,
 		observed:    observed,
 		fingerprint: fingerprint,
-		accepted:    s.learnPeer(remote, name, helloMode, peerCount, pubKey),
+		outcome:     s.learnPeer(remote, name, helloMode, peerCount, pubKey),
 	}
 }
 
@@ -137,16 +136,17 @@ func helloFingerprint(pubKey []byte) string {
 func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	count := 0
 	targetConnected := false
 	for _, peer := range s.peers {
-		if peer.connected {
-			if sameEndpoint(peer.addr, remote) {
-				targetConnected = true
-				break
-			}
+		if !peer.connected {
+			continue
+		}
+		count++
+		if sameEndpoint(peer.addr, remote) {
+			targetConnected = true
 		}
 	}
-	count := s.connectedCount
 	if !targetConnected {
 		count++
 	}

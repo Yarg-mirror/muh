@@ -33,7 +33,7 @@ func TestUpsertPeerOutcomeRejectedFullAtCapacity(t *testing.T) {
 		insertPeer(t, srv, "127.0.0.1:"+strconv.Itoa(port), &peer{name: "seed"})
 	}
 
-	update := srv.upsertPeer(mustUDPAddr(t, "127.0.0.1:9799"), "new", ModeNode, 0, nil)
+	update := srv.upsertPeer(mustUDPAddr(t, "127.0.0.1:9899"), "new", ModeNode, 0, nil)
 	if update.outcome != peerOutcomeRejectedFull {
 		t.Fatalf("outcome = %v, want RejectedFull", update.outcome)
 	}

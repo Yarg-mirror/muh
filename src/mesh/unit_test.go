@@ -88,15 +88,12 @@ func TestCollectPeerChecksDecisionTable(t *testing.T) {
 		key := insertPeer(t, srv, "127.0.0.1:9004", &peer{
 			connected: true, lastActivity: now.Add(-4 * interval),
 		})
-		srv.mu.Lock()
-		srv.connectedCount = 1
-		srv.mu.Unlock()
 		checks := srv.collectPeerChecks(now, interval)
 		if len(checks.removed) != 1 || checks.removed[0].String() != key {
 			t.Fatalf("removed = %v, want [%s]", checks.removed, key)
 		}
-		if srv.connectedCount != 0 {
-			t.Fatalf("connectedCount = %d, want 0 after expiry", srv.connectedCount)
+		if got := srv.advertisedPeerCount(mustUDPAddr(t, key)); got != 1 {
+			t.Fatalf("advertised count after expiry = %d, want 1 (no phantom connected peer)", got)
 		}
 	})
 
@@ -180,9 +177,6 @@ func TestAdvertisedPeerCountPendingTarget(t *testing.T) {
 	srv := unitServer(t)
 	insertPeer(t, srv, "127.0.0.1:9201", &peer{connected: true})
 	insertPeer(t, srv, "127.0.0.1:9202", &peer{})
-	srv.mu.Lock()
-	srv.connectedCount = 1
-	srv.mu.Unlock()
 	if got := srv.advertisedPeerCount(mustUDPAddr(t, "127.0.0.1:9201")); got != 1 {
 		t.Fatalf("count for connected target = %d, want 1", got)
 	}
@@ -426,10 +420,6 @@ func TestConcurrentHammerKeepsInvariants(t *testing.T) {
 		addrs[i] = mustUDPAddr(t, "127.0.0.1:"+strconv.Itoa(9400+i))
 		insertPeer(t, srv, addrs[i].String(), &peer{connected: i%2 == 0, name: "seed"})
 	}
-	srv.mu.Lock()
-	srv.connectedCount = 4
-	srv.mu.Unlock()
-
 	var wg sync.WaitGroup
 	for g := range 6 {
 		wg.Add(1)
@@ -460,17 +450,8 @@ func TestConcurrentHammerKeepsInvariants(t *testing.T) {
 	wg.Wait()
 
 	srv.mu.RLock()
-	connected := 0
-	for _, p := range srv.peers {
-		if p.connected {
-			connected++
-		}
-	}
-	count, total := srv.connectedCount, len(srv.peers)
+	total := len(srv.peers)
 	srv.mu.RUnlock()
-	if count != connected {
-		t.Fatalf("connectedCount = %d, want %d (actual connected peers)", count, connected)
-	}
 	if total > maxPeers {
 		t.Fatalf("peers = %d, want <= maxPeers %d", total, maxPeers)
 	}
