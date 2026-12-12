@@ -35,7 +35,7 @@ Trois nœuds sur la même machine — chacun a son port web :
 |---|---|
 | ![Chat uchat](doc/screenshots/chat-live.png) | ![Pairs uchat](doc/screenshots/peers-live.png) |
 
-Captures du 2026-12-10 (Chromium headless, interface en français) —
+Captures du 2026-12-12 (Chromium headless, interface en français) —
 voir [`doc/screenshots/README.md`](doc/screenshots/README.md) pour les
 autres vues. Pastille verte : livré ; orange : retry en cours ;
 rouge : retry abandonné.
@@ -205,8 +205,9 @@ Chaque instance a sa base SQLite (`uchat_PORT.db` à côté du binaire
 par défaut, WAL, `synchronous=NORMAL`, `busy_timeout` 30 s) et sa paire
 de clés Ed25519 (`uchat_PORT.db.key` seed base64 0600, `uchat_PORT.db.pub`
 base64) dans le même dossier : sauvegarder le `.key` avec la base, sa
-perte signifie une nouvelle identité. Les messages ne sont jamais
-purgés — surveiller le disque. À connaître avant de déployer :
+perte signifie une nouvelle identité. Les messages des contacts
+`accepted` ne sont jamais purgés — surveiller le disque ; le limbo
+est capé à 3 par clé et purgé au refus. À connaître avant de déployer :
 
 - **NAT** : l'identité d'un pair est le fingerprint de sa clé publique,
   donc un NAT qui réécrit l'adresse ne casse pas l'authentification ;
@@ -224,8 +225,8 @@ purgés — surveiller le disque. À connaître avant de déployer :
   Ed25519 vérifiée du pair) mais circulent en clair ; le SHA-256 ne sert
   qu'à l'intégrité et au dédoublonnage. Ne pas transmettre de données
   sensibles.
-- **Stockage non borné** : messages et logs jamais purgés (voir
-  ci-dessus).
+- **Stockage non borné** : messages `accepted` et logs jamais purgés ;
+  le limbo est capé à 3 par clé et purgé au refus (voir ci-dessus).
 - **Pas de supervision HTTP en `-headless`** : aucun endpoint de
   santé ; utiliser systemd (ou équivalent), stderr et le contrôle du
   processus.
