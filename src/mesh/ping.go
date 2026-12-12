@@ -115,10 +115,7 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 		return
 	}
 	if missed > maxIdleIntervals {
-		delete(s.peers, key)
-		s.connectedCount--
-		s.unindexPeerLocked(key, peer)
-		checks.removed = append(checks.removed, peer.addr)
+		s.dropExpiredPeerLocked(key, peer, checks)
 		return
 	}
 	if missed <= peer.missed || now.Before(peer.lastActivity.Add(interval+peer.pingJitter)) {
@@ -128,6 +125,13 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 	checks.pings = append(checks.pings, pingTarget{
 		key: key, addr: peer.addr, recipient: pingRecipient(key, peer), missed: missed,
 	})
+}
+
+func (s *Server) dropExpiredPeerLocked(key string, peer *peer, checks *peerChecks) {
+	delete(s.peers, key)
+	s.connectedCount--
+	s.unindexPeerLocked(key, peer)
+	checks.removed = append(checks.removed, peer.addr)
 }
 
 func pingRecipient(key string, peer *peer) string {

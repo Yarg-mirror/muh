@@ -57,6 +57,10 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 		}
 		return
 	}
+	s.reconnectWithHello(remote, reasonName)
+}
+
+func (s *Server) reconnectWithHello(remote *net.UDPAddr, reasonName string) {
 	known, throttled := s.claimReconnect(remote, time.Now())
 	switch {
 	case !known:
@@ -110,10 +114,7 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 	if helloName != "" {
 		name = helloName
 	}
-	fingerprint := ""
-	if len(pubKey) == ed25519.PublicKeySize {
-		fingerprint = FingerprintHex(ed25519.PublicKey(pubKey))
-	}
+	fingerprint := helloFingerprint(pubKey)
 	return helloInfo{
 		name:        name,
 		mode:        helloMode,
@@ -122,6 +123,13 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 		fingerprint: fingerprint,
 		accepted:    s.learnPeer(remote, name, helloMode, peerCount, pubKey),
 	}
+}
+
+func helloFingerprint(pubKey []byte) string {
+	if len(pubKey) == ed25519.PublicKeySize {
+		return FingerprintHex(ed25519.PublicKey(pubKey))
+	}
+	return ""
 }
 
 // advertisedPeerCount counts this node's peers for a HELLO/HELLO_ACK to

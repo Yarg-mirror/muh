@@ -84,11 +84,15 @@ func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, 
 		contactManager: contactManager,
 	})
 
+	return withSecurityHeaders(wrapAPIMux(mux, apiOnly))
+}
+
+func wrapAPIMux(mux *http.ServeMux, apiOnly bool) http.Handler {
 	handler := http.Handler(mux)
 	if apiOnly {
 		handler = apiOnlyHandler(mux)
 	}
-	return withSecurityHeaders(handler)
+	return handler
 }
 
 // New builds the HTTP server with static and /api/v1 routes.

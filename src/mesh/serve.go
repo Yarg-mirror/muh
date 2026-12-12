@@ -251,6 +251,22 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 	if s.dispatchLifecycleEnvelope(remote, env) {
 		return
 	}
+	if s.dispatchMessageEnvelope(remote, env, data) {
+		return
+	}
+	switch env.Type {
+	case envelope.PEERS:
+		s.handlePeerList(remote, env, false)
+	case envelope.PEERS_ACK:
+		s.handlePeerList(remote, env, true)
+	case envelope.REJECT:
+		s.handleRejectEnvelope(remote, env)
+	default:
+		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
+	}
+}
+
+func (s *Server) dispatchMessageEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
 	switch env.Type {
 	case envelope.MSG, envelope.MSG_ACK,
 		envelope.CONTACT_OFFER, envelope.CONTACT_OFFER_ACK:
@@ -261,15 +277,10 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 		s.handleSearchPeer(remote, env)
 	case envelope.SEARCH_PEER_ACK:
 		s.handleSearchPeerAck(remote, env)
-	case envelope.PEERS:
-		s.handlePeerList(remote, env, false)
-	case envelope.PEERS_ACK:
-		s.handlePeerList(remote, env, true)
-	case envelope.REJECT:
-		s.handleRejectEnvelope(remote, env)
 	default:
-		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
+		return false
 	}
+	return true
 }
 
 // dispatchLifecycleEnvelope handles peer lifecycle types (HELLO,

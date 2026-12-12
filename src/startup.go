@@ -22,6 +22,10 @@ func run(cfg config, logStore *log.Store) error {
 	}
 	defer messageStore.Close()
 	defer broker.Close()
+	return serveNode(cfg, messageStore, nodeIdentity, logStore, broker)
+}
+
+func serveNode(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) error {
 	udpServer, mapping, webServer, err := startNodeServices(cfg, messageStore, nodeIdentity, logStore, broker)
 	if err != nil {
 		return err

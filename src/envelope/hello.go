@@ -64,16 +64,29 @@ func EncodeHelloObserved(
 	if err != nil {
 		return nil, err
 	}
-	if len(observed) > MaxObservedSize {
-		return nil, fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
-	}
-	if observed != "" && pubKey == nil {
-		return nil, errors.New("observed endpoint requires a public key")
+	if err := validateObserved(observed, pubKey); err != nil {
+		return nil, err
 	}
 	count, err := peerCountToU16(peerCount)
 	if err != nil {
 		return nil, err
 	}
+	return assembleHello(modeB, name, count, pubKey, observed), nil
+}
+
+func validateObserved(observed string, pubKey []byte) error {
+	if len(observed) > MaxObservedSize {
+		return fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
+	}
+	if observed != "" && pubKey == nil {
+		return errors.New("observed endpoint requires a public key")
+	}
+	return nil
+}
+
+func assembleHello(modeB byte, name string, count uint16,
+	pubKey []byte, observed string,
+) []byte {
 	out := make([]byte, helloHeaderSize+len(name)+len(pubKey)+len(observed))
 	out[0] = modeB
 	out[1] = byte(len(name))
@@ -81,7 +94,7 @@ func EncodeHelloObserved(
 	copy(out[helloHeaderSize:], name)
 	copy(out[helloHeaderSize+len(name):], pubKey)
 	copy(out[helloHeaderSize+len(name)+len(pubKey):], observed)
-	return out, nil
+	return out
 }
 
 // helloShortLen validates the name length and total payload length,
@@ -113,17 +126,22 @@ func decodeHelloBody(payload []byte, shortLen int) (string, string, int, []byte,
 		return "", "", 0, nil, "", errors.New("name is not valid UTF-8")
 	}
 	peerCount := int(binary.BigEndian.Uint16(payload[2:4]))
-	var pubKey []byte
-	observed := ""
+	pubKey, observed := helloKeyAndObserved(payload, shortLen)
+	return mode, name, peerCount, pubKey, observed, nil
+}
+
+func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string) {
 	keyLen := shortLen + ed25519.PublicKeySize
 	if len(payload) >= keyLen {
-		pubKey = append([]byte(nil), payload[shortLen:keyLen]...)
+		pubKey := append([]byte(nil), payload[shortLen:keyLen]...)
 		suffix := payload[keyLen:]
+		observed := ""
 		if len(suffix) > 0 && MaxObservedSize >= len(suffix) {
 			observed = string(suffix)
 		}
+		return pubKey, observed
 	}
-	return mode, name, peerCount, pubKey, observed, nil
+	return nil, ""
 }
 
 // DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced

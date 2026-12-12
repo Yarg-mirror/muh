@@ -151,13 +151,8 @@ func (handler apiHandler) addContact(w http.ResponseWriter, r *http.Request) {
 	if !requireMethod(w, r, http.MethodPost) {
 		return
 	}
-	var request contactRequest
-	if !decodeJSON(w, r, &request) {
-		return
-	}
-	contact, err := contactFromPubkey(request.Pubkey)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	contact, ok := parseContactRequest(w, r)
+	if !ok {
 		return
 	}
 	stored, err := executeAddContact(handler.contacts, contact)
@@ -167,6 +162,19 @@ func (handler apiHandler) addContact(w http.ResponseWriter, r *http.Request) {
 	}
 	handler.offerAddedContact(stored)
 	writeJSON(w, map[string]string{"status": "added", "id": stored.ID})
+}
+
+func parseContactRequest(w http.ResponseWriter, r *http.Request) (store.Contact, bool) {
+	var request contactRequest
+	if !decodeJSON(w, r, &request) {
+		return store.Contact{}, false
+	}
+	contact, err := contactFromPubkey(request.Pubkey)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return store.Contact{}, false
+	}
+	return contact, true
 }
 
 func executeAddContact(contacts ContactStore, contact store.Contact) (store.Contact, error) {

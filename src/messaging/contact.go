@@ -36,10 +36,12 @@ func (s *Service) OfferContact(contactID string) error {
 	if settled, err := s.settleUndeliverableOffer(contact, remote, present); settled || err != nil {
 		return err
 	}
+	return s.dispatchOffer(contact, remote, present)
+}
+
+func (s *Service) dispatchOffer(contact store.Contact, remote *net.UDPAddr, present bool) error {
 	if !present {
-		// Not in the directory: ask the mesh to look the fingerprint up;
-		// a later PeerLearned re-runs the offer.
-		s.mesh.SearchFingerprint(contactID)
+		s.mesh.SearchFingerprint(contact.ID)
 		return mesh.ErrPeerNotFound
 	}
 	return s.sendOfferLocked(contact, remote, true)
@@ -283,15 +285,14 @@ func (s *Service) handleContactOffer(remote *net.UDPAddr, env *envelope.Envelope
 		log.Warn("invalid CONTACT_OFFER payload", "remote", remote.String(), "error", err)
 		return
 	}
-	learnedKey, found := s.mesh.PubKeyByAddr(remote)
-	if !found || !bytes.Equal(publicKey, []byte(learnedKey)) {
-		log.Debug("CONTACT_OFFER key mismatch", "remote", remote.String())
+	contactID, ok := s.authenticatedOfferContact(remote, publicKey, "CONTACT_OFFER")
+	if !ok {
 		return
 	}
-	if s.contacts == nil {
-		return
-	}
-	contactID := mesh.FingerprintHex(ed25519.PublicKey(publicKey))
+	s.routeContactOffer(remote, contactID, offerNonce, publicKey, announcedName)
+}
+
+func (s *Service) routeContactOffer(remote *net.UDPAddr, contactID string, offerNonce, publicKey []byte, announcedName string) {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
 	if s.refusedOffer(contactID, offerNonce) {
@@ -328,15 +329,10 @@ func (s *Service) handleContactOfferAck(remote *net.UDPAddr, env *envelope.Envel
 		log.Warn("invalid CONTACT_OFFER_ACK payload", "remote", remote.String(), "error", err)
 		return
 	}
-	learnedKey, found := s.mesh.PubKeyByAddr(remote)
-	if !found || !bytes.Equal(publicKey, []byte(learnedKey)) {
-		log.Debug("CONTACT_OFFER_ACK key mismatch", "remote", remote.String())
+	contactID, ok := s.authenticatedOfferContact(remote, publicKey, "CONTACT_OFFER_ACK")
+	if !ok {
 		return
 	}
-	if s.contacts == nil {
-		return
-	}
-	contactID := mesh.FingerprintHex(ed25519.PublicKey(publicKey))
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
 	contact, stored, getErr := s.contacts.GetContact(contactID)
@@ -344,11 +340,27 @@ func (s *Service) handleContactOfferAck(remote *net.UDPAddr, env *envelope.Envel
 		log.Error("contact lookup failed", "id", contactID, "error", getErr)
 		return
 	}
+	s.acceptConfirmedOffer(contact, stored, offerNonce)
+}
+
+func (s *Service) authenticatedOfferContact(remote *net.UDPAddr, publicKey []byte, kind string) (string, bool) {
+	learnedKey, found := s.mesh.PubKeyByAddr(remote)
+	if !found || !bytes.Equal(publicKey, []byte(learnedKey)) {
+		log.Debug(kind+" key mismatch", "remote", remote.String())
+		return "", false
+	}
+	if s.contacts == nil {
+		return "", false
+	}
+	return mesh.FingerprintHex(ed25519.PublicKey(publicKey)), true
+}
+
+func (s *Service) acceptConfirmedOffer(contact store.Contact, stored bool, offerNonce []byte) {
 	if !stored || contact.State != store.ContactStateOutgoing {
 		return
 	}
 	if hex.EncodeToString(offerNonce) != contact.OfferNonce {
-		log.Debug("CONTACT_OFFER_ACK nonce mismatch", "id", contactID)
+		log.Debug("CONTACT_OFFER_ACK nonce mismatch", "id", contact.ID)
 		return
 	}
 	contact.State = store.ContactStateAccepted

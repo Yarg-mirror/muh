@@ -48,13 +48,20 @@ func scanConfigFlag(args []string) (string, bool) {
 			}
 			foundPath, found = args[index+1], true
 		}
-		for _, prefix := range []string{"-config=", "--config="} {
-			if strings.HasPrefix(argument, prefix) {
-				foundPath, found = strings.TrimPrefix(argument, prefix), true
-			}
+		if value, matched := configEqualsValue(argument); matched {
+			foundPath, found = value, true
 		}
 	}
 	return foundPath, found
+}
+
+func configEqualsValue(argument string) (string, bool) {
+	for _, prefix := range []string{"-config=", "--config="} {
+		if strings.HasPrefix(argument, prefix) {
+			return strings.TrimPrefix(argument, prefix), true
+		}
+	}
+	return "", false
 }
 
 // resolveConfigPath returns the explicit path when set, otherwise

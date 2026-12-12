@@ -31,22 +31,27 @@ func (s *Server) SearchFingerprint(fingerprintText string) {
 		return
 	}
 	s.mu.Lock()
-	if _, known := s.directory[fingerprintText]; known {
-		s.mu.Unlock()
+	targets, started := s.beginSearchLocked(fingerprintText)
+	s.mu.Unlock()
+	if !started {
 		return
+	}
+	s.sendSearchPeerRequests(targets, fingerprint)
+}
+
+func (s *Server) beginSearchLocked(fingerprintText string) ([]*net.UDPAddr, bool) {
+	if _, known := s.directory[fingerprintText]; known {
+		return nil, false
 	}
 	if s.searches == nil {
 		s.searches = make(map[string]*peerSearch)
 	}
 	if _, running := s.searches[fingerprintText]; running {
-		s.mu.Unlock()
-		return
+		return nil, false
 	}
 	search := &peerSearch{asked: make(map[string]struct{})}
 	s.searches[fingerprintText] = search
-	targets := s.pickSearchTargetsLocked(search)
-	s.mu.Unlock()
-	s.sendSearchPeerRequests(targets, fingerprint)
+	return s.pickSearchTargetsLocked(search), true
 }
 
 func decodeFingerprintText(text string) ([16]byte, error) {
@@ -65,27 +70,14 @@ func (errShortFingerprint) Error() string { return "fingerprint must be 32 hex c
 
 // pickSearchTargetsLocked selects up to searchBatchSize connected peers,
 // most peers first, skipping the ones already asked. Caller holds s.mu.
+type searchCandidate struct {
+	addr  *net.UDPAddr
+	count int
+}
+
 func (s *Server) pickSearchTargetsLocked(search *peerSearch) []*net.UDPAddr {
-	type candidate struct {
-		addr  *net.UDPAddr
-		count int
-	}
-	candidates := make([]candidate, 0, len(s.peers))
-	for key, knownPeer := range s.peers {
-		if !knownPeer.connected {
-			continue
-		}
-		if _, asked := search.asked[key]; asked {
-			continue
-		}
-		candidates = append(candidates, candidate{addr: knownPeer.addr, count: knownPeer.peerCount})
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].count != candidates[j].count {
-			return candidates[i].count > candidates[j].count
-		}
-		return candidates[i].addr.String() < candidates[j].addr.String()
-	})
+	candidates := s.searchCandidatesLocked(search)
+	sortSearchCandidates(candidates)
 	if len(candidates) > searchBatchSize {
 		candidates = candidates[:searchBatchSize]
 	}
@@ -95,6 +87,29 @@ func (s *Server) pickSearchTargetsLocked(search *peerSearch) []*net.UDPAddr {
 		targets = append(targets, entry.addr)
 	}
 	return targets
+}
+
+func (s *Server) searchCandidatesLocked(search *peerSearch) []searchCandidate {
+	candidates := make([]searchCandidate, 0, len(s.peers))
+	for key, knownPeer := range s.peers {
+		if !knownPeer.connected {
+			continue
+		}
+		if _, asked := search.asked[key]; asked {
+			continue
+		}
+		candidates = append(candidates, searchCandidate{addr: knownPeer.addr, count: knownPeer.peerCount})
+	}
+	return candidates
+}
+
+func sortSearchCandidates(candidates []searchCandidate) {
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].count != candidates[j].count {
+			return candidates[i].count > candidates[j].count
+		}
+		return candidates[i].addr.String() < candidates[j].addr.String()
+	})
 }
 
 func (s *Server) sendSearchPeerRequests(targets []*net.UDPAddr, fingerprint [16]byte) {
@@ -113,14 +128,7 @@ func (s *Server) handleSearchPeer(remote *net.UDPAddr, env *envelope.Envelope) {
 		log.Warn("invalid SEARCH_PEER payload", "remote", remote.String(), "error", err)
 		return
 	}
-	s.mu.RLock()
-	endpoint := ""
-	if key, mapped := s.directory[hex.EncodeToString(fingerprint[:])]; mapped {
-		if knownPeer, present := s.peers[key]; present {
-			endpoint = knownPeer.addr.String()
-		}
-	}
-	s.mu.RUnlock()
+	endpoint := s.directoryEndpoint(fingerprint)
 	payload, err := envelope.EncodeSearchPeerAck(fingerprint, endpoint)
 	if err != nil {
 		log.Error("failed to encode SEARCH_PEER_ACK", "error", err)
@@ -129,6 +137,19 @@ func (s *Server) handleSearchPeer(remote *net.UDPAddr, env *envelope.Envelope) {
 	if err := s.sendPayload(remote, envelope.SEARCH_PEER_ACK, payload); err != nil {
 		log.Warn("failed to send SEARCH_PEER_ACK", "remote", remote.String(), "error", err)
 	}
+}
+
+func (s *Server) directoryEndpoint(fingerprint [16]byte) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	key, mapped := s.directory[hex.EncodeToString(fingerprint[:])]
+	if !mapped {
+		return ""
+	}
+	if knownPeer, present := s.peers[key]; present {
+		return knownPeer.addr.String()
+	}
+	return ""
 }
 
 // handleSearchPeerAck either continues the search with the next batch

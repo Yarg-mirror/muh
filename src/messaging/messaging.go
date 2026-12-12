@@ -68,6 +68,10 @@ func (s *Service) SendMsg(server string, msg string) error {
 		return s.sendByFingerprint(fingerprint, msg)
 	}
 
+	return s.sendByAddress(server, msg)
+}
+
+func (s *Service) sendByAddress(server, msg string) error {
 	snapshot, key, err := s.mesh.ResolveKnownPeer(server, server)
 	if err != nil {
 		return err
@@ -80,7 +84,6 @@ func (s *Service) SendMsg(server string, msg string) error {
 	if err := s.gateAddressEmission(snapshot, env, data); err != nil {
 		return err
 	}
-
 	return s.sendPreparedMessage(snapshot.Addr, env, data)
 }
 
