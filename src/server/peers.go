@@ -12,7 +12,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
-// clampPeerCount bounds a peer count advertised by the network.
 func clampPeerCount(count int) int {
 	if count < 0 {
 		return 0
@@ -23,9 +22,8 @@ func clampPeerCount(count int) int {
 	return count
 }
 
-// peerInfo builds the published PeerInfo for a peer. includeLatency controls
-// the Latency field: callers that never measured RTT omit it (empty string),
-// exactly as before.
+// peerInfo builds the published PeerInfo. includeLatency=false omits
+// Latency (empty), for callers that never measured RTT.
 func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 	info := PeerInfo{
 		Address:   address,
@@ -43,9 +41,7 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 }
 
 // peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu
-// (read or write).
-// Keys are addr.String() at insert, but endpoint equality is IP+port, so a
-// differently-spelled address for the same endpoint still matches.
+// (read or write); keys are addr.String() but equality is IP+port.
 func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (string, *peer) {
 	for key, candidate := range s.peers {
 		if sameEndpoint(candidate.addr, addr) {
@@ -79,7 +75,6 @@ func (s *Server) hasPeer(addr *net.UDPAddr) bool {
 	return peer != nil
 }
 
-// peerSlotsFull reports whether the peer map has reached maxPeers.
 func (s *Server) peerSlotsFull() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -95,7 +90,6 @@ type peerUpdate struct {
 	rejected bool
 }
 
-// learnPeer adds or updates a peer from HELLO/HELLO_ACK info.
 func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) bool {
 	update := s.upsertPeer(addr, name, mode, peerCount, pubKey)
 	s.logPeerChange(update, name, mode, peerCount, addr)
@@ -103,8 +97,6 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int, 
 	return update.found
 }
 
-// validatePeerUpdate reports whether presented identity fields may
-// proceed: an empty name+mode pair is a no-op, a bad name is rejected.
 func validatePeerUpdate(addr *net.UDPAddr, name, mode string) bool {
 	if name == "" && mode == "" {
 		return false
@@ -118,8 +110,6 @@ func validatePeerUpdate(addr *net.UDPAddr, name, mode string) bool {
 	return true
 }
 
-// upsertPeer updates an existing peer or adds a new one. A presented
-// pubKey differing from the learned one rejects the update (TOFU).
 func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) peerUpdate {
 	peerCount = clampPeerCount(peerCount)
 	if !validatePeerUpdate(addr, name, mode) {
@@ -210,9 +200,8 @@ func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName
 	return update
 }
 
-// updatePeerFieldsLocked updates the fields of an existing peer.
-// Caller must hold s.mu. A pubKey differing from the learned one rejects
-// the update entirely (TOFU): no field is touched.
+// updatePeerFieldsLocked updates an existing peer. Caller must hold s.mu.
+// A differing pubKey rejects the whole update (TOFU), untouched.
 func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	pubLearned, rejected := learnPeerPubKeyLocked(peerAddr, peer, pubKey)
 	if rejected {
@@ -245,7 +234,6 @@ func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now t
 	return created
 }
 
-// attachPeerPubKey copies a presented public key into a new peer.
 func attachPeerPubKey(created *peer, pubKey []byte) {
 	if len(pubKey) == ed25519.PublicKeySize {
 		copy(created.pubKey[:], pubKey)
@@ -253,8 +241,7 @@ func attachPeerPubKey(created *peer, pubKey []byte) {
 	}
 }
 
-// registerNewPeerLocked inserts a new peer into the map and
-// increments the counter.
+// registerNewPeerLocked inserts a new peer and increments the counter.
 // Caller must hold s.mu.
 func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 	s.peers[key] = peer
@@ -279,7 +266,6 @@ func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCoun
 	return s.registerNewPeerLocked(key, peer)
 }
 
-// logPeerChange logs peer addition or identification.
 func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount int, addr *net.UDPAddr) {
 	switch {
 	case update.added:
@@ -294,15 +280,13 @@ func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount i
 	}
 }
 
-// publishPeerChange publishes peer event if needed.
 func (s *Server) publishPeerChange(update peerUpdate) {
 	if update.found && (update.added || update.changed.Address != "") {
 		s.publish(EventPeer, update.changed)
 	}
 }
 
-// removePeerLocked finds and removes a peer, returning its key and
-// whether it was connected.
+// removePeerLocked removes a peer, returning its key and connected state.
 // Caller must hold s.mu.
 func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
 	key, peer := s.peerByAddrLocked(remote)
@@ -331,9 +315,8 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	}
 }
 
-// touchPeer refreshes liveness for a known peer. allowPending selects whether
-// a peer that has not completed the handshake may talk to us. It reports
-// whether the peer exists and whether the envelope was accepted.
+// touchPeer refreshes liveness; allowPending lets pre-handshake peers talk.
+// Reports whether the peer exists and was accepted.
 func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepted bool) {
 	now := time.Now()
 	s.mu.Lock()

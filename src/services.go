@@ -15,7 +15,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
-// startServices starts the ping loop, bootstrap connections, and web server.
 func startServices(cfg config, udpServer *server.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
 	udpServer.StartPing(cfg.pingInterval)
 	connectBootstrap(udpServer, cfg.bootstrap)
@@ -33,7 +32,6 @@ func startServices(cfg config, udpServer *server.Server, messageStore *store.Sto
 	return webServer, nil
 }
 
-// startWebServer configures and starts the HTTP server.
 func startWebServer(cfg config, udpServer *server.Server, messageStore *store.Store,
 	logStore *log.Store, broker *web.Broker) (*http.Server, error) {
 	udpServer.SetEventSink(broker)
@@ -45,7 +43,6 @@ func startWebServer(cfg config, udpServer *server.Server, messageStore *store.St
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
-// connectBootstrap connects to each bootstrap peer.
 func connectBootstrap(udpServer *server.Server, bootstrap string) {
 	for _, bootstrapPeer := range strings.FieldsFunc(bootstrap, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if err := udpServer.Connect(bootstrapPeer); err != nil {

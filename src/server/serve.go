@@ -28,9 +28,8 @@ func (s *Server) beginServing() bool {
 	return true
 }
 
-// nextDatagram reads one datagram into buffer, logging read errors and
-// oversized packets. stop reports a read error (loop must end); an
-// oversized packet returns a nil remote with stop false (skip it).
+// nextDatagram reads one datagram, logging read errors and oversized drops.
+// stop=true ends the loop; oversized returns nil remote with stop=false.
 func (s *Server) nextDatagram(buffer []byte) (remote *net.UDPAddr, packet []byte, stop bool) {
 	bytesRead, remote, err := s.Conn.ReadFromUDP(buffer)
 	if err != nil {
@@ -64,7 +63,6 @@ func (s *Server) Serve() {
 	}
 }
 
-// handleDatagram decodes, validates and routes one received datagram.
 func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	remoteStr := remote.String()
 	env, ok := s.decodeAndValidate(remote, data)
@@ -95,9 +93,8 @@ func (s *Server) decodeAndValidate(remote *net.UDPAddr, data []byte) (*envelope.
 	return env, true
 }
 
-// admitDatagram gates one validated envelope: endpoint discovery
-// bypass, signature verification, then peer admission. It reports
-// whether the envelope may be dispatched.
+// admitDatagram gates an envelope: endpoint bypass, signature check,
+// then peer admission. Reports whether it may be dispatched.
 func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
 	// Handle endpoint discovery before fingerprint/peer checks.
 	if s.handleEndpointDatagram(remote, env) {
@@ -135,10 +132,8 @@ func (s *Server) handleEndpointDatagram(remote *net.UDPAddr, env *envelope.Envel
 	return false
 }
 
-// senderAndLocalIDs resolves the expected sender fingerprint and the
-// local node ID for admission. With an identity configured they are key
-// fingerprints; without one (fake test servers only) the historical
-// endpoint fingerprints apply.
+// senderAndLocalIDs resolves expected sender and local IDs for admission.
+// Identity keys when configured; endpoint fingerprints for fake test servers.
 func (s *Server) senderAndLocalIDs(remote *net.UDPAddr, env *envelope.Envelope) ([16]byte, [16]byte) {
 	expected := envelope.Fingerprint(remote.String())
 	localID := s.endpointID(remote)
@@ -194,7 +189,6 @@ func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	return s.touchAndAdmit(remote, env, allowPending)
 }
 
-// learnedPubKey returns a copy of the public key learned for remote.
 func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -208,10 +202,8 @@ func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
 	return ed25519.PublicKey(append([]byte(nil), peer.pubKey[:]...)), true
 }
 
-// verifyEnvelope is the single signature gate for every non-endpoint
-// type. A server without identity (fake test servers only) skips it;
-// real nodes always have one since New. HELLO types verify against the
-// announced key; other types against the learned key of the sender.
+// verifyEnvelope is the single signature gate for non-endpoint types.
+// HELLO verifies against the announced key, others the learned key.
 func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
 	if s.identity == nil {
 		return true
@@ -239,9 +231,8 @@ func senderBoundToPubKey(remote *net.UDPAddr, env *envelope.Envelope, pub ed2551
 	return true
 }
 
-// verifyCommon checks the signed flag, signature size, recipient binding
-// and the Ed25519 signature itself, returning the key that signed.
-// HELLO types pass the announced key; other types resolve the learned key.
+// verifyCommon checks signed flag, signature size, recipient binding and
+// the Ed25519 signature, returning the signing key (announced or learned).
 func (s *Server) verifyCommon(remote *net.UDPAddr, env *envelope.Envelope, data []byte) (ed25519.PublicKey, bool) {
 	if !signedShapeOK(remote, env) {
 		return nil, false
@@ -295,7 +286,6 @@ func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope) (ed2
 	return learned, true
 }
 
-// checkSignedRecipient reports whether a bound recipient matches this node.
 func (s *Server) checkSignedRecipient(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	if env.RecipientID != ([16]byte{}) && env.RecipientID != s.ID() {
 		log.Debug("signed envelope recipient mismatch", "remote", remote.String(), "type", env.Type.String())
@@ -315,9 +305,8 @@ func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, 
 	return true
 }
 
-// verifySignedHello proves possession of the private key matching the
-// public key announced in a HELLO/HELLO_ACK payload, and binds sender_id
-// to that announced key. No legacy unsigned form is accepted.
+// verifySignedHello proves possession of the announced HELLO key and
+// binds sender_id to it. No legacy unsigned form is accepted.
 func (s *Server) verifySignedHello(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
 	pub, ok := s.verifyCommon(remote, env, data)
 	if !ok {

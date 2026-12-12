@@ -11,7 +11,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/upnp"
 )
 
-// initUDPEndpoints creates the UDP server and sets up the public endpoint.
 func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*server.Server, *upnp.Mapping, error) {
 	mode := server.ModeNode
 	if cfg.headless {
@@ -44,7 +43,6 @@ func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) 
 	return nil, nil
 }
 
-// tryAdvertise sets the advertised endpoint from -advertise flag.
 func tryAdvertise(udpServer *server.Server, cfg config) error {
 	if cfg.advertise == "" {
 		return nil
@@ -55,7 +53,6 @@ func tryAdvertise(udpServer *server.Server, cfg config) error {
 	return nil
 }
 
-// tryUPnP attempts to create a UPnP port mapping.
 func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 	if !cfg.upnpEnabled {
 		return nil, nil
@@ -78,8 +75,7 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 }
 
 // advertiseUPnPMapping publishes the mapping endpoint on the server,
-// closing the mapping when the endpoint is rejected. It reports
-// whether the endpoint was accepted.
+// closing it when rejected. Reports whether accepted.
 func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool {
 	if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
 		log.Warn("UPnP endpoint rejected",
@@ -92,7 +88,6 @@ func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool 
 	return true
 }
 
-// trySTUN attempts endpoint discovery via a uchat observer.
 func trySTUN(udpServer *server.Server, cfg config) {
 	if cfg.stun == "" {
 		return

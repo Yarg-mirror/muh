@@ -392,8 +392,7 @@ function notifyDesktop(title, body) {
   }
 
   // announceMissed is set only for the reload after a stream reopen:
-  // incoming messages that arrived during the outage (absent from the
-  // in-memory feed before this load) get one grouped notification.
+  // outage arrivals (absent from the feed before load) get one notification.
   async function loadMessages(announceMissed = false) {
     try {
       const loaded = [];
@@ -516,17 +515,14 @@ function notifyDesktop(title, body) {
   });
 
   // Desktop notification for incoming messages while the tab is hidden.
-  // Permission is requested once when the stream first opens; without
-  // it (refused or unsupported) this is a no-op.
+  // Permission requested once at stream open; refused/unsupported = no-op.
   function notifyMessage(message) {
     if (!document.hidden) return;
     notifyDesktop(message.sender || localName || 'uchat', message.message || '');
   }
 
-  // Grouped notification for messages that arrived during an outage and
-  // were just reloaded on stream reopen. Unlike notifyMessage this fires
-  // while visible: telling the returning user what they missed is the
-  // point. One notification, first sender as title.
+  // Grouped notification for outage arrivals reloaded on stream reopen:
+  // fires while visible, one notification titled by the first sender.
   function notifyMissed(messages) {
     if (!messages.length) return;
     notifyDesktop(

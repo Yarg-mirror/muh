@@ -11,9 +11,8 @@ import (
 const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
 	"raw_envelope, checksum, delivered, failed"
 
-// Messages returns stored messages in timestamp order with
-// optional limit and offset pagination. If limit is <= 0,
-// all remaining messages are returned.
+// Messages returns stored messages in timestamp order, paginated by
+// limit/offset; a non-positive limit returns all remaining.
 func (s *Store) Messages(limit, offset int) ([]Message, error) {
 	return s.messages(limit, offset, false)
 }
@@ -39,8 +38,6 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 	return out, nil
 }
 
-// appendMessagesLimit appends the LIMIT and OFFSET fragments for a
-// messages query and returns the bound args.
 func appendMessagesLimit(query string, limit, offset int) (string, []any) {
 	var args []any
 	if limit > 0 {

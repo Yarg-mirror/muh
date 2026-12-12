@@ -1,7 +1,5 @@
-// Shared client code loaded by every page before its page script
-// (/chat.js, /logs.js, /peers.js). Shared tunables mirror server
-// constants (maxMessagesLimit, SSE retry, coalesce delay, log history
-// are defined in Go; keep values in sync).
+// Shared client code for every page, loaded before its page script
+// (/chat.js, /logs.js, /peers.js); tunables mirror Go constants.
 const PAGE_SIZE = 200;
 const STALE_HEARTBEAT_MS = 45000; // 3x the 15s server heartbeat
 const RECONNECT_MS = 3000; // mirrors server SSE retry frame
@@ -15,10 +13,8 @@ const STREAM_CONNECTING = 0;
 const STREAM_OPEN = 1;
 const STREAM_CLOSED = 2;
 
-// streamAction decides what resumeStream should do with a stream:
-// 'recreate' when the browser gave up (CLOSED) or the socket is a frozen
-// zombie (OPEN but heartbeats stopped), 'wait' otherwise — CONNECTING
-// keeps the browser's native retry. Pure: no DOM, no globals.
+// streamAction decides resumeStream's move: 'recreate' for CLOSED or a
+// frozen OPEN zombie (no heartbeat), else 'wait' (native retry). Pure.
 function streamAction(readyState, lastHeartbeatAt, now) {
   if (readyState === STREAM_CLOSED) return 'recreate';
   if (
@@ -39,9 +35,8 @@ function messageKey(message) {
   return message.sender + '\n' + message.received_at + '\n' + message.message;
 }
 
-// missedIncomingMessages returns loaded messages that are neither already
-// known (knownKeys from before the reload) nor outgoing. Pure: the caller
-// snapshots knownKeys before merging the reload into its feed.
+// missedIncomingMessages returns loaded messages neither known nor outgoing.
+// Pure: caller snapshots knownKeys before merging the reload.
 function missedIncomingMessages(loaded, knownKeys, localName) {
   return loaded.filter(message =>
     !knownKeys.has(messageKey(message)) &&
@@ -81,12 +76,8 @@ function parseStreamEvent(event) {
   }
 }
 
-// connectEvents owns the SSE stream lifecycle shared by all pages:
-// unsupported-browser guard, heartbeat tracking, CLOSED reconnect,
-// resume on visibilitychange/pageshow. Pages supply only callbacks:
-// onUnsupported/onOpen/onError (status + fallback hooks) and handlers
-// (event name -> function(parsedData)). Malformed frames never reach
-// handlers. Returns { isOpen } for pages that gate sends on the stream.
+// connectEvents owns the SSE lifecycle for all pages: guard, heartbeat,
+// CLOSED reconnect, visibility resume. Pages supply callbacks + handlers.
 function connectEvents(options) {
   let eventSource = null;
   let reconnectTimer = 0;

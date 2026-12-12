@@ -12,9 +12,8 @@ func timestamp() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
-// recordScanResult maps a Record scan error to its result: duplicates
-// are ignored, other failures are logged and returned. handled is
-// false only when err is nil.
+// recordScanResult maps a Record scan error: duplicates are ignored,
+// other failures logged and returned; handled=false only when err is nil.
 func recordScanResult(err error, sender, recipient, checksum string) (handled bool, resultErr error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		log.Debug("duplicate message ignored", "sender", sender,
@@ -29,9 +28,8 @@ func recordScanResult(err error, sender, recipient, checksum string) (handled bo
 	return false, nil
 }
 
-// Record inserts a chat message with its reception time, envelope timestamp
-// and raw envelope. A non-empty checksum is unique: a duplicate is ignored
-// and reported by inserted=false.
+// Record inserts a chat message; a non-empty checksum is unique and a
+// duplicate is ignored (inserted=false).
 func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) (Message, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

@@ -2,7 +2,6 @@ package server
 
 import "net"
 
-// isSelf reports whether addr is this node's own UDP endpoint.
 func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)
 	if !ok || addr.Port != local.Port {
@@ -78,7 +77,6 @@ func invalidPeerTarget(addr *net.UDPAddr) string {
 	return ""
 }
 
-// validPeerTarget reports whether addr can be used as a destination.
 func validPeerTarget(addr *net.UDPAddr) bool {
 	return invalidPeerTarget(addr) == ""
 }

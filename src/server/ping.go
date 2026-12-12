@@ -50,9 +50,8 @@ type peerChecks struct {
 	removedPending []string
 }
 
-// checkPeers retries the handshake for pending peers, pings live peers that
-// missed a full interval, and removes peers idle for more than
-// maxIdleIntervals. Removals are published once as a full peer list.
+// checkPeers retries pending handshakes, pings live peers idle one interval,
+// and removes peers idle over maxIdleIntervals, publishing removals once.
 func (s *Server) checkPeers(now time.Time, interval time.Duration) {
 	if interval <= 0 {
 		interval = defaultPingInterval
@@ -135,7 +134,6 @@ func pingRecipient(key string, peer *peer) string {
 	return key
 }
 
-// expirePeers logs removals and publishes the remaining list.
 func (s *Server) expirePeers(checks peerChecks) {
 	for _, key := range checks.removedPending {
 		log.Debug("pending peer removed", "remote", key)
@@ -155,7 +153,6 @@ func (s *Server) retryHellos(addresses []*net.UDPAddr) {
 	}
 }
 
-// sendLivenessPings writes one PING per target.
 func (s *Server) sendLivenessPings(targets []pingTarget) {
 	for _, target := range targets {
 		env := envelope.New(envelope.PING)
@@ -175,7 +172,6 @@ func (s *Server) sendLivenessPings(targets []pingTarget) {
 	}
 }
 
-// newPingJitter returns a random jitter duration up to s.jitterMax.
 func (s *Server) newPingJitter() time.Duration {
 	if s.jitterMax <= 0 {
 		return 0
@@ -188,7 +184,6 @@ func (s *Server) sendPing(remote *net.UDPAddr) error {
 	return s.sendPayload(remote, envelope.PING, nil)
 }
 
-// formatDuration formats a duration as milliseconds string.
 func formatDuration(duration time.Duration) string {
 	return fmt.Sprintf("%d ms", int(duration/time.Millisecond))
 }

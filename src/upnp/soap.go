@@ -32,7 +32,6 @@ func (m *Mapping) buildSOAPBody(action string, args []argument) []byte {
 	return body.Bytes()
 }
 
-// doSoapRequest sends one SOAP request and returns its body and status.
 func (m *Mapping) doSoapRequest(req *http.Request) ([]byte, int, error) {
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
@@ -46,7 +45,6 @@ func (m *Mapping) doSoapRequest(req *http.Request) ([]byte, int, error) {
 	return response, resp.StatusCode, nil
 }
 
-// soap sends a SOAP request to the UPnP gateway and returns the response body.
 func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, m.controlURL.String(),
 		bytes.NewReader(m.buildSOAPBody(action, args)))
@@ -65,7 +63,6 @@ func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 	return response, nil
 }
 
-// soapStatusError includes the gateway's SOAP fault text when present.
 func soapStatusError(action string, status int, body []byte) error {
 	fault := elementText(body, "faultstring")
 	if fault == "" {

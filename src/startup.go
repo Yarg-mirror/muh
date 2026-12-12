@@ -12,8 +12,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
-// run executes the application lifecycle: validation, store/broker init,
-// UDP server creation, endpoint setup, service startup, and shutdown wait.
 func run(cfg config, logStore *log.Store) error {
 	if err := validateConfig(cfg); err != nil {
 		return err
@@ -33,9 +31,8 @@ func run(cfg config, logStore *log.Store) error {
 	return nil
 }
 
-// initNodeServices opens the store and broker and loads the node
-// identity, closing store then broker again if identity loading
-// fails (the cleanup run defers would have performed).
+// initNodeServices opens store/broker and loads the node identity.
+// On identity failure it closes both, mirroring run's defers.
 func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity, error) {
 	messageStore, broker, err := initStoreAndBroker(cfg.dbPath)
 	if err != nil {
@@ -50,9 +47,8 @@ func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity
 	return messageStore, broker, nodeIdentity, nil
 }
 
-// startNodeServices creates the UDP server, sets up its public
-// endpoint, and starts the services. A startup failure closes any
-// UPnP mapping already created.
+// startNodeServices creates the UDP server, sets up its endpoint, and
+// starts services, closing any UPnP mapping already created on failure.
 func startNodeServices(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*server.Server, *upnp.Mapping, *http.Server, error) {
 	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
@@ -77,7 +73,6 @@ func closeUPnPMapping(mapping *upnp.Mapping) {
 	}
 }
 
-// validateConfig checks the configuration for validity.
 func validateConfig(cfg config) error {
 	if cfg.headless && cfg.apiOnly {
 		return fmt.Errorf("-headless and -api-only are mutually exclusive")
@@ -91,7 +86,6 @@ func validateConfig(cfg config) error {
 	return nil
 }
 
-// initStoreAndBroker opens the message store and creates the event broker.
 func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
 	messageStore, err := store.Open(dbPath)
 	if err != nil {
@@ -101,10 +95,8 @@ func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
 	return messageStore, broker, nil
 }
 
-// loadNodeIdentity charge la paire de clés du nœud depuis la base dbPath :
-// dbPath.key et dbPath.pub vivent donc dans le même dossier que la DB
-// (le dossier du binaire par défaut). Une DB en mémoire ne peut rien
-// persister : l'identité est alors éphémère, régénérée à chaque démarrage.
+// loadNodeIdentity loads the durable key pair beside the DB (binary dir
+// by default); an in-memory DB gets a fresh ephemeral identity.
 func loadNodeIdentity(dbPath string) (*identity.Identity, error) {
 	if dbPath == ":memory:" {
 		id, err := identity.Generate()

@@ -46,8 +46,7 @@ func EncodePeerList(total int, addrs []*net.UDPAddr) ([]byte, error) {
 }
 
 // collectPeerRecords validates IPs (first pass) then ports (second pass),
-// matching the original error precedence. Max payload is unreachable:
-// 3 + 50*(3+16) = 953 < BinaryMaxPayload (1150).
+// matching original error precedence; max payload 953 stays under 1150.
 func collectPeerRecords(addrs []*net.UDPAddr) ([]peerRecord, error) {
 	records := make([]peerRecord, len(addrs))
 	for i, addr := range addrs {

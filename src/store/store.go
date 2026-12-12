@@ -14,10 +14,12 @@ import (
 
 // pragmas keeps WAL, NORMAL synchronous mode and the busy timeout on every
 // pooled connection, not only on the first one opened.
-const sqliteBusyTimeoutMs = "30000" // 30 seconds in milliseconds
-const pragmas = "_pragma=busy_timeout(" + sqliteBusyTimeoutMs + ")" +
-	"&_pragma=journal_mode(WAL)" +
-	"&_pragma=synchronous(NORMAL)"
+const (
+	sqliteBusyTimeoutMs = "30000" // 30 seconds in milliseconds
+	pragmas             = "_pragma=busy_timeout(" + sqliteBusyTimeoutMs + ")" +
+		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=synchronous(NORMAL)"
+)
 
 func dataSourceName(path string) string {
 	if strings.Contains(path, "?") {
@@ -62,10 +64,8 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// openDB opens the pool and verifies connectivity. The DSN applies WAL,
-// synchronous=NORMAL and the busy timeout to every new pool connection;
-// NORMAL avoids a full fsync per message while keeping the database
-// crash-safe at process level.
+// openDB opens the pool and verifies connectivity. DSN sets WAL,
+// synchronous=NORMAL (no fsync per message) and the busy timeout.
 func openDB(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", dataSourceName(path))
 	if err != nil {

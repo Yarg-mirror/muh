@@ -21,7 +21,6 @@ type apiHandler struct {
 	broker   *Broker
 }
 
-// registerAPIRoutes registers all /api/v1/* routes on the given mux.
 func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/messages", handler.listMessages)
 	mux.HandleFunc("/api/v1/peers", handler.listPeers)
@@ -53,7 +52,6 @@ func parseMessageQuery(r *http.Request) (limit, offset int, descending bool) {
 	return
 }
 
-// fetchMessages retrieves messages from the lister with given parameters.
 func fetchMessages(lister MessageLister, limit, offset int, descending bool) ([]store.Message, error) {
 	if descending {
 		return lister.MessagesDesc(limit, offset)
@@ -110,7 +108,6 @@ func validatePeerRequest(req *messageRequest) error {
 	return nil
 }
 
-// validateMessageRequest validates the message request body (basic fields).
 func validateMessageRequest(req *messageRequest) error {
 	if req.Address == "" || req.Message == "" {
 		return fmt.Errorf("address and message are required")
@@ -118,7 +115,6 @@ func validateMessageRequest(req *messageRequest) error {
 	return nil
 }
 
-// executeSendMessage sends the message and classifies/log errors.
 func executeSendMessage(sender Sender, address, message string) error {
 	if len(message) > envelope.BinaryMaxPayload {
 		log.Warn("web api message too large", "bytes", len(message), "max", envelope.BinaryMaxPayload)

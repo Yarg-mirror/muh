@@ -43,7 +43,6 @@ type config struct {
 	upnpExternalPort int
 }
 
-// networkFlags holds the pointers registered for network-related flags.
 type networkFlags struct {
 	port         *int
 	bootstrap    *string
@@ -54,7 +53,6 @@ type networkFlags struct {
 	logLevel     *string
 }
 
-// nodeFlags holds the pointers registered for node-related flags.
 type nodeFlags struct {
 	apiOnly          *bool
 	headless         *bool
@@ -65,7 +63,6 @@ type nodeFlags struct {
 	upnpExternalPort *int
 }
 
-// registerNetworkFlags registers the network-related flags.
 func registerNetworkFlags() networkFlags {
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	bootstrap := flag.String("bootstrap", "",
@@ -85,7 +82,6 @@ func registerNetworkFlags() networkFlags {
 	}
 }
 
-// registerNodeFlags registers the node-related flags.
 func registerNodeFlags() nodeFlags {
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
 	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
@@ -101,7 +97,6 @@ func registerNodeFlags() nodeFlags {
 	}
 }
 
-// buildConfig assembles the config from the registered flag values.
 func buildConfig(network networkFlags, node nodeFlags) config {
 	return config{
 		port:             *network.port,

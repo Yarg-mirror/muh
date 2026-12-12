@@ -49,9 +49,8 @@ func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
 	return identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:]))
 }
 
-// prepareSignedEnvelope assigns sender/recipient fingerprints and
-// the signed flag for non-endpoint types. It reports whether
-// signing applies.
+// prepareSignedEnvelope assigns sender/recipient fingerprints and the
+// signed flag for non-endpoint types, reporting whether signing applies.
 func (s *Server) prepareSignedEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
@@ -105,10 +104,8 @@ func (s *Server) sendPayload(remote *net.UDPAddr, typ envelope.EnvelopeType, pay
 	return s.send(remote, env)
 }
 
-// send fills the envelope sender and recipient, then writes the binary
-// envelope. It is the single logging point for envelope sends: Debug
-// "<TYPE> sent" on success, Error "failed to send <TYPE>" on failure —
-// callers must not re-log send failures.
+// send fills sender/recipient and writes the binary envelope.
+// Single logging point for sends; callers must not re-log send failures.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
 	env.Sender = s.name
 	if env.Recipient == "" {

@@ -20,8 +20,6 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	failed INTEGER NOT NULL DEFAULT 0
 )`
 
-// createSchema creates the message table if it doesn't exist and
-// runs migrations.
 func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(messageSchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
@@ -33,7 +31,6 @@ func createSchema(db *sql.DB) error {
 	return nil
 }
 
-// scanColumnExists scans table_info rows for the named column.
 func scanColumnExists(rows *sql.Rows, column string) (bool, error) {
 	for rows.Next() {
 		var (
@@ -51,7 +48,6 @@ func scanColumnExists(rows *sql.Rows, column string) (bool, error) {
 	return false, rows.Err()
 }
 
-// hasColumn reports whether the message table has the given column.
 func hasColumn(db *sql.DB, column string) (bool, error) {
 	rows, err := db.Query("PRAGMA table_info(message)")
 	if err != nil {

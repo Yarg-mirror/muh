@@ -31,7 +31,6 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 	return srv, nil
 }
 
-// listenUDP opens the UDP socket or reports the wrapped listen failure.
 func listenUDP(port int) (*net.UDPConn, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
@@ -41,8 +40,6 @@ func listenUDP(port int) (*net.UDPConn, error) {
 	return conn, nil
 }
 
-// newServerState builds the Server value around an open socket and a
-// generated identity.
 func newServerState(port int, conn *net.UDPConn, store Store, name, mode string, id *identity.Identity) *Server {
 	return &Server{
 		Port:      port,
@@ -59,9 +56,8 @@ func newServerState(port int, conn *net.UDPConn, store Store, name, mode string,
 	}
 }
 
-// SetIdentity remplace l'identité éphémère créée par New par l'identité
-// durable du nœud. À appeler avant Serve et avant tout Connect ; un id nil
-// est ignoré (l'identité éphémère est conservée).
+// SetIdentity remplace l'identité éphémère de New par l'identité durable.
+// À appeler avant Serve/Connect ; un id nil est ignoré.
 func (s *Server) SetIdentity(id *identity.Identity) {
 	if id != nil {
 		s.identity = id
@@ -100,7 +96,6 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 	return nil
 }
 
-// logConnectOutcome logs how a connect attempt found its target.
 func (s *Server) logConnectOutcome(addr *net.UDPAddr, known, fromGossip bool) {
 	if known {
 		log.Debug("peer already known, re-announcing", "remote", addr.String())
@@ -111,7 +106,6 @@ func (s *Server) logConnectOutcome(addr *net.UDPAddr, known, fromGossip bool) {
 	}
 }
 
-// resolvePeerTarget resolves and validates a peer endpoint.
 func resolvePeerTarget(endpoint string) (*net.UDPAddr, error) {
 	addr, err := net.ResolveUDPAddr("udp", endpoint)
 	if err != nil {

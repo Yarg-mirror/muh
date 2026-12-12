@@ -50,7 +50,6 @@ type discovery struct {
 	buffer   []byte
 }
 
-// createSSDPSocket creates and configures the UDP socket for SSDP.
 func createSSDPSocket(localIP net.IP) (*net.UDPConn, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: localIP, Port: 0})
 	if err != nil {
@@ -59,7 +58,6 @@ func createSSDPSocket(localIP net.IP) (*net.UDPConn, error) {
 	return conn, nil
 }
 
-// sendMSearch builds and sends the M-SEARCH request.
 func sendMSearch(conn *net.UDPConn, dst *net.UDPAddr, timeout time.Duration) error {
 	request := "M-SEARCH * HTTP/1.1\r\n" +
 		"HOST: " + ssdpAddress + "\r\n" +
@@ -121,7 +119,6 @@ func (d *discovery) readDeadline() time.Time {
 	return d.deadline
 }
 
-// next returns the next responder with a LOCATION header.
 func (d *discovery) next() (gatewayCandidate, error) {
 	for {
 		if err := d.conn.SetReadDeadline(d.readDeadline()); err != nil {

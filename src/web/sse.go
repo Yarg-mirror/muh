@@ -17,9 +17,8 @@ const sseRetryMillis = 3000
 
 var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 
-// writeInitialEvents writes the replayed events, or the initial-peers
-// snapshot when replay is unavailable. It reports false when the
-// stream must end.
+// writeInitialEvents writes replayed events, or the initial-peers snapshot
+// when replay is unavailable. Reports false when the stream must end.
 func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, peers PeerLister, snapshotID uint64, replayOK bool, r *http.Request) bool {
 	if replayOK {
 		return writeReplay(w, flusher, controller, replay, r)
@@ -74,9 +73,8 @@ func writeReplay(w http.ResponseWriter, flusher http.Flusher, controller *http.R
 	return true
 }
 
-// subscribeSSE validates the request, upgrades to a stream and registers a
-// subscriber with its replay slice. On failure it has already written the
-// HTTP error response.
+// subscribeSSE validates the request, upgrades to a stream, and registers
+// a subscriber with its replay slice; errors are already written.
 func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (<-chan Event, []Event, uint64, bool, func(), http.Flusher, bool) {
 	if !validateSSERequest(w, r, b) {
 		return nil, nil, 0, false, nil, nil, false
@@ -95,7 +93,6 @@ func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uin
 	return events, replay, snapshotID, replayOK, unsubscribe, flusher, true
 }
 
-// subscriberCount reports how many streams are currently registered.
 func (b *Broker) subscriberCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()

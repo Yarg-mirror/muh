@@ -83,7 +83,6 @@ func ensureReceivedAt(db *sql.DB) error {
 	return addReceivedAtColumn(db)
 }
 
-// ensureColumn adds the column when the message table does not have it yet.
 func ensureColumn(db *sql.DB, column, ddl string) error {
 	existed, err := hasColumn(db, column)
 	if err != nil {

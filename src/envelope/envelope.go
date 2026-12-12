@@ -50,9 +50,8 @@ func (typ EnvelopeType) String() string {
 	return envelopeTypeNames[typ]
 }
 
-// FlagsSigned marque une enveloppe signée : les 64 derniers octets du
-// datagramme sont la signature Ed25519 des octets qui précèdent
-// (header complet, checksum inclus, puis payload), hors trailer.
+// FlagsSigned marque une enveloppe signée : les 64 derniers octets sont la
+// signature Ed25519 des octets précédents (header + payload), hors trailer.
 const FlagsSigned uint8 = 1
 
 // Signed rapporte si l'enveloppe porte le trailer de signature.
@@ -73,9 +72,8 @@ type Envelope struct {
 	RecipientID [16]byte
 	Nonce       [12]byte
 	Flags       uint8
-	// Signature est le trailer de 64 octets présent quand FlagsSigned est
-	// positionné ; vide sinon. Rempli par UnmarshalBinary, jamais émis
-	// par MarshalBinary (la signature se calcule sur les octets produits).
+	// Signature est le trailer de 64 octets quand FlagsSigned est positionné,
+	// vide sinon ; rempli par UnmarshalBinary, jamais par MarshalBinary.
 	Signature []byte
 }
 

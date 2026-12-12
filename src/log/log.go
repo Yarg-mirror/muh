@@ -78,10 +78,8 @@ func parseLevel(level string) slog.Level {
 	}
 }
 
-// Fail logs err at error level as "failed to <wrap>" and returns err wrapped
-// as "<wrap>: %w". Extra attrs are logged before the error. Use it where the
-// log line and the returned wrap would otherwise duplicate each other;
-// sentinel errors pass through %w untouched.
+// Fail logs err at error level and returns it wrapped with the given wrap.
+// Extra attrs log first; sentinel errors pass through %w untouched.
 func Fail(wrap string, err error, args ...any) error {
 	Error("failed to "+wrap, append(args, "error", err)...)
 	return fmt.Errorf("%s: %w", wrap, err)
@@ -120,9 +118,8 @@ func Error(msg string, args ...any) {
 	slog.Error(msg, args...)
 }
 
-// Grave logs at LevelGrave and exits with status 1. It never returns.
-// Reserve it for invariant breaks and unrecoverable states; ordinary
-// failures belong at Error with a returned error.
+// Grave logs at LevelGrave and exits 1; it never returns.
+// Reserve for invariant breaks, not ordinary failures.
 func Grave(msg string, args ...any) {
 	slog.Log(context.Background(), LevelGrave, msg, args...)
 	os.Exit(1)

@@ -79,8 +79,6 @@ func (s *Server) awaitEndpointReply(addr *net.UDPAddr, nonce [envelope.EndpointN
 	}
 }
 
-// decodeDiscoveryReply parses and validates one datagram during
-// discovery. It reports false for undecodable or invalid packets.
 func decodeDiscoveryReply(data []byte) (*envelope.Envelope, bool) {
 	reply := &envelope.Envelope{}
 	if err := reply.UnmarshalBinary(data); err != nil {
@@ -153,7 +151,6 @@ func (s *Server) endpointID(remote *net.UDPAddr) [16]byte {
 	return envelope.Fingerprint(local.String())
 }
 
-// handleEndpointQuery answers an ENDPOINT_QUERY with an ENDPOINT_REPLY.
 func (s *Server) handleEndpointQuery(remote *net.UDPAddr, env *envelope.Envelope) {
 	nonce, err := envelope.DecodeEndpointQuery(env.Payload)
 	if err != nil {

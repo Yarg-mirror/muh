@@ -1,5 +1,3 @@
-// Package server implements the UDP chat node: handshake, peers, liveness,
-// messaging and endpoint discovery.
 package server
 
 import (
@@ -51,9 +49,7 @@ const defaultPingInterval = 120 * time.Second
 // endpointDiscoveryTimeout bounds the startup endpoint discovery exchange.
 const endpointDiscoveryTimeout = 2 * time.Second
 
-// maxIdleIntervals is the number of missed intervals before a peer is
-// removed from the peer list.
-// Stability: hard limit (3); 3 missed pings = removal.
+// maxIdleIntervals: missed intervals before peer removal (hard limit 3).
 const maxIdleIntervals = 3
 
 // helloRetryInterval is how often a pending peer gets a new HELLO.
@@ -84,9 +80,7 @@ const (
 )
 
 // invalidPeerIPRules lists IP classes that cannot be peer destinations.
-// Rules see the resolved IP only: never hardcode IP:port here. The local
-// endpoint is checked from the live listener, so -port changes are handled
-// automatically. A future banlist should store IPs or CIDRs, not ports.
+// Resolved IPs only — never hardcode IP:port (local endpoint checked live).
 var invalidPeerIPRules = []struct {
 	name   string
 	reject func(net.IP) bool

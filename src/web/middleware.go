@@ -54,7 +54,6 @@ func requireJSON(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// requireMethod rejects requests whose method is not one of the allowed ones.
 func requireMethod(w http.ResponseWriter, r *http.Request, methods ...string) bool {
 	for _, method := range methods {
 		if r.Method == method {
@@ -65,7 +64,6 @@ func requireMethod(w http.ResponseWriter, r *http.Request, methods ...string) bo
 	return false
 }
 
-// decodeJSON checks that the request is JSON, caps its body, and decodes it.
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	if !requireJSON(w, r) {
 		return false
@@ -91,7 +89,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 	}
 }
 
-// mapErrorToStatus maps a server error to an HTTP status code and message.
 func mapErrorToStatus(err error) (int, string) {
 	switch {
 	case errors.Is(err, server.ErrInvalidPeerAddress):
@@ -107,11 +104,8 @@ func mapErrorToStatus(err error) (int, string) {
 	}
 }
 
-// handleMutation handles the common pattern for mutation endpoints:
-// method check, JSON decode, validation, execution, error mapping, response.
-// validateFn returns an error if the request is invalid (e.g., missing fields).
-// executeFn performs the action and returns an error.
-// onSuccess is the value to encode as JSON on success.
+// handleMutation runs the mutation pipeline: method check, JSON decode,
+// validation, execution, error mapping, JSON response.
 func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, request *messageRequest, validateFn func(*messageRequest) error, executeFn func() error, onSuccess any) {
 	if !requireMethod(w, r, methods...) {
 		return

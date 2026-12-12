@@ -39,7 +39,6 @@ func readLimited(body io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// fetchUPnPBody GETs a description document and reads it bounded.
 func fetchUPnPBody(location string, timeout time.Duration) ([]byte, error) {
 	client := &http.Client{Timeout: timeout}
 	resp, err := client.Get(location)
@@ -57,7 +56,6 @@ func fetchUPnPBody(location string, timeout time.Duration) ([]byte, error) {
 	return body, nil
 }
 
-// fetchUPnPDescription fetches and parses the UPnP device description XML.
 func fetchUPnPDescription(location string, timeout time.Duration) (*rootDevice, *url.URL, error) {
 	base, err := url.Parse(location)
 	if err != nil {
@@ -74,7 +72,6 @@ func fetchUPnPDescription(location string, timeout time.Duration) (*rootDevice, 
 	return &doc, base, nil
 }
 
-// extractServiceInfo finds the WAN service and builds the control URL.
 func extractServiceInfo(doc *rootDevice, base *url.URL) (string, *url.URL, error) {
 	serviceType, control := findService(doc.Device)
 	if control == "" {
@@ -87,7 +84,6 @@ func extractServiceInfo(doc *rootDevice, base *url.URL) (string, *url.URL, error
 	return serviceType, controlURL, nil
 }
 
-// fetchService fetches the UPnP description and extracts the WAN service info.
 func fetchService(location string, timeout time.Duration) (string, *url.URL, error) {
 	doc, base, err := fetchUPnPDescription(location, timeout)
 	if err != nil {

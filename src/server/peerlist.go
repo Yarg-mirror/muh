@@ -85,8 +85,7 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 }
 
 // tryLearnGossipAddr HELLOs one gossip address unless duplicate, self,
-// known, or full. It reports whether a HELLO was sent and whether
-// learning must stop (peer slots are full).
+// known, or full. Reports sent and stop-when-full.
 func (s *Server) tryLearnGossipAddr(remote *net.UDPAddr, addr, self *net.UDPAddr, seen map[string]struct{}) (added, full bool) {
 	key := addr.String()
 	if _, ok := seen[key]; ok {

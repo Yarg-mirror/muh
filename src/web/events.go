@@ -90,9 +90,8 @@ func (p *pendingEvents) flush(sub *subscriber) bool {
 	return true
 }
 
-// Broker fans server events out to a small, bounded set of SSE clients. Peer
-// and log bursts are coalesced per client; messages stay immediate. It never
-// blocks: a subscriber whose inbox overflows is closed and removed.
+// Broker fans events out to bounded SSE clients: peer/log bursts coalesce,
+// messages immediate; overflowing subscribers closed, never blocking.
 type Broker struct {
 	mu      sync.Mutex
 	wg      sync.WaitGroup
@@ -160,13 +159,8 @@ func (b *Broker) unsubscribeFunc(sub *subscriber) func() {
 	}
 }
 
-// subscribeReplay registers a subscriber and, atomically under the same
-// lock, snapshots the replay slice for lastID plus a snapshot ID reserved
-// above every ID assigned so far. Events published after registration
-// reach only the live inbox, never the replay slice: no gap, no dup.
-// replayOK is false when lastID cannot be served from history (new
-// client, evicted gap, or an ID from a previous broker incarnation);
-// the caller then sends the initial-peers snapshot with snapshotID.
+// subscribeReplay registers atomically under lock, snapshotting replay
+// for lastID (no gap, no dup); replayOK=false means send the snapshot.
 func (b *Broker) subscribeReplay(lastID uint64, allocateSnapshot bool) (ch <-chan Event, replay []Event, snapshotID uint64, replayOK bool, unsubscribe func(), ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -185,10 +179,8 @@ func (b *Broker) subscribeReplay(lastID uint64, allocateSnapshot bool) (ch <-cha
 	return sub.events, replay, snapshotID, replayOK, unsubscribe, true
 }
 
-// eventsAfterLocked returns retained events with ID > lastID. ok=false
-// means the client missed events that are no longer retained (or its ID
-// is ahead of this broker), so it needs a fresh snapshot instead.
-// Caller must hold b.mu.
+// eventsAfterLocked returns retained events with ID above lastID.
+// Caller must hold b.mu; ok=false when events were evicted (needs snapshot).
 func (b *Broker) eventsAfterLocked(lastID uint64) ([]Event, bool) {
 	if lastID > b.nextID {
 		return nil, false

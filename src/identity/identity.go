@@ -1,9 +1,6 @@
-// Package identity gère la clé Ed25519 durable d'un nœud : génération,
-// persistance en paire de fichiers base64 (
-// base.key = base64 du seed privé (0600), base.pub = base64 de la clé
-// publique (0644)),
-// chargement avec vérification de la paire, signature et vérification.
-// L'identité publique d'un nœud est ID(), dérivée de sa clé publique.
+// Package identity gère la clé Ed25519 durable d'un nœud : paire base64
+// base.key (seed privé, 0600) / base.pub (clé publique, 0644), chargée
+// avec vérification ; l'identité publique est ID(), dérivée de la clé.
 package identity
 
 import (
@@ -56,9 +53,8 @@ func fromSeed(seed []byte) (*Identity, error) {
 func keyPath(base string) string { return base + ".key" }
 func pubPath(base string) string { return base + ".pub" }
 
-// Load reconvertit la paire base64 (base.key, base.pub) en identité :
-// le seed décodé reconstruit la clé privée, et la clé publique du .pub
-// doit être exactement celle dérivée du seed, sinon erreur.
+// Load reconstruit l'identité depuis la paire base64 : la clé publique
+// du .pub doit égaler celle dérivée du seed, sinon erreur.
 func Load(base string) (*Identity, error) {
 	id, err := loadKey(keyPath(base))
 	if err != nil {
@@ -109,9 +105,8 @@ func decodeBase64File(path string) ([]byte, error) {
 	return decoded, nil
 }
 
-// LoadOrCreate charge la paire depuis base, ou génère et persiste une
-// nouvelle paire si aucun des deux fichiers n'existe. Une paire à moitié
-// présente ou corrompue est une erreur, jamais une régénération.
+// LoadOrCreate charge la paire, ou en génère une si aucun fichier n'existe.
+// Paire à moitié présente ou corrompue = erreur, jamais régénérée.
 func LoadOrCreate(base string) (*Identity, error) {
 	if !exists(keyPath(base)) && !exists(pubPath(base)) {
 		id, err := Generate()
@@ -131,9 +126,8 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// Save écrit la paire base64 de id sous base.key (seed privé, 0600) et
-// base.pub (clé publique, 0644), chacune via un temporaire renommé :
-// un crash pendant l'écriture ne laisse pas de fichier tronqué.
+// Save écrit base.key (seed, 0600) et base.pub (clé publique, 0644) via
+// temporaires renommés : un crash ne laisse pas de fichier tronqué.
 func Save(id *Identity, base string) error {
 	if id == nil {
 		return errors.New("save identity: nil identity")
@@ -146,8 +140,6 @@ func Save(id *Identity, base string) error {
 	return writeAtomic(pubPath(base), pubData, pubFilePerm)
 }
 
-// writeAndCloseTemp writes data to a temp file, closes it, and
-// renames it over path.
 func writeAndCloseTemp(tmp *os.File, tmpName, path string, data []byte) error {
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()

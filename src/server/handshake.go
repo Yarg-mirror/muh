@@ -105,10 +105,8 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 	}
 }
 
-// advertisedPeerCount reports how many peers this node has for a HELLO or
-// HELLO_ACK sent to remote. A target that is still waiting for its handshake
-// counts as one peer, so the advertised number matches the result of the
-// exchange.
+// advertisedPeerCount counts this node's peers for a HELLO/HELLO_ACK to
+// remote; a still-handshaking target counts as one, matching the exchange.
 func (s *Server) advertisedPeerCount(remote *net.UDPAddr) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

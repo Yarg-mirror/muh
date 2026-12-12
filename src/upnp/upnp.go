@@ -97,7 +97,6 @@ func firstMapping(responders *discovery, localPort, externalPort int, timeout ti
 	}
 }
 
-// mapCandidate tries one SSDP responder and returns a working mapping.
 func mapCandidate(localPort, externalPort int, timeout time.Duration,
 	candidate gatewayCandidate,
 ) (*Mapping, error) {
@@ -116,7 +115,6 @@ func mapCandidate(localPort, externalPort int, timeout time.Duration,
 	return mapping, nil
 }
 
-// newGatewayMapping builds a Mapping for one candidate description.
 func newGatewayMapping(service string, base *url.URL, localPort, externalPort int, timeout time.Duration) *Mapping {
 	return &Mapping{
 		controlURL:   base,
@@ -127,8 +125,6 @@ func newGatewayMapping(service string, base *url.URL, localPort, externalPort in
 	}
 }
 
-// gatewayMapping fetches the service description and verifies a public
-// external address for one candidate.
 func gatewayMapping(localPort, externalPort int, timeout time.Duration,
 	candidate gatewayCandidate,
 ) (*Mapping, error) {

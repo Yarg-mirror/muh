@@ -87,7 +87,6 @@ type staticFiles struct {
 	chatJS    []byte
 }
 
-// registerStaticRoutes registers static file and UI routes on the given mux.
 func registerStaticRoutes(mux *http.ServeMux, name string) {
 	files := staticFiles{
 		indexHTML: inject(indexHTMLRaw, name),
@@ -107,9 +106,8 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 	mux.HandleFunc("/peers.html", servePeers)
 }
 
-// serveBytes serves embedded assets uncached: no-cache on every static
-// response makes testing/debugging always see current assets. See the
-// note at the top of notes/UPDATE.md about restoring real caching.
+// serveBytes serves embedded assets uncached (no-cache): tests always see
+// current assets. See notes/UPDATE.md on restoring real caching.
 func serveBytes(w http.ResponseWriter, contentType string, body []byte) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-cache")

@@ -104,9 +104,8 @@ func (e *Envelope) binaryChecksum() ([32]byte, error) {
 	return sum, nil
 }
 
-// validateChecksumFormat checks that the checksum field is non-empty,
-// has the correct length (64 hex chars), and is valid hex.
-// Returns the decoded checksum bytes on success.
+// validateChecksumFormat requires a non-empty 64-hex-char checksum,
+// returning the decoded bytes on success.
 func validateChecksumFormat(checksum string) ([32]byte, error) {
 	if checksum == "" {
 		return [32]byte{}, errors.New("envelope Checksum is empty")
@@ -173,7 +172,6 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// validateHeader checks magic, version, reserved byte, and type.
 func validateHeader(data []byte) error {
 	if len(data) < BinaryHeaderSize {
 		return fmt.Errorf("binary envelope too short: %d bytes", len(data))
@@ -193,10 +191,8 @@ func validateHeader(data []byte) error {
 	return nil
 }
 
-// validatePayloadLength checks that payload length is within
-// bounds and matches data.
-// A signed envelope carries signatureSize trailer bytes after the payload,
-// counted in the datagram length but not in payload_len.
+// validatePayloadLength checks payload bounds and length against data.
+// Signed trailer bytes count in datagram length, not payload_len.
 func validatePayloadLength(data []byte, payloadLen int) error {
 	if payloadLen > BinaryMaxPayload {
 		return fmt.Errorf("binary payload exceeds max size %d", BinaryMaxPayload)

@@ -9,10 +9,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 )
 
-// sendGoodbyes notifies every connected peer that this node is
-// shutting down, so peers drop it immediately instead of waiting for
-// the liveness timeout. The fan-out is uncapped: unlike PEERS
-// exchanges (50 addresses), every connected peer must be told.
+// sendGoodbyes notifies every connected peer of this node's shutdown,
+// uncapped: unlike PEERS (50 addresses), every connected peer must be told.
 func (s *Server) sendGoodbyes() {
 	addrs := s.connectedPeerAddrs()
 	if len(addrs) == 0 {
@@ -42,10 +40,8 @@ func (s *Server) connectedPeerAddrs() []*net.UDPAddr {
 	return addrs
 }
 
-// handleGoodbye drops the sender: it announced its own shutdown, so
-// it must not linger until the liveness timeout. The timestamp is
-// informational only (sender clock, possibly skewed) and never used
-// for ordering.
+// handleGoodbye drops the sender: it announced its shutdown, so it must
+// not linger until liveness timeout. Its timestamp is informational only.
 func (s *Server) handleGoodbye(remote *net.UDPAddr, env *envelope.Envelope) {
 	ts, err := envelope.DecodeGoodbye(env.Payload)
 	if err != nil {

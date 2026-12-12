@@ -28,8 +28,6 @@ func validateMessageContent(msg string) error {
 	return nil
 }
 
-// resolvePeerAddress parses a server string into a UDP address and returns
-// its canonical string key.
 func resolvePeerAddress(server string) (*net.UDPAddr, string, error) {
 	addr, err := resolvePeerTarget(server)
 	if err != nil {
@@ -38,8 +36,6 @@ func resolvePeerAddress(server string) (*net.UDPAddr, string, error) {
 	return addr, addr.String(), nil
 }
 
-// findOrResolvePeer looks up a peer by key, and if not found, resolves the
-// server string and looks up by the resolved key.
 func (s *Server) findOrResolvePeer(key, server string) (*peer, string, error) {
 	s.mu.RLock()
 	peer, ok := s.peers[key]
@@ -126,7 +122,6 @@ func (s *Server) markDelivered(checksum string) {
 	s.publish(EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
 }
 
-// markFailed records that retries were exhausted and publishes the failure.
 func (s *Server) markFailed(checksum string) {
 	if checksum == "" {
 		return
@@ -216,7 +211,6 @@ func (s *Server) resendValidatedEnvelope(remote *net.UDPAddr, checksum string, r
 	return nil
 }
 
-// resendOne validates and writes one stored message.
 func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 	if err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum); err != nil {
 		log.Warn("pending message invalid", "remote", remote.String(),
@@ -229,7 +223,6 @@ func (s *Server) resendOne(remote *net.UDPAddr, message store.Message) {
 	}
 }
 
-// storeIncomingMessage records an incoming message and publishes the event.
 func (s *Server) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	if env.Payload == nil || env.Sender == "" {
 		return
@@ -247,7 +240,6 @@ func (s *Server) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelop
 		env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
 }
 
-// sendMessageAck encodes and sends a MSG_ACK to the remote peer.
 func (s *Server) sendMessageAck(remote *net.UDPAddr, checksum string) error {
 	ackData, err := envelope.EncodeAck(checksum)
 	if err != nil {
@@ -256,7 +248,6 @@ func (s *Server) sendMessageAck(remote *net.UDPAddr, checksum string) error {
 	return s.sendPayload(remote, envelope.MSG_ACK, ackData)
 }
 
-// handleMsg stores the message, sends MSG_ACK, and marks delivered.
 func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
 	s.storeIncomingMessage(remote, env, data)
 	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
@@ -265,7 +256,6 @@ func (s *Server) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []b
 	s.markDelivered(env.Checksum)
 }
 
-// handleMsgAck marks the message as delivered.
 func (s *Server) handleMsgAck(env *envelope.Envelope) {
 	checksum, err := envelope.DecodeAck(env.Payload)
 	if err != nil {

@@ -50,8 +50,6 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
-// buildHandler creates the HTTP handler with static routes, API routes,
-// and middleware.
 func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 
@@ -71,9 +69,8 @@ func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs 
 	return withSecurityHeaders(handler)
 }
 
-// New builds the HTTP server. Static assets are registered by
-// registerStaticRoutes and the /api/v1 routes by registerAPIRoutes.
-// When apiOnly is true every path outside /api/ returns 404.
+// New builds the HTTP server with static and /api/v1 routes.
+// apiOnly=true makes every path outside /api/ return 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) *http.Server {
