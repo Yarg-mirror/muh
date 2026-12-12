@@ -168,7 +168,7 @@ func TestHandleHelloRepliesObservedInHelloAck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate peer identity: %v", err)
 	}
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, peerIdentity.PublicKey())
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, peerIdentity.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}

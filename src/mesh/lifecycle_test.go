@@ -24,7 +24,7 @@ func (s *peerEventSpy) hooks() Hooks {
 
 func helloPacket(t *testing.T, remote string, id *identity.Identity) (string, []byte) {
 	t.Helper()
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, id.PublicKey())
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, id.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}

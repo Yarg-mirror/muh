@@ -73,9 +73,9 @@ type NodeMode = envelope.NodeMode
 
 // Node modes advertised in the HELLO payload.
 const (
-	ModeNode     = envelope.ModeNode
-	ModeHeadless = envelope.ModeHeadless
-	ModeUnknown  = envelope.ModeUnknown
+	ModeNode     = envelope.NodeModeNode
+	ModeHeadless = envelope.NodeModeHeadless
+	ModeUnknown  = envelope.NodeModeUnknown
 )
 
 // UI event types published by the server.

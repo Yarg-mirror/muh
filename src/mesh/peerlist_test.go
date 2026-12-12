@@ -144,7 +144,7 @@ func TestServerPongPeerListGuard(t *testing.T) {
 
 	sendPong := func(count int) {
 		t.Helper()
-		payload, err := envelope.EncodePong(time.Now().UTC(), count)
+		payload, err := envelope.EncodePongObserved(time.Now().UTC(), count, "")
 		if err != nil {
 			t.Fatalf("encode pong: %v", err)
 		}

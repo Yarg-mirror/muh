@@ -61,7 +61,7 @@ func TestHelloWithInformativeIDsLearnsPeer(t *testing.T) {
 	peerID := testIdentity(t)
 	remote := mustUDPAddr(t, "127.0.0.1:9311")
 
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, peerID.PublicKey())
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, peerID.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestMessageIDsNotValidated(t *testing.T) {
 	spy := &messageSpy{}
 	srv.SetHooks(spy.hooks())
 
-	hello, err := envelope.EncodeHello(ModeNode, "bob", 0, peerID.PublicKey())
+	hello, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, peerID.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestPongSenderIDNotBoundToKey(t *testing.T) {
 	spy := &messageSpy{}
 	srv.SetHooks(spy.hooks())
 
-	hello, err := envelope.EncodeHello(ModeNode, "bob", 0, peerID.PublicKey())
+	hello, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, peerID.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestPongSenderIDNotBoundToKey(t *testing.T) {
 
 	// PONG reaches the liveness path only through its handler; the spy
 	// cannot see it, so assert the datagram is accepted by admission.
-	pong, err := envelope.EncodePong(time.Now().UTC(), 0)
+	pong, err := envelope.EncodePongObserved(time.Now().UTC(), 0, "")
 	if err != nil {
 		t.Fatalf("encode pong: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestGoodbyeWithInformativeIDsDropsPeer(t *testing.T) {
 	peerID := testIdentity(t)
 	remote := mustUDPAddr(t, "127.0.0.1:9314")
 
-	hello, err := envelope.EncodeHello(ModeNode, "bob", 0, peerID.PublicKey())
+	hello, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, peerID.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}

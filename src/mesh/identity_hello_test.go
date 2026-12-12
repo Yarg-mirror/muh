@@ -26,7 +26,7 @@ func peerPubKey(t *testing.T, srv *Server, addr string) (pub []byte, has bool, f
 
 func signedHello(t *testing.T, sender *Server, remote *net.UDPAddr, name string, pub []byte) []byte {
 	t.Helper()
-	payload, err := envelope.EncodeHello(ModeNode, name, 0, pub)
+	payload, err := envelope.EncodeHelloObserved(ModeNode, name, 0, pub, "")
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}

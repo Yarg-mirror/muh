@@ -94,7 +94,7 @@ func TestConnectBootstrap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode HELLO payload: %v", err)
 	}
-	if mode != envelope.ModeNode || name != "test" || peerCount != 1 {
+	if mode != envelope.NodeModeNode || name != "test" || peerCount != 1 {
 		t.Fatalf("HELLO payload = (%q, %q, %d), want (node, test, 1)",
 			mode, name, peerCount)
 	}

@@ -176,7 +176,7 @@ func handshakePeer(t *testing.T, meshSrv *mesh.Server, name string, peerCount in
 	if err := meshSrv.Connect(peer.address); err != nil {
 		t.Fatalf("Connect(%s): %v", peer.address, err)
 	}
-	payload, err := envelope.EncodeHello(mesh.ModeNode, name, peerCount, id.PublicKey())
+	payload, err := envelope.EncodeHelloObserved(mesh.ModeNode, name, peerCount, id.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}

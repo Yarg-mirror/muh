@@ -61,14 +61,14 @@ func TestGoldenMarshalBinary(t *testing.T) {
 }
 
 func TestGoldenPayloadCodecs(t *testing.T) {
-	hello, err := EncodeHello(ModeNode, "alice", 7, nil)
+	hello, err := EncodeHelloObserved(NodeModeNode, "alice", 7, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := hex.EncodeToString(hello); got != "00050007616c696365" {
 		t.Fatalf("EncodeHello = %s", got)
 	}
-	pong, err := EncodePong(time.Unix(1700000000, 0), 3)
+	pong, err := EncodePongObserved(time.Unix(1700000000, 0), 3, "")
 	if err != nil {
 		t.Fatal(err)
 	}

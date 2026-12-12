@@ -345,7 +345,7 @@ func TestFakeConnHelloRepliesHelloAckAndPing(t *testing.T) {
 	fc := newFakeConn()
 	srv := fakeServer(fc)
 	remote := mustUDPAddr(t, "127.0.0.1:9301")
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, nil)
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

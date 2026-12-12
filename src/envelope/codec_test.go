@@ -12,11 +12,11 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 		name      string
 		peerCount int
 	}{
-		{ModeNode, "alice", 0},
-		{ModeHeadless, strings.Repeat("a", MaxNameSize), 200},
-		{ModeNode, "", 65535},
+		{NodeModeNode, "alice", 0},
+		{NodeModeHeadless, strings.Repeat("a", MaxNameSize), 200},
+		{NodeModeNode, "", 65535},
 	} {
-		payload, err := EncodeHello(tc.mode, tc.name, tc.peerCount, nil)
+		payload, err := EncodeHelloObserved(tc.mode, tc.name, tc.peerCount, nil, "")
 		if err != nil {
 			t.Fatalf("EncodeHello(%q, %q, %d): %v",
 				tc.mode, tc.name, tc.peerCount, err)
@@ -39,23 +39,23 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 }
 
 func TestHelloPayloadErrors(t *testing.T) {
-	if _, err := EncodeHello(ModeNode, strings.Repeat("a", MaxNameSize+1), 0, nil); err == nil {
+	if _, err := EncodeHelloObserved(NodeModeNode, strings.Repeat("a", MaxNameSize+1), 0, nil, ""); err == nil {
 		t.Fatal("name above limit must not encode")
 	}
-	if _, err := EncodeHello(NodeMode(99), "alice", 0, nil); err == nil {
+	if _, err := EncodeHelloObserved(NodeMode(99), "alice", 0, nil, ""); err == nil {
 		t.Fatal("unknown mode must not encode")
 	}
-	if _, err := EncodeHello(ModeNode, "alice", -1, nil); err == nil {
+	if _, err := EncodeHelloObserved(NodeModeNode, "alice", -1, nil, ""); err == nil {
 		t.Fatal("negative peer count must not encode")
 	}
-	if _, err := EncodeHello(ModeNode, "alice", 65536, nil); err == nil {
+	if _, err := EncodeHelloObserved(NodeModeNode, "alice", 65536, nil, ""); err == nil {
 		t.Fatal("peer count above u16 must not encode")
 	}
-	if _, err := EncodeHello(ModeNode, "alice", 0, []byte{1, 2, 3}); err == nil {
+	if _, err := EncodeHelloObserved(NodeModeNode, "alice", 0, []byte{1, 2, 3}, ""); err == nil {
 		t.Fatal("short public key must not encode")
 	}
 
-	valid, err := EncodeHello(ModeNode, "alice", 1, nil)
+	valid, err := EncodeHelloObserved(NodeModeNode, "alice", 1, nil, "")
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
 	for i := range pub {
 		pub[i] = byte(i + 1)
 	}
-	payload, err := EncodeHello(ModeNode, "alice", 3, pub)
+	payload, err := EncodeHelloObserved(NodeModeNode, "alice", 3, pub, "")
 	if err != nil {
 		t.Fatalf("EncodeHello with pub: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
-	if mode != ModeNode || name != "alice" || count != 3 {
+	if mode != NodeModeNode || name != "alice" || count != 3 {
 		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
 	}
 	if string(gotPub) != string(pub) {
@@ -104,7 +104,7 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 		pub[i] = byte(i + 1)
 	}
 	const observed = "203.0.113.9:54321"
-	payload, err := EncodeHelloObserved(ModeNode, "alice", 3, pub, observed)
+	payload, err := EncodeHelloObserved(NodeModeNode, "alice", 3, pub, observed)
 	if err != nil {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
-	if mode != ModeNode || name != "alice" || count != 3 {
+	if mode != NodeModeNode || name != "alice" || count != 3 {
 		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
 	}
 	if string(gotPub) != string(pub) {
@@ -121,10 +121,10 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 	if gotObserved != observed {
 		t.Fatalf("observed = %q, want %q", gotObserved, observed)
 	}
-	if _, err := EncodeHelloObserved(ModeNode, "alice", 0, nil, observed); err == nil {
+	if _, err := EncodeHelloObserved(NodeModeNode, "alice", 0, nil, observed); err == nil {
 		t.Fatal("observed without pubkey must not encode")
 	}
-	if _, err := EncodeHelloObserved(ModeNode, "alice", 0, pub,
+	if _, err := EncodeHelloObserved(NodeModeNode, "alice", 0, pub,
 		strings.Repeat("a", MaxObservedSize+1)); err == nil {
 		t.Fatal("observed above MaxObservedSize must not encode")
 	}
@@ -165,7 +165,7 @@ func TestSignedTrailerStrippedOnUnmarshal(t *testing.T) {
 
 func TestPongPayloadRoundTrip(t *testing.T) {
 	want := time.Date(2026, 12, 5, 20, 40, 49, 431350210, time.UTC)
-	payload, err := EncodePong(want, 42)
+	payload, err := EncodePongObserved(want, 42, "")
 	if err != nil {
 		t.Fatalf("EncodePong: %v", err)
 	}

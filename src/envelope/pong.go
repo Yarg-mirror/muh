@@ -9,11 +9,6 @@ import (
 
 const pongPayloadSize = 10
 
-// EncodePong builds a PONG payload with the ping timestamp and peer count.
-func EncodePong(timestamp time.Time, peerCount int) ([]byte, error) {
-	return EncodePongObserved(timestamp, peerCount, "")
-}
-
 // EncodePongObserved builds a PONG payload with an observed-endpoint
 // suffix of at most MaxObservedSize bytes.
 func EncodePongObserved(timestamp time.Time, peerCount int, observed string) ([]byte, error) {

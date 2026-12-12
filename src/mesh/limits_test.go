@@ -115,7 +115,7 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate bob identity: %v", err)
 	}
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, bobID.PublicKey())
+	payload, err := envelope.EncodeHelloObserved(ModeNode, "bob", 0, bobID.PublicKey(), "")
 	if err != nil {
 		t.Fatalf("encode HELLO: %v", err)
 	}
