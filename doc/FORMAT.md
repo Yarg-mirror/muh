@@ -257,7 +257,7 @@ inclus dans les tailles ci-dessous.
 | `HELLO` minimal (nom vide + clé) | 202 |
 | `MSG` minimal | 167 |
 | `MSG` maximal | 1252 |
-| `PEERS`/`PEERS_ACK` max (50 IPv6) | 1055 |
+| `PEERS`/`PEERS_ACK` max (50 IPv6) | 1119 |
 | Paquet IPv6 sur wire | 1300 |
 | Paquet IPv4 sur wire | 1280 |
 
