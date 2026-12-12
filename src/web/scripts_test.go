@@ -242,7 +242,7 @@ func TestWebLogsScriptUsesEventStream(t *testing.T) {
 	webServer.Handler.ServeHTTP(rec, req)
 	body += rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
-		!strings.Contains(body, "log: function (entry)") {
+		!strings.Contains(body, "log: (entry)") {
 		t.Fatalf("uchat.js missing logs SSE client code")
 	}
 }
