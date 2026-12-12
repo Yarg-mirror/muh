@@ -238,6 +238,12 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, "border-radius: 4px") {
 		t.Fatal("uchat.css missing rectangular button radius")
 	}
+	if !strings.Contains(body, ".peer-dot.offline") {
+		t.Fatal("uchat.css missing offline presence dot")
+	}
+	if !strings.Contains(body, ".peer-fingerprint") {
+		t.Fatal("uchat.css missing fingerprint line style")
+	}
 }
 
 func TestWebPeersPageStatus(t *testing.T) {

@@ -53,3 +53,49 @@ func TestUpsertContactInsertsAndUpdatesPubkeyPreservingNameLastSeen(t *testing.T
 		t.Fatalf("updated lastseen = %q, want preserved %q", updated.LastSeen, first.LastSeen)
 	}
 }
+
+func TestContactsListsStoredContactsByID(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer messageStore.Close()
+
+	empty, err := messageStore.Contacts()
+	if err != nil {
+		t.Fatalf("failed to list contacts: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("empty contacts = %v, want none", empty)
+	}
+
+	second := store.Contact{
+		ID:       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Nickname: "bee",
+		Pubkey:   "cHViLWtleS1i",
+	}
+	first := store.Contact{
+		ID:       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Name:     "alice",
+		Pubkey:   "cHViLWtleS1h",
+		LastSeen: "2026-12-12T10:00:00Z",
+	}
+	for _, contact := range []store.Contact{second, first} {
+		if _, err := messageStore.UpsertContact(contact); err != nil {
+			t.Fatalf("failed to upsert contact: %v", err)
+		}
+	}
+	contacts, err := messageStore.Contacts()
+	if err != nil {
+		t.Fatalf("failed to list contacts: %v", err)
+	}
+	if len(contacts) != 2 {
+		t.Fatalf("contacts = %v, want 2 entries", contacts)
+	}
+	if contacts[0] != first {
+		t.Fatalf("first contact = %+v, want %+v", contacts[0], first)
+	}
+	if contacts[1] != second {
+		t.Fatalf("second contact = %+v, want %+v", contacts[1], second)
+	}
+}

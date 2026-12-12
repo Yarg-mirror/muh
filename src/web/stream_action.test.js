@@ -64,9 +64,9 @@ const fakeClearTimeout = () => {};
 
 const factory = new Function(
   'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
-  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
 );
-const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState } =
+const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName } =
   factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
 
 // --- streamAction decision table ------------------------------------------
@@ -179,3 +179,25 @@ assert.strictEqual(messageMatchesPeer({ sender: 'anyone' }, null), true, 'null p
 assert.strictEqual(messageMatchesPeer({ sender: 'bob' }, bob), true, 'sender name matches');
 assert.strictEqual(messageMatchesPeer({ recipient: '1.2.3.4:5' }, bob), true, 'recipient address matches');
 assert.strictEqual(messageMatchesPeer({ sender: 'carol', recipient: 'dave' }, bob), false, 'unrelated message filtered out');
+
+// --- contactViews -----------------------------------------------------------
+
+const views = contactViews(
+  [
+    { id: 'bb', name: 'bob', nickname: '', pubkey: 'p2', lastseen: '' },
+    { id: 'aa', name: 'alice', nickname: 'ally', pubkey: 'p1', lastseen: '' },
+    { id: 'cc', name: '', nickname: '', pubkey: 'p3', lastseen: '' },
+  ],
+  [{ id: 'bb', name: 'bob', address: '127.0.0.1:35022', latency: '2 ms' }]
+);
+assert.strictEqual(views.length, 3, 'one view per contact');
+assert.strictEqual(views[0].id, 'aa', 'sorted by display name: ally first');
+assert.strictEqual(displayContactName(views[0]), 'ally', 'nickname wins over name');
+assert.strictEqual(views[0].present, false, 'no connected peer means absent');
+assert.strictEqual(views[1].id, 'bb');
+assert.strictEqual(displayContactName(views[1]), 'bob', 'name when no nickname');
+assert.strictEqual(views[1].present, true, 'connected peer marks presence');
+assert.strictEqual(views[1].address, '127.0.0.1:35022', 'presence carries peer address');
+assert.strictEqual(views[1].latency, '2 ms', 'presence carries peer latency');
+assert.strictEqual(displayContactName(views[2]), 'cc', 'fingerprint fallback without names');
+assert.deepStrictEqual(contactViews(null, null), [], 'null inputs give no views');

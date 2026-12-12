@@ -137,6 +137,43 @@ func TestWebAPIContactRejectsInvalidPubkey(t *testing.T) {
 	}
 }
 
+func TestWebAPIContactsListsStoredContacts(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/contacts", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("contacts status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("empty contacts = %q, want []", rec.Body.String())
+	}
+
+	want := store.Contact{
+		ID:       "00112233445566778899aabbccddeeff",
+		Nickname: "bobby",
+		Pubkey:   "cHViLWtleS1vbmU=",
+	}
+	if _, err := messageStore.UpsertContact(want); err != nil {
+		t.Fatalf("upsert contact: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/contacts", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("contacts status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var contacts []store.Contact
+	if err := json.Unmarshal(rec.Body.Bytes(), &contacts); err != nil {
+		t.Fatalf("decode contacts: %v", err)
+	}
+	if len(contacts) != 1 || contacts[0] != want {
+		t.Fatalf("contacts = %+v, want [%+v]", contacts, want)
+	}
+}
+
 func TestWebAPIMessages(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
