@@ -53,14 +53,17 @@ func TestSendMsgRejectsEnvelopeTooLarge(t *testing.T) {
 }
 
 func TestSendMsgSignedSizeBoundary(t *testing.T) {
-	aliceMesh, alice := newServiceNode(t, "alice", nil)
-	bravoMesh, _ := newServiceNode(t, "bravo", nil)
+	aliceStore := openEmissionStore(t, "alice.db")
+	bravoStore := openEmissionStore(t, "bravo.db")
+	aliceMesh, alice := newServiceNode(t, "alice", aliceStore)
+	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
 	go aliceMesh.Serve()
 	go bravoMesh.Serve()
 	if err := aliceMesh.Connect(ipv4Address(bravoMesh)); err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	broAddr := waitPeerInfo(t, aliceMesh, "bravo").Address
+	seedContact(t, aliceStore, mesh.FingerprintHex(bravoMesh.OwnPublicKey()), "accepted")
 
 	if err := alice.SendMsg(broAddr, strings.Repeat("a", 1086)); err != nil {
 		t.Fatalf("1086-byte message must fit a signed envelope: %v", err)

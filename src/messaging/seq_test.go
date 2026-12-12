@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -32,6 +33,7 @@ func TestSendMsgAssignsIncrementingSeqPerRecipient(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	waitPeerInfo(t, alphaMesh, "bravo")
+	seedContact(t, alphaStore, mesh.FingerprintHex(bravoMesh.OwnPublicKey()), "accepted")
 
 	for _, text := range []string{"first", "second"} {
 		if err := alpha.SendMsg(addr, text); err != nil {

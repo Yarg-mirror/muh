@@ -1,11 +1,10 @@
 package mesh
 
 import (
+	"crypto/ed25519"
 	"net"
 	"testing"
 	"time"
-
-	"crypto/ed25519"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
 )
@@ -73,4 +72,34 @@ func TestRejectTriggersHelloReconnect(t *testing.T) {
 
 	waitPeerName(t, bravo, "alpha")
 	waitPeerName(t, alpha, "bravo")
+}
+
+// TestRejectUnknownSenderSendsNoHello verifies that a storeless node's
+// REJECT (code 2) does not make the sender re-announce itself: its
+// messages to that peer are refused, a HELLO would only loop.
+func TestRejectUnknownSenderSendsNoHello(t *testing.T) {
+	alpha, err := New(0, "alpha", ModeNode)
+	if err != nil {
+		t.Fatalf("New alpha failed: %v", err)
+	}
+	defer alpha.Close()
+
+	listener, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	bravoAddr := listener.LocalAddr().(*net.UDPAddr)
+	seedKnownPeer(t, alpha, bravoAddr, alpha.identity.PublicKey())
+
+	alpha.handleReject(bravoAddr, envelope.RejectUnknownSender)
+
+	deadline := time.Now().Add(300 * time.Millisecond)
+	if err := listener.SetReadDeadline(deadline); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	buffer := make([]byte, 2048)
+	if _, _, err := listener.ReadFromUDP(buffer); err == nil {
+		t.Fatalf("alpha sent a datagram after REJECT unknown_sender, want none")
+	}
 }

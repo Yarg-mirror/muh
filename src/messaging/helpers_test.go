@@ -105,7 +105,8 @@ func bareService(fc *fakeConn, st Store, sink mesh.EventSink) *Service {
 }
 
 // newServiceNode starts a real mesh server and plugs a messaging service
-// into it.
+// into it. A store implementing ContactStore is wired as both stores,
+// like production; other stores keep the contact gate disabled.
 func newServiceNode(t *testing.T, name string, st Store) (*mesh.Server, *Service) {
 	t.Helper()
 	meshSrv, err := mesh.New(0, name, mesh.ModeNode)
@@ -113,7 +114,18 @@ func newServiceNode(t *testing.T, name string, st Store) (*mesh.Server, *Service
 		t.Fatalf("create mesh node %s: %v", name, err)
 	}
 	t.Cleanup(func() { meshSrv.Close() })
-	return meshSrv, New(meshSrv, st, nil)
+	contacts, _ := st.(ContactStore)
+	return meshSrv, New(meshSrv, st, contacts)
+}
+
+// seedContact inserts a contact row in the given state, for tests that
+// exercise the emission gate.
+func seedContact(t *testing.T, contacts ContactStore, contactID, state string) {
+	t.Helper()
+	contact := store.Contact{ID: contactID, Name: contactID, State: state}
+	if _, err := contacts.UpsertContact(contact); err != nil {
+		t.Fatalf("seed contact %s: %v", contactID, err)
+	}
 }
 
 // forgedPeer is a raw UDP peer with its own identity, signing every

@@ -36,6 +36,7 @@ func TestSendByFingerprintStoresKeyIDs(t *testing.T) {
 	waitPeerInfo(t, alphaMesh, "bravo")
 
 	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	seedContact(t, alphaStore, bravoFingerprint, "accepted")
 	if err := alpha.SendMsg(bravoFingerprint, "by fingerprint"); err != nil {
 		t.Fatalf("SendMsg(fingerprint): %v", err)
 	}
