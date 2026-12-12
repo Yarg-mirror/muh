@@ -151,3 +151,102 @@ func TestContactOfferRefusedStaysDeletedOnReplay(t *testing.T) {
 		t.Fatalf("bob contact after replay: found=%v err=%v", found, err)
 	}
 }
+
+func markPeerHeadless(t *testing.T, srv *Server, peerName string) {
+	t.Helper()
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for _, knownPeer := range srv.peers {
+		if knownPeer.name == peerName {
+			knownPeer.mode = ModeHeadless
+			return
+		}
+	}
+	t.Fatalf("peer %q not found on server", peerName)
+}
+
+func peerAddress(t *testing.T, srv *Server, peerName string) *net.UDPAddr {
+	t.Helper()
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	for _, knownPeer := range srv.peers {
+		if knownPeer.name == peerName {
+			return knownPeer.addr
+		}
+	}
+	t.Fatalf("peer %q not found on server", peerName)
+	return nil
+}
+
+func TestOfferContactToHeadlessPeerDropsRowWithoutSending(t *testing.T) {
+	pair := newContactPair(t)
+	seedCandidate(t, pair.aliceStore, bobPublicKeyFromContacts(t, pair), "bob")
+	markPeerHeadless(t, pair.alice, "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice offer to headless peer: %v", err)
+	}
+	if _, found, err := pair.aliceStore.GetContact(pair.bobIDHex); err != nil || found {
+		t.Fatalf("alice contact after headless offer: found=%v err=%v, want deleted", found, err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
+		t.Fatalf("bob received offer meant for headless peer: found=%v err=%v", found, err)
+	}
+}
+
+func TestHandshakeOfferToHeadlessPeerDropsRow(t *testing.T) {
+	pair := newContactPair(t)
+	seedCandidate(t, pair.aliceStore, bobPublicKeyFromContacts(t, pair), "bob")
+	markPeerHeadless(t, pair.alice, "bob")
+	pair.alice.maybeOfferContact(peerAddress(t, pair.alice, "bob"))
+	if _, found, err := pair.aliceStore.GetContact(pair.bobIDHex); err != nil || found {
+		t.Fatalf("alice contact after headless handshake: found=%v err=%v, want deleted", found, err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
+		t.Fatalf("bob received offer at handshake: found=%v err=%v", found, err)
+	}
+}
+
+func TestHeadlessPeerGuardKeepsAcceptedContact(t *testing.T) {
+	pair := newContactPair(t)
+	accepted := store.Contact{
+		ID:     pair.bobIDHex,
+		Name:   "bob",
+		Pubkey: base64.StdEncoding.EncodeToString(bobPublicKeyFromContacts(t, pair)),
+		State:  store.ContactStateAccepted,
+	}
+	if _, err := pair.aliceStore.UpsertContact(accepted); err != nil {
+		t.Fatalf("seed accepted contact: %v", err)
+	}
+	markPeerHeadless(t, pair.alice, "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice offer to accepted headless peer: %v", err)
+	}
+	stored, found, err := pair.aliceStore.GetContact(pair.bobIDHex)
+	if err != nil || !found || stored.State != store.ContactStateAccepted {
+		t.Fatalf("accepted contact = %+v found=%v err=%v, want preserved accepted", stored, found, err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
+		t.Fatalf("bob received offer for accepted contact: found=%v err=%v", found, err)
+	}
+}
+
+func TestOfferContactSelfSilentlyIgnored(t *testing.T) {
+	pair := newContactPair(t)
+	selfContact := store.Contact{
+		ID:    pair.aliceIDHex,
+		Name:  "alice",
+		State: store.ContactStateCandidate,
+	}
+	if _, err := pair.aliceStore.UpsertContact(selfContact); err != nil {
+		t.Fatalf("seed self contact: %v", err)
+	}
+	if err := pair.alice.OfferContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("alice offer to self: %v", err)
+	}
+	if _, found, err := pair.aliceStore.GetContact(pair.aliceIDHex); err != nil || found {
+		t.Fatalf("self contact after offer: found=%v err=%v, want deleted", found, err)
+	}
+}

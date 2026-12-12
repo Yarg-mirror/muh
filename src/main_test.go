@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,8 +16,10 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/store"
 )
 
 func TestRunRejectsHeadlessWithAPIMode(t *testing.T) {
@@ -269,6 +272,40 @@ func TestWaitForShutdownClosesUDPServer(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("child did not exit after SIGTERM")
+	}
+}
+
+func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store) *server.Server {
+	t.Helper()
+	nodeIdentity, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate node identity: %v", err)
+	}
+	cfg := config{port: 0, name: "endpointtest", headless: headless}
+	udpServer, _, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
+	if err != nil {
+		t.Fatalf("init endpoints (headless=%v): %v", headless, err)
+	}
+	t.Cleanup(func() { udpServer.Close() })
+	return udpServer
+}
+
+func TestInitUDPEndpointsHeadlessSkipsContactStore(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "endpoints.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { messageStore.Close() })
+
+	headlessServer := initEndpointsForMode(t, true, messageStore)
+	err = headlessServer.OfferContact("00112233445566778899aabbccddeeff")
+	if !errors.Is(err, server.ErrContactStoreUnavailable) {
+		t.Fatalf("headless OfferContact error = %v, want ErrContactStoreUnavailable", err)
+	}
+	normalServer := initEndpointsForMode(t, false, messageStore)
+	err = normalServer.OfferContact("00112233445566778899aabbccddeeff")
+	if !errors.Is(err, server.ErrContactNotFound) {
+		t.Fatalf("normal OfferContact error = %v, want ErrContactNotFound", err)
 	}
 }
 
