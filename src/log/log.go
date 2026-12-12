@@ -124,9 +124,3 @@ func Grave(msg string, args ...any) {
 	slog.Log(context.Background(), LevelGrave, msg, args...)
 	os.Exit(1)
 }
-
-// Grave logs at LevelGrave and exits with status 1. It never returns.
-func (l *Logger) Grave(msg string, args ...any) {
-	l.Log(context.Background(), LevelGrave, msg, args...)
-	os.Exit(1)
-}

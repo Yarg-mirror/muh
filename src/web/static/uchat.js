@@ -9,7 +9,6 @@ const MAX_EVENTS = 80; // mirrors server log history size
 
 // EventSource readyState values, compared numerically so the resume
 // decision stays testable without a DOM (see streamAction tests).
-const STREAM_CONNECTING = 0;
 const STREAM_OPEN = 1;
 const STREAM_CLOSED = 2;
 

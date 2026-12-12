@@ -504,7 +504,7 @@ async function testContactsHelpers() {
   assert.strictEqual(api.contactTitle({ name: 'bob', id: 'fp1' }), 'bob');
   assert.strictEqual(api.contactTitle({ id: 'fp1' }), 'fp1');
   const demande = api.renderDemande({ seq: 7, message: 'hello' });
-  assert.strictEqual(demande.className, 'demande-item');
+  assert.strictEqual(demande.className, '');
   assert.strictEqual(demande.children[0].className, 'demande-seq');
   assert.strictEqual(demande.children[0].textContent, '#7');
   assert.strictEqual(demande.textContent, '#7 hello');

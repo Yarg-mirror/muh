@@ -40,7 +40,6 @@ async function runContactAction(actionName, contactID) {
 
 function renderDemande(message) {
   const item = document.createElement('li');
-  item.className = 'demande-item';
   const seq = document.createElement('span');
   seq.className = 'demande-seq';
   seq.textContent = '#' + (message.seq || 0);
