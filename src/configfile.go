@@ -301,11 +301,7 @@ func parseWithDefaults(args []string, defaults config, configPath, exeDir string
 	if err != nil {
 		return config{}, err
 	}
-	merged := withDefaults(built, exeDir, exeOK)
-	if err := validateConfig(merged); err != nil {
-		return config{}, err
-	}
-	return merged, nil
+	return finalizeConfig(built, exeDir, exeOK)
 }
 
 func resolveConfigSelection(args []string) (string, bool, error) {

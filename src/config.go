@@ -164,6 +164,19 @@ func executableDir() (string, bool) {
 	return filepath.Dir(exePath), true
 }
 
+// finalizeConfig is the single config construction point: computed
+// defaults first, then validation. It is idempotent, so calling it
+// on an already-finalized config (parse then run) is a no-op
+// beyond revalidation. It deliberately does not fill logLevel:
+// an empty level stays invalid (fail-fast, see ValidLevelName).
+func finalizeConfig(cfg config, exeDir string, exeOK bool) (config, error) {
+	merged := withDefaults(cfg, exeDir, exeOK)
+	if err := validateConfig(merged); err != nil {
+		return config{}, err
+	}
+	return merged, nil
+}
+
 func withDefaults(cfg config, exeDir string, exeOK bool) config {
 	if cfg.pingInterval < pingMinimalInterval {
 		cfg.pingInterval = pingMinimalInterval

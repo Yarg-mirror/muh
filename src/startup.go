@@ -13,9 +13,12 @@ import (
 )
 
 func run(cfg config, logStore *log.Store) error {
-	if err := validateConfig(cfg); err != nil {
+	exeDir, exeOK := executableDir()
+	finalized, err := finalizeConfig(cfg, exeDir, exeOK)
+	if err != nil {
 		return err
 	}
+	cfg = finalized
 	messageStore, broker, nodeIdentity, err := initNodeServices(cfg)
 	if err != nil {
 		return err
