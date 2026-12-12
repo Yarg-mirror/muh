@@ -4,10 +4,10 @@
 //
 //   node src/web/stream_action.test.js
 //
-// uchat.js is evaluated from the slice between the shared constants and
-// the first page IIFE, with DOM/EventSource/timer stubs. The raw file
-// carries {{...}} inject placeholders inside the chat IIFE only, which
-// the slice excludes.
+// uchat.js holds only the shared helpers (page IIFEs live in chat.js,
+// logs.js, peers.js); it is evaluated from the shared constants on,
+// with DOM/EventSource/timer stubs. Its raw form has no {{...}}
+// placeholders (only chat.js does, injected by the Go server).
 'use strict';
 
 const fs = require('fs');
@@ -16,9 +16,8 @@ const assert = require('assert');
 
 const source = fs.readFileSync(path.join(__dirname, 'static', 'uchat.js'), 'utf8');
 const start = source.indexOf('const PAGE_SIZE');
-const end = source.indexOf('(function initChat()');
-assert.ok(start >= 0 && end > start, 'could not slice stream helpers from uchat.js');
-const slice = source.slice(start, end);
+assert.ok(start >= 0, 'could not slice stream helpers from uchat.js');
+const slice = source.slice(start);
 
 // --- stubs ---------------------------------------------------------------
 

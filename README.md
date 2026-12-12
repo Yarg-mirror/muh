@@ -42,7 +42,8 @@ rouge : retry abandonné.
 
 Pages embarquées : `/` chat, `/peers.html` pairs, `/logs.html` logs,
 `/docs.html` documentation de l’API (en français uniquement). Assets :
-`/uchat.css`, `/uchat.js`, `/i18n.js`. L’interface est en anglais par
+`/uchat.css`, `/uchat.js`, `/chat.js`, `/logs.js`, `/peers.js`, `/i18n.js`.
+L’interface est en anglais par
 défaut, traduite en français selon la langue du navigateur
 (`src/web/static/i18n.js`).
 

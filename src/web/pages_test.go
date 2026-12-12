@@ -121,7 +121,7 @@ func TestWebAPIOnly(t *testing.T) {
 	defer messageStore.Close()
 
 	for _, path := range []string{
-		"/", "/uchat.js", "/i18n.js", "/logs.js",
+		"/", "/uchat.js", "/chat.js", "/peers.js", "/i18n.js", "/logs.js",
 		"/logs.html", "/docs.html", "/uchat.css", "/peers.html",
 		"/api", "/api/v1/unknown",
 	} {
@@ -318,7 +318,7 @@ func TestWebPagesServeFaviconLink(t *testing.T) {
 func TestWebStaticAssetsServedNoCache(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
-	for _, path := range []string{"/", "/uchat.css", "/uchat.js", "/i18n.js", "/logs.html", "/docs.html", "/peers.html"} {
+	for _, path := range []string{"/", "/uchat.css", "/uchat.js", "/chat.js", "/logs.js", "/peers.js", "/i18n.js", "/logs.html", "/docs.html", "/peers.html"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		webServer.Handler.ServeHTTP(rec, req)

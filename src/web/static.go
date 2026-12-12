@@ -24,6 +24,15 @@ var uchatCSS []byte
 //go:embed static/uchat.js
 var uchatJSRaw []byte
 
+//go:embed static/chat.js
+var chatJSRaw []byte
+
+//go:embed static/logs.js
+var logsJS []byte
+
+//go:embed static/peers.js
+var peersJS []byte
+
 //go:embed static/i18n.js
 var i18nJS []byte
 
@@ -70,6 +79,7 @@ type staticFiles struct {
 	indexHTML []byte
 	docsHTML  []byte
 	js        []byte
+	chatJS    []byte
 }
 
 // registerStaticRoutes registers static file and UI routes on the given mux.
@@ -78,10 +88,14 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 		indexHTML: inject(indexHTMLRaw, name),
 		docsHTML:  inject(docsHTMLRaw, ""),
 		js:        inject(uchatJSRaw, ""),
+		chatJS:    inject(chatJSRaw, ""),
 	}
 	mux.HandleFunc("/", files.serveIndex)
 	mux.HandleFunc("/uchat.css", serveCSS)
 	mux.HandleFunc("/uchat.js", files.serveJS)
+	mux.HandleFunc("/chat.js", files.serveChatJS)
+	mux.HandleFunc("/logs.js", serveLogsJS)
+	mux.HandleFunc("/peers.js", servePeersJS)
 	mux.HandleFunc("/i18n.js", serveI18n)
 	mux.HandleFunc("/logs.html", serveLogs)
 	mux.HandleFunc("/docs.html", files.serveDocs)
@@ -113,6 +127,19 @@ func serveCSS(w http.ResponseWriter, _ *http.Request) {
 
 func (files staticFiles) serveJS(w http.ResponseWriter, _ *http.Request) {
 	serveBytes(w, "application/javascript; charset=utf-8", files.js)
+}
+
+func (files staticFiles) serveChatJS(w http.ResponseWriter, _ *http.Request) {
+	serveBytes(w, "application/javascript; charset=utf-8", files.chatJS)
+}
+
+// logs.js and peers.js have no inject placeholders, raw bytes are final.
+func serveLogsJS(w http.ResponseWriter, _ *http.Request) {
+	serveBytes(w, "application/javascript; charset=utf-8", logsJS)
+}
+
+func servePeersJS(w http.ResponseWriter, _ *http.Request) {
+	serveBytes(w, "application/javascript; charset=utf-8", peersJS)
 }
 
 func serveI18n(w http.ResponseWriter, _ *http.Request) {

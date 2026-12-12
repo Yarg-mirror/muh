@@ -11,20 +11,20 @@ func TestWebLogsScript(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/logs.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
+		t.Fatalf("logs.js status: got %d, want 200", rec.Code)
 	}
 	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/javascript") {
-		t.Fatalf("uchat.js content-type: got %q", contentType)
+		t.Fatalf("logs.js content-type: got %q", contentType)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `t('logs.count'`) ||
 		!strings.Contains(body, `getElementById('refresh')`) {
-		t.Fatalf("uchat.js missing expected logs client code")
+		t.Fatalf("logs.js missing expected logs client code")
 	}
 }
 
@@ -61,6 +61,13 @@ func TestWebChatScriptUsesEventStream(t *testing.T) {
 		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
+	req = httptest.NewRequest(http.MethodGet, "/chat.js", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("chat.js status: got %d, want 200", rec.Code)
+	}
+	body += rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
 		!strings.Contains(body, "message: function (message)") ||
 		!strings.Contains(body, "message_ack: function (ack)") ||
@@ -78,7 +85,7 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/chat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
@@ -90,7 +97,7 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 		"loadMessages()",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("uchat.js missing %q", want)
+			t.Fatalf("chat.js missing %q", want)
 		}
 	}
 }
@@ -99,7 +106,7 @@ func TestWebChatScriptMarksOutgoingMessages(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/chat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
@@ -109,7 +116,7 @@ func TestWebChatScriptMarksOutgoingMessages(t *testing.T) {
 		"'msg outgoing'",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("uchat.js missing %q", want)
+			t.Fatalf("chat.js missing %q", want)
 		}
 	}
 }
@@ -118,7 +125,7 @@ func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/chat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
@@ -128,7 +135,7 @@ func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
 		"message.sender + ' → ' + message.recipient",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("uchat.js missing %q", want)
+			t.Fatalf("chat.js missing %q", want)
 		}
 	}
 }
@@ -142,6 +149,10 @@ func TestWebChatScriptShowsRetryStates(t *testing.T) {
 	webServer.Handler.ServeHTTP(rec, req)
 
 	body := rec.Body.String()
+	req = httptest.NewRequest(http.MethodGet, "/chat.js", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	body += rec.Body.String()
 	for _, want := range []string{
 		"function deliveryState",
 		"'retrying'",
@@ -160,7 +171,7 @@ func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/chat.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
@@ -172,7 +183,7 @@ func TestWebChatScriptFormatsSentAndReceivedTimes(t *testing.T) {
 		"message.received_at",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("uchat.js missing %q", want)
+			t.Fatalf("chat.js missing %q", want)
 		}
 	}
 }
@@ -181,7 +192,7 @@ func TestWebPeersScriptShowsStreamStatus(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/uchat.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/peers.js", nil)
 	rec := httptest.NewRecorder()
 	webServer.Handler.ServeHTTP(rec, req)
 
@@ -190,7 +201,7 @@ func TestWebPeersScriptShowsStreamStatus(t *testing.T) {
 		"peers.live", "peers.stream_lost", "peers.load_failed",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("uchat.js missing %q", want)
+			t.Fatalf("peers.js missing %q", want)
 		}
 	}
 }
@@ -207,6 +218,10 @@ func TestWebLogsScriptUsesEventStream(t *testing.T) {
 		t.Fatalf("uchat.js status: got %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
+	req = httptest.NewRequest(http.MethodGet, "/logs.js", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	body += rec.Body.String()
 	if !strings.Contains(body, "new EventSource('/api/v1/events')") ||
 		!strings.Contains(body, "log: function (entry)") {
 		t.Fatalf("uchat.js missing logs SSE client code")
