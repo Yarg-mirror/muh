@@ -56,9 +56,7 @@ function setStreamDot(connected) {
   dot.setAttribute('aria-label', text);
 }
 
-(function initPeers() {
-  if (!document.getElementById('peers-table')) return;
-
+function loadPeers() {
   fetch('/api/v1/peers')
     .then(response => response.json())
     .then(peers => renderPeers(peers))
@@ -71,6 +69,12 @@ function setStreamDot(connected) {
         'error'
       );
     });
+}
+
+(function initPeers() {
+  if (!document.getElementById('peers-table')) return;
+
+  loadPeers();
 
   // Live updates: the server sends named SSE events, not default ones.
 

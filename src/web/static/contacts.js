@@ -48,23 +48,31 @@ function renderDemande(message) {
   item.appendChild(document.createTextNode(' ' + message.message));
   return item;
 }
+async function fetchDemandes(contact) {
+  const response = await fetch('/api/v1/contact/' + contact.id + '/limbo-messages');
+  if (!response.ok) throw new Error(await response.text());
+  return await response.json();
+}
+
+function renderDemandesList(messages) {
+  const list = document.createElement('ul');
+  list.className = 'demandes';
+  for (const message of messages) list.appendChild(renderDemande(message));
+  if (messages.length === 0) {
+    const empty = document.createElement('li');
+    empty.textContent = t('contacts.no_demandes', 'No withheld messages.');
+    list.appendChild(empty);
+  }
+  return list;
+}
+
 async function loadDemandes(contact, box) {
   const heading = document.createElement('h3');
   heading.textContent = t('contacts.demandes', 'Requests');
   box.appendChild(heading);
   try {
-    const response = await fetch('/api/v1/contact/' + contact.id + '/limbo-messages');
-    if (!response.ok) throw new Error(await response.text());
-    const messages = await response.json();
-    const list = document.createElement('ul');
-    list.className = 'demandes';
-    for (const message of messages) list.appendChild(renderDemande(message));
-    if (messages.length === 0) {
-      const empty = document.createElement('li');
-      empty.textContent = t('contacts.no_demandes', 'No withheld messages.');
-      list.appendChild(empty);
-    }
-    box.appendChild(list);
+    const messages = await fetchDemandes(contact);
+    box.appendChild(renderDemandesList(messages));
   } catch (err) {
     setStatus(t('contacts.load_failed', 'Failed to load requests: {error}', { error: String(err.message || err) }), 'error');
   }

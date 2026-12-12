@@ -120,20 +120,23 @@ function t(key, fallback, vars) {
   return text;
 }
 
-function applyTranslations() {
+const TRANSLATED_ATTRIBUTES = [
+  ['placeholder', 'data-i18n-placeholder'],
+  ['title', 'data-i18n-title'],
+  ['aria-label', 'data-i18n-aria-label'],
+];
+
+function translateTextElements() {
   for (const element of document.querySelectorAll('[data-i18n]')) {
     const value = dict[element.getAttribute('data-i18n')];
     if (value !== undefined) {
       element.textContent = value;
     }
   }
+}
 
-  const attributes = [
-    ['placeholder', 'data-i18n-placeholder'],
-    ['title', 'data-i18n-title'],
-    ['aria-label', 'data-i18n-aria-label'],
-  ];
-  for (const [attribute, dataAttribute] of attributes) {
+function translateAttributes() {
+  for (const [attribute, dataAttribute] of TRANSLATED_ATTRIBUTES) {
     for (const element of document.querySelectorAll(`[${dataAttribute}]`)) {
       const value = dict[element.getAttribute(dataAttribute)];
       if (value !== undefined) {
@@ -141,7 +144,11 @@ function applyTranslations() {
       }
     }
   }
+}
 
+function applyTranslations() {
+  translateTextElements();
+  translateAttributes();
   document.documentElement.lang = activeLanguage;
 }
 
