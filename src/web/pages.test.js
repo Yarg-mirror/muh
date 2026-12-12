@@ -543,10 +543,103 @@ async function testContactsHelpers() {
   assert.strictEqual(listEl.children[0].children[0].textContent, 'bob');
   assert.strictEqual(listEl.children[0].children[1].textContent, 'fp-bob · accepted');
 }
-(async function runHelpers() {
+async function testPeersPage() {
+  const env = makeEnv();
+  const table = env.add('peers-table', 'table');
+  const tbody = new FakeElement('tbody');
+  table.appendChild(tbody);
+  const statusEl = env.add('status', 'span');
+  const dot = env.add('stream-dot', 'span');
+  env.route('/api/v1/peers', { body: [
+    { address: '127.0.0.1:3456', name: 'bob', mode: 'person', peer_count: 2, latency: '3 ms' },
+    { address: '127.0.0.1:3457', name: 'hub', mode: 'headless', peer_count: 5, latency: '9 ms' },
+  ] });
+  loadPage(env, 'peers.js', []);
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/peers').length, 1);
+  assert.strictEqual(tbody.rows.length, 2);
+  assert.deepStrictEqual(tbody.rows[0].cells.map((cell) => cell.textContent), ['127.0.0.1:3456', 'bob', 'person', '2', '3 ms']);
+  assert.strictEqual(tbody.rows[1].cells[2].textContent, 'server');
+  assert.strictEqual(env.eventSources.length, 1);
+  const source = env.eventSources[0];
+  assert.strictEqual(source.url, '/api/v1/events');
+  source.open();
+  assert.strictEqual(dot.className, 'status-dot ok');
+  source.emit('peer', { address: '127.0.0.1:3456', name: 'bob2', mode: 'person', peer_count: 7, latency: '4 ms' });
+  assert.strictEqual(tbody.rows.length, 2);
+  assert.strictEqual(tbody.rows[0].cells[1].textContent, 'bob2');
+  assert.strictEqual(tbody.rows[0].cells[3].textContent, '7');
+  source.emit('peer', { address: '127.0.0.1:9999', name: 'new', mode: 'person', peer_count: 0, latency: '' });
+  assert.strictEqual(tbody.rows.length, 3);
+  assert.strictEqual(tbody.rows[2].cells[4].textContent, '-');
+  source.emit('peers', [{ address: '127.0.0.1:1111', name: 'solo', mode: 'person', peer_count: 1, latency: '1 ms' }]);
+  assert.strictEqual(tbody.rows.length, 1);
+  assert.strictEqual(tbody.rows[0].cells[1].textContent, 'solo');
+  source.fail();
+  assert.strictEqual(dot.className, 'status-dot error');
+  assert.ok(statusEl.textContent === '' || statusEl.className === '');
+}
+async function testPeersPageErrors() {
+  const env = makeEnv();
+  env.add('peers-table', 'table');
+  const statusEl = env.add('status', 'span');
+  env.route('/api/v1/peers', { reject: new Error('network down') });
+  loadPage(env, 'peers.js', []);
+  await flush();
+  assert.strictEqual(env.consoleErrors.length, 1);
+  assert.ok(statusEl.textContent.includes('Failed to load peers: network down'));
+  assert.strictEqual(statusEl.className, 'status error');
+  const guardEnv = makeEnv();
+  loadPage(guardEnv, 'peers.js', []);
+  await flush();
+  assert.strictEqual(guardEnv.fetchCalls.length, 0);
+  assert.strictEqual(guardEnv.eventSources.length, 0);
+}
+async function testContactsPage() {
+  const env = makeEnv();
+  const listEl = env.add('contacts-list', 'div');
+  env.add('status', 'span');
+  env.route('/api/v1/contacts', { body: [
+    { id: 'fp-bob', name: 'bob', state: 'accepted' },
+    { id: 'fp-carol', name: 'carol', state: 'incoming' },
+  ] });
+  env.route('/api/v1/contact/fp-carol/limbo-messages', { body: [{ seq: 1, message: 'hi carol' }] });
+  env.route('/api/v1/contact/fp-carol/accept', { body: {} });
+  loadPage(env, 'contacts.js', []);
+  await flush();
+  assert.strictEqual(listEl.children.length, 2);
+  assert.strictEqual(listEl.children[0].children[0].textContent, 'bob');
+  const carolEntry = listEl.children[1];
+  assert.strictEqual(carolEntry.children.length, 5);
+  assert.strictEqual(carolEntry.children[2].textContent, 'Accept');
+  assert.strictEqual(carolEntry.children[3].textContent, 'Refuse');
+  const demandesBox = carolEntry.children[4];
+  assert.strictEqual(demandesBox.children[0].textContent, 'Requests');
+  assert.strictEqual(demandesBox.children[1].children[0].textContent, '#1 hi carol');
+  await carolEntry.children[2].click();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-carol/accept').length, 1);
+  assert.strictEqual(env.callsTo('/api/v1/contacts').length, 2);
+  const guardEnv = makeEnv();
+  loadPage(guardEnv, 'contacts.js', []);
+  await flush();
+  assert.strictEqual(guardEnv.fetchCalls.length, 0);
+  const errEnv = makeEnv();
+  errEnv.add('contacts-list', 'div');
+  const errStatus = errEnv.add('status', 'span');
+  errEnv.route('/api/v1/contacts', { status: 500, text: 'boom' });
+  loadPage(errEnv, 'contacts.js', []);
+  await flush();
+  assert.ok(errStatus.textContent.includes('Failed to load requests: boom'));
+  assert.strictEqual(errStatus.className, 'status error');
+}
+(async function runAll() {
   await testChatHelpers();
   testLogsHelpers();
   testPeersHelpers();
   await testContactsHelpers();
-  console.log('pages.test.js: helpers (0a) passed');
+  await testPeersPage();
+  await testPeersPageErrors();
+  await testContactsPage();
+  console.log('pages.test.js: helpers + peers/contacts pages (0a+0b) passed');
 })();
