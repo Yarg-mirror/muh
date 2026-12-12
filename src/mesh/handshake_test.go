@@ -152,7 +152,7 @@ func TestServerRejectsUnknownEnvelope(t *testing.T) {
 
 	pingID := forgedIdentity(t)
 	ping := envelope.New(envelope.PING)
-	data := signEnvelope(t, pingID, ping, srv.ID())
+	data := signEnvelope(t, pingID, ping, serverFingerprint(t, srv))
 
 	addr, err := net.ResolveUDPAddr("udp", serverAddress(srv))
 	if err != nil {

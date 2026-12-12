@@ -36,7 +36,7 @@ func TestConnectRejectsUnusableTargets(t *testing.T) {
 	}
 }
 
-func TestSetAdvertise(t *testing.T) {
+func TestAdvertisedEndpointFingerprintAndValidation(t *testing.T) {
 	srv, err := New(0, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -44,9 +44,7 @@ func TestSetAdvertise(t *testing.T) {
 	defer srv.Close()
 
 	const endpoint = "203.0.113.10:34568"
-	if err := srv.SetAdvertise(endpoint); err != nil {
-		t.Fatalf("SetAdvertise failed: %v", err)
-	}
+	srv.advertised.Store(&advertisedEndpoint{addr: mustUDPAddr(t, endpoint)})
 	want := envelope.Fingerprint(endpoint)
 	got := srv.endpointID(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 59999})
 	if got != want {
@@ -59,8 +57,8 @@ func TestSetAdvertise(t *testing.T) {
 		"0.0.0.0:34568",
 		"224.0.0.1:34568",
 	} {
-		if err := srv.SetAdvertise(invalid); !errors.Is(err, ErrInvalidPeerAddress) {
-			t.Fatalf("SetAdvertise(%q) = %v, want ErrInvalidPeerAddress", invalid, err)
+		if _, err := resolvePeerTarget(invalid); !errors.Is(err, ErrInvalidPeerAddress) {
+			t.Fatalf("resolvePeerTarget(%q) = %v, want ErrInvalidPeerAddress", invalid, err)
 		}
 	}
 }

@@ -140,7 +140,11 @@ type forgedPeer struct {
 func (p *forgedPeer) write(t *testing.T, env *envelope.Envelope) {
 	t.Helper()
 	env.SenderID = p.id.ID()
-	env.RecipientID = p.mesh.ID()
+	recipientFP, fpErr := identity.ParseFingerprintHex(p.mesh.OwnFingerprint())
+	if fpErr != nil {
+		t.Fatalf("parse server fingerprint: %v", fpErr)
+	}
+	env.RecipientID = recipientFP
 	env.Flags |= envelope.FlagsSigned
 	data, err := env.MarshalBinary()
 	if err != nil {

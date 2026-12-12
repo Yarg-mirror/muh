@@ -3,6 +3,8 @@ package mesh
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -200,7 +202,7 @@ func TestSetIdentityReplacesEphemeral(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	defer srv.Close()
-	if srv.ID() == [16]byte{} {
+	if serverID(srv).IsZero() {
 		t.Fatal("default identity ID is zero")
 	}
 	id, err := identity.Generate()
@@ -208,23 +210,23 @@ func TestSetIdentityReplacesEphemeral(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 	srv.SetIdentity(id)
-	if srv.ID() != id.ID() {
-		t.Fatalf("ID after SetIdentity = %x, want %x", srv.ID(), id.ID())
+	if serverID(srv) != id.ID() {
+		t.Fatalf("ID after SetIdentity = %x, want %x", serverID(srv), id.ID())
 	}
 }
 
 func TestSetIdentityLogsDurableIDNotEphemeral(t *testing.T) {
-	prev := log.Default()
-	t.Cleanup(func() { log.SetDefault(prev) })
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	var buf bytes.Buffer
-	log.SetDefault(log.NewLogger(&buf, "info"))
+	log.SetDefault(log.NewLoggerWithStore(&buf, io.Discard, "info"))
 
 	srv, err := New(0, "alice", ModeNode)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	defer srv.Close()
-	ephemeralID := fmt.Sprintf("%x", srv.ID())
+	ephemeralID := fmt.Sprintf("%x", serverID(srv))
 
 	id, err := identity.Generate()
 	if err != nil {

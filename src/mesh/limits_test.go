@@ -122,7 +122,7 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	env := envelope.New(envelope.HELLO)
 	env.Payload = payload
 	env.SenderID = bobID.ID()
-	env.RecipientID = srv.ID()
+	env.RecipientID = serverID(srv)
 	env.Flags |= envelope.FlagsSigned
 	data, err := env.MarshalBinary()
 	if err != nil {

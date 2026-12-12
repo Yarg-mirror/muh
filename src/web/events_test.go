@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -267,9 +268,9 @@ func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 
 func TestEventStreamRefusesFifthClient(t *testing.T) {
 	logStore := log.NewStore(log.HistorySize)
-	previousLogger := log.Default()
+	previousLogger := slog.Default()
 	log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "debug"))
-	defer log.SetDefault(previousLogger)
+	defer slog.SetDefault(previousLogger)
 
 	broker := NewBroker()
 	defer broker.Close()
@@ -512,10 +513,10 @@ func (w *errWriter) Flush()                    {}
 
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
-	prev := log.Default()
-	t.Cleanup(func() { log.SetDefault(prev) })
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	buf := &bytes.Buffer{}
-	log.SetDefault(log.NewLogger(buf, "debug"))
+	log.SetDefault(log.NewLoggerWithStore(buf, io.Discard, "debug"))
 	return buf
 }
 

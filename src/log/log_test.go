@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -41,11 +42,11 @@ func TestLoggerWithStore(t *testing.T) {
 }
 
 func TestDefaultLoggerHelpers(t *testing.T) {
-	prev := Default()
-	t.Cleanup(func() { SetDefault(prev) })
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	var buf bytes.Buffer
-	SetDefault(NewLogger(&buf, "debug"))
+	SetDefault(NewLoggerWithStore(&buf, io.Discard, "debug"))
 	Info("hello", "marker", "default")
 	if !strings.Contains(buf.String(), "hello") ||
 		!strings.Contains(buf.String(), "marker=default") {
@@ -86,7 +87,7 @@ func TestLoggerLevelsThresholds(t *testing.T) {
 
 	for _, tt := range thresholds {
 		var buf bytes.Buffer
-		logger := NewLogger(&buf, names[tt.loggerLevel])
+		logger := NewLoggerWithStore(&buf, io.Discard, names[tt.loggerLevel])
 		logger.Log(context.Background(), tt.msgLevel, "test")
 		if tt.wantLog {
 			if buf.Len() == 0 {
@@ -113,9 +114,11 @@ func (f *fakeHandler) Handle(context.Context, slog.Record) error {
 	f.got++
 	return f.err
 }
+
 func (f *fakeHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &fakeHandler{level: f.level, err: f.err, got: f.got, attrs: len(attrs)}
 }
+
 func (f *fakeHandler) WithGroup(name string) slog.Handler {
 	return &fakeHandler{level: f.level, err: f.err, got: f.got, group: name}
 }
@@ -179,10 +182,10 @@ func TestStoreConcurrentWriteRecent(t *testing.T) {
 }
 
 func TestFailLogsAndWraps(t *testing.T) {
-	prev := Default()
-	t.Cleanup(func() { SetDefault(prev) })
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	var buf bytes.Buffer
-	SetDefault(NewLogger(&buf, "debug"))
+	SetDefault(NewLoggerWithStore(&buf, io.Discard, "debug"))
 	sentinel := errors.New("boom")
 	err := Fail("query messages", sentinel, "path", "x.db")
 	if !errors.Is(err, sentinel) {
@@ -199,7 +202,7 @@ func TestFailLogsAndWraps(t *testing.T) {
 
 func TestGraveExitsWithStatus1(t *testing.T) {
 	if os.Getenv("GO_WANT_GRAVE") == "1" {
-		SetDefault(NewLogger(os.Stderr, "debug"))
+		SetDefault(NewLoggerWithStore(os.Stderr, io.Discard, "debug"))
 		Grave("invariant broken", "detail", "test")
 		t.Fatal("Grave returned")
 	}

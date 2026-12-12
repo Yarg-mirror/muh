@@ -55,9 +55,6 @@ func TestSetupEndpointWithoutUPnPReturnsNil(t *testing.T) {
 	if err != nil || mapping != nil {
 		t.Fatalf("setupEndpoint = %v, %v; want nil,nil without UPnP", mapping, err)
 	}
-	if got := srv.AdvertisedEndpoint(); got != "" {
-		t.Fatalf("advertised = %q, want empty (no manual endpoint left)", got)
-	}
 }
 
 func TestConnectBootstrap(t *testing.T) {

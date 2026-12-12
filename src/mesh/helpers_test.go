@@ -15,6 +15,15 @@ func serverAddress(s *mesh.Server) string {
 	return fmt.Sprintf("127.0.0.1:%d", s.Conn.LocalAddr().(*net.UDPAddr).Port)
 }
 
+func serverFingerprint(t *testing.T, srv *mesh.Server) identity.Fingerprint {
+	t.Helper()
+	fingerprint, err := identity.ParseFingerprintHex(srv.OwnFingerprint())
+	if err != nil {
+		t.Fatalf("parse server fingerprint: %v", err)
+	}
+	return fingerprint
+}
+
 func waitPeerInfo(t *testing.T, srv *mesh.Server, name string, mode mesh.NodeMode) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -43,7 +52,11 @@ type forgedPeer struct {
 func (p *forgedPeer) write(t *testing.T, env *envelope.Envelope) {
 	t.Helper()
 	env.SenderID = p.id.ID()
-	env.RecipientID = p.srv.ID()
+	recipientFP, fpErr := identity.ParseFingerprintHex(p.srv.OwnFingerprint())
+	if fpErr != nil {
+		t.Fatalf("parse server fingerprint: %v", fpErr)
+	}
+	env.RecipientID = recipientFP
 	env.Flags |= envelope.FlagsSigned
 	data, err := env.MarshalBinary()
 	if err != nil {

@@ -39,12 +39,6 @@ func handlerOptions(level string) *slog.HandlerOptions {
 	}
 }
 
-// NewLogger returns a text logger writing to w, filtering below level.
-// Unknown level names fall back to info.
-func NewLogger(w io.Writer, level string) *Logger {
-	return New(slog.NewTextHandler(w, handlerOptions(level)))
-}
-
 // NewLoggerWithStore returns a logger writing text records to w and the same
 // records as JSON to store.
 func NewLoggerWithStore(w io.Writer, store io.Writer, level string) *Logger {
@@ -91,11 +85,6 @@ func SetDefault(logger *Logger) {
 		Grave("nil default logger")
 	}
 	slog.SetDefault(logger.Logger)
-}
-
-// Default returns the logger used by package-level helpers.
-func Default() *Logger {
-	return &Logger{slog.Default()}
 }
 
 // Debug logs a debug record on the default logger.

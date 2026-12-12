@@ -66,14 +66,6 @@ func (s *Server) SetIdentity(id *identity.Identity) {
 	}
 }
 
-// ID retourne le fingerprint 16 octets de la clé publique du nœud.
-func (s *Server) ID() [16]byte {
-	if s.identity == nil {
-		return [16]byte{}
-	}
-	return s.identity.ID()
-}
-
 func (s *Server) Connect(server string) error {
 	return s.connect(server, false)
 }

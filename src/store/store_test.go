@@ -537,7 +537,9 @@ func TestStoreDeliverFailNeverBoth(t *testing.T) {
 		t.Fatalf("messages: %v", err)
 	}
 	for _, m := range msgs {
-		if !m.Status.Valid() {
+		switch m.Status {
+		case store.StatusPending, store.StatusDelivered, store.StatusFailed, store.StatusQuarantined:
+		default:
 			t.Fatalf("message %s has invalid status %q: %+v", m.Checksum, m.Status, m)
 		}
 	}

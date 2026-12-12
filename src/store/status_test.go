@@ -11,22 +11,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestMessageStatusValidValues(t *testing.T) {
-	for _, status := range []store.MessageStatus{
-		store.StatusPending, store.StatusDelivered,
-		store.StatusFailed, store.StatusQuarantined,
-	} {
-		if !status.Valid() {
-			t.Fatalf("Status %q must be valid", status)
-		}
-	}
-	for _, status := range []store.MessageStatus{"", "bogus", "DELIVERED"} {
-		if status.Valid() {
-			t.Fatalf("Status %q must be invalid", status)
-		}
-	}
-}
-
 // tranche2MessageSchema is the message table as written by the
 // tranche-1/2 code: boolean flags plus the dual-written status
 // column with the old precedence (failed wins over limbo).

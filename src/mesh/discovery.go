@@ -14,22 +14,6 @@ type advertisedEndpoint struct {
 	locked bool
 }
 
-// SetAdvertise sets the public endpoint used in envelope fingerprints. It is
-// for nodes behind a NAT, a 1:1 NAT or a container port mapping.
-// A previously locked endpoint stays locked.
-func (s *Server) SetAdvertise(endpoint string) error {
-	addr, err := resolvePeerTarget(endpoint)
-	if err != nil {
-		return err
-	}
-	locked := false
-	if current := s.advertised.Load(); current != nil {
-		locked = current.locked
-	}
-	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(addr), locked: locked})
-	return nil
-}
-
 // SetLockedAdvertise sets the advertised endpoint and locks it against
 // observed-endpoint adoption (UPnP-published endpoint).
 func (s *Server) SetLockedAdvertise(endpoint string) error {
@@ -48,15 +32,6 @@ func (s *Server) advertisedAddr() *net.UDPAddr {
 		return nil
 	}
 	return current.addr
-}
-
-// AdvertisedEndpoint returns the advertised endpoint, or "" when none.
-func (s *Server) AdvertisedEndpoint() string {
-	addr := s.advertisedAddr()
-	if addr == nil {
-		return ""
-	}
-	return addr.String()
 }
 
 func copyUDPAddr(addr *net.UDPAddr) *net.UDPAddr {

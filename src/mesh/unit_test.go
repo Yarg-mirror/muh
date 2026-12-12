@@ -22,6 +22,13 @@ func unitServer(t *testing.T) *Server {
 	return srv
 }
 
+func serverID(srv *Server) identity.Fingerprint {
+	if srv.identity == nil {
+		return identity.Fingerprint{}
+	}
+	return srv.identity.ID()
+}
+
 func mustUDPAddr(t *testing.T, s string) *net.UDPAddr {
 	t.Helper()
 	addr, err := net.ResolveUDPAddr("udp", s)
@@ -442,7 +449,7 @@ func TestConcurrentHammerKeepsInvariants(t *testing.T) {
 					_ = srv.advertisedPeerCount(addr)
 					_ = srv.endpointID(addr)
 				case 4:
-					_ = srv.SetAdvertise("127.0.0.1:34568")
+					_ = srv.SetLockedAdvertise("127.0.0.1:34568")
 				case 5:
 					srv.collectPeerChecks(time.Now(), time.Second)
 					srv.recordRtt(addr, time.Millisecond, i%5)
