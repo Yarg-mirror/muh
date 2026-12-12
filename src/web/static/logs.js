@@ -10,6 +10,18 @@ function formatAttr(value) {
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
+function selectedSeconds() {
+  const select = document.getElementById('refresh');
+  return select ? Number(select.value) : 5;
+}
+
+function setStatus(text, className) {
+  const statusElement = document.getElementById('status');
+  if (!statusElement) return;
+  statusElement.textContent = text;
+  statusElement.className = 'status ' + className;
+}
+
 (function initLogs() {
   if (!document.getElementById('logs')) return;
 
@@ -78,11 +90,6 @@ function formatAttr(value) {
   let fallbackTimer = 0;
   let openedOnce = false;
 
-  function selectedSeconds() {
-    const select = document.getElementById('refresh');
-    return select ? Number(select.value) : 5;
-  }
-
   // scheduleRender coalesces bursty log events and respects the visual cadence.
   function scheduleRender() {
     if (paused || renderTimer) return;
@@ -101,13 +108,6 @@ function formatAttr(value) {
       entries = entries.slice(-MAX_EVENTS);
     }
     scheduleRender();
-  }
-
-  function setStatus(text, className) {
-    const statusElement = document.getElementById('status');
-    if (!statusElement) return;
-    statusElement.textContent = text;
-    statusElement.className = 'status ' + className;
   }
 
   async function load() {

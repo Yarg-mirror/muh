@@ -28,58 +28,86 @@ function atBottom(list) {
   return list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
 }
 
+const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
+const BINARY_HEADER_SIZE = {{BINARY_HEADER_SIZE}};
+
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+// UTC timestamps become local times in the user's locale.
+function formatTimestamp(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  return (sameDay ? timeFormat : dateTimeFormat).format(date);
+}
+
+// The wire envelope is a 102-byte binary header followed by the raw payload.
+function envelopeBytes(message) {
+  return BINARY_HEADER_SIZE + byteLength(message);
+}
+
+function updateCounter(messageInput, counterElement) {
+  const bytes = envelopeBytes(messageInput.value);
+  counterElement.textContent = t(
+    'chat.envelope_bytes',
+    '{bytes} / {max} envelope bytes',
+    { bytes, max: MAX_BYTES }
+  );
+  counterElement.classList.toggle('over', bytes > MAX_BYTES);
+  return bytes <= MAX_BYTES;
+}
+
+function setDelivery(delivery, state, checksum, receivedAt) {
+  if (!delivery) return;
+  delivery.className = 'delivery ' + state;
+  delivery.setAttribute('aria-label', deliveryText(state));
+  const tooltip = [];
+  const received = formatTimestamp(receivedAt);
+  if (received) {
+    tooltip.push(t('chat.received_at', 'received: {time}', {
+      time: received,
+    }));
+  }
+  if (checksum) {
+    tooltip.push(t('chat.checksum', 'checksum: {checksum}', { checksum }));
+  }
+  delivery.title = tooltip.join('\n');
+}
+
+function notifyDesktop(title, body) {
+  if (typeof Notification === 'undefined') return;
+  if (Notification.permission !== 'granted') return;
+  const notification = new Notification(title, { body });
+  notification.onclick = function () {
+    window.focus();
+    notification.close();
+  };
+}
+
 (function initChat() {
   if (!document.getElementById('send-form')) return;
 
-  const MAX_BYTES = {{MAX_MESSAGE_SIZE}};
-  const BINARY_HEADER_SIZE = {{BINARY_HEADER_SIZE}};
   const localName =
     document.getElementById('node-name-value')?.textContent.trim() || '';
-
-  const timeFormat = new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
-  const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
-
-  // UTC timestamps become local times in the user's locale.
-  function formatTimestamp(value) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (isNaN(date.getTime())) return '';
-    const now = new Date();
-    const sameDay =
-      date.getFullYear() === now.getFullYear() &&
-      date.getMonth() === now.getMonth() &&
-      date.getDate() === now.getDate();
-    return (sameDay ? timeFormat : dateTimeFormat).format(date);
-  }
-
-  // The wire envelope is a 102-byte binary header followed by the raw payload.
-  function envelopeBytes(message) {
-    return BINARY_HEADER_SIZE + byteLength(message);
-  }
-
-  function updateCounter(messageInput, counterElement) {
-    const bytes = envelopeBytes(messageInput.value);
-    counterElement.textContent = t(
-      'chat.envelope_bytes',
-      '{bytes} / {max} envelope bytes',
-      { bytes, max: MAX_BYTES }
-    );
-    counterElement.classList.toggle('over', bytes > MAX_BYTES);
-    return bytes <= MAX_BYTES;
-  }
 
   let peerList = [];
   let selectedAddress = null;
@@ -224,23 +252,6 @@ function atBottom(list) {
     const peer = selectedPeer();
     if (!peer) return allMessages;
     return allMessages.filter(message => messageMatchesPeer(message, peer));
-  }
-
-  function setDelivery(delivery, state, checksum, receivedAt) {
-    if (!delivery) return;
-    delivery.className = 'delivery ' + state;
-    delivery.setAttribute('aria-label', deliveryText(state));
-    const tooltip = [];
-    const received = formatTimestamp(receivedAt);
-    if (received) {
-      tooltip.push(t('chat.received_at', 'received: {time}', {
-        time: received,
-      }));
-    }
-    if (checksum) {
-      tooltip.push(t('chat.checksum', 'checksum: {checksum}', { checksum }));
-    }
-    delivery.title = tooltip.join('\n');
   }
 
   function createMessageElement(message) {
@@ -525,17 +536,6 @@ function atBottom(list) {
       })
     );
   }
-
-  function notifyDesktop(title, body) {
-    if (typeof Notification === 'undefined') return;
-    if (Notification.permission !== 'granted') return;
-    const notification = new Notification(title, { body });
-    notification.onclick = function () {
-      window.focus();
-      notification.close();
-    };
-  }
-
 
   const sendForm = document.getElementById('send-form');
   const peerForm = document.getElementById('peer-form');
