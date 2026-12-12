@@ -45,7 +45,7 @@ func (fakeLogs) Recent(int) []json.RawMessage { return nil }
 
 func newEventWeb(t *testing.T, broker *Broker, peers *fakePeers, apiOnly bool) *http.Server {
 	t.Helper()
-	return New("", fakeSender{}, fakeMessages{}, peers, fakeLogs{},
+	return New("", fakeSender{}, fakeMessages{}, nil, peers, fakeLogs{},
 		broker, "node", apiOnly)
 }
 
@@ -414,7 +414,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 	srv.SetEventSink(broker)
 
-	webServer := New("", srv, st, srv, fakeLogs{}, broker, "alice", false)
+	webServer := New("", srv, st, st, srv, fakeLogs{}, broker, "alice", false)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
 		strings.NewReader(`{"address":"127.0.0.1:59999","message":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -456,8 +456,10 @@ func TestBrokerFlushesBufferedLogEvents(t *testing.T) {
 	}
 	defer unsubscribe()
 	for n := 1; n <= 3; n++ {
-		broker.Publish(Event{Type: server.EventLog,
-			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))})
+		broker.Publish(Event{
+			Type: server.EventLog,
+			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n)),
+		})
 	}
 	for n := 1; n <= 3; n++ {
 		select {
@@ -475,8 +477,10 @@ func TestPendingEventsLogOverflowKeepsNewest(t *testing.T) {
 	pending := newPendingEvents()
 	total := maxPendingLogs + 10
 	for n := range total {
-		pending.addLog(Event{Type: server.EventLog,
-			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))})
+		pending.addLog(Event{
+			Type: server.EventLog,
+			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n)),
+		})
 	}
 	if len(pending.logs) != maxPendingLogs {
 		t.Fatalf("buffered logs = %d, want %d", len(pending.logs), maxPendingLogs)

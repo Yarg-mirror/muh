@@ -75,7 +75,7 @@ func TestStartFailsOnBusyAddress(t *testing.T) {
 	broker := web.NewBroker()
 	defer broker.Close()
 
-	webServer, err := web.Start(listener.Addr().String(), nil, nil, nil, nil,
+	webServer, err := web.Start(listener.Addr().String(), nil, nil, nil, nil, nil,
 		broker, "test", false)
 	if err == nil {
 		if webServer != nil {

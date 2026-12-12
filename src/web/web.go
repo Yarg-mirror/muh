@@ -35,6 +35,11 @@ type MessageLister interface {
 	MessagesDesc(limit, offset int) ([]store.Message, error)
 }
 
+// ContactStore stores manually added contacts.
+type ContactStore interface {
+	UpsertContact(store.Contact) (store.Contact, error)
+}
+
 // PeerLister lists known peer addresses.
 type PeerLister interface {
 	PeerInfos() []server.PeerInfo
@@ -50,13 +55,18 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
-func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
+type contactRequest struct {
+	Pubkey string `json:"pubkey"`
+}
+
+func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 
 	registerStaticRoutes(mux, name)
 	registerAPIRoutes(mux, apiHandler{
 		sender:   sender,
 		messages: messages,
+		contacts: contacts,
 		peers:    peers,
 		logs:     logs,
 		broker:   broker,
@@ -71,10 +81,10 @@ func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs 
 
 // New builds the HTTP server with static and /api/v1 routes.
 // apiOnly=true makes every path outside /api/ return 404.
-func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
+func New(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) *http.Server {
-	handler := buildHandler(sender, messages, peers, logs, broker, name, apiOnly)
+	handler := buildHandler(sender, messages, contacts, peers, logs, broker, name, apiOnly)
 
 	return &http.Server{
 		Addr:              addr,
@@ -87,14 +97,14 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 
 // Start binds the web server, registers broker.Close on shutdown, and serves
 // in a goroutine. It returns the bind error so startup can fail cleanly.
-func Start(addr string, sender Sender, messages MessageLister, peers PeerLister,
+func Start(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) (*http.Server, error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen %s: %w", addr, err)
 	}
-	webServer := New(addr, sender, messages, peers, logs, broker, name, apiOnly)
+	webServer := New(addr, sender, messages, contacts, peers, logs, broker, name, apiOnly)
 	webServer.RegisterOnShutdown(broker.Close)
 	log.Info("web server listening", "address", listener.Addr().String())
 	go func() {

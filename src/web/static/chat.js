@@ -537,6 +537,9 @@ function notifyDesktop(title, body) {
   const peerForm = document.getElementById('peer-form');
   const peerAddressInput = document.getElementById('peer-address');
   const peerStatusElement = document.getElementById('peer-status');
+  const contactForm = document.getElementById('contact-form');
+  const contactPubkeyInput = document.getElementById('contact-pubkey');
+  const contactStatusElement = document.getElementById('contact-status');
   const statusElement = document.getElementById('status');
   const messageInput = document.getElementById('message');
   const counterElement = document.getElementById('counter');
@@ -614,6 +617,37 @@ function notifyDesktop(title, body) {
         { error: err.message }
       );
       peerStatusElement.className = 'status error';
+    }
+  });
+
+  contactForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const pubkey = contactPubkeyInput.value.trim();
+    if (!pubkey) return;
+    try {
+      const response = await fetch('/api/v1/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pubkey }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const result = await response.json().catch(function () {
+        return {};
+      });
+      contactPubkeyInput.value = '';
+      contactStatusElement.textContent = t(
+        'chat.contact_added',
+        'Contact added: {id}.',
+        { id: result.id || pubkey }
+      );
+      contactStatusElement.className = 'status ok';
+    } catch (err) {
+      contactStatusElement.textContent = t(
+        'chat.contact_add_failed',
+        'Contact add failed: {error}',
+        { error: err.message }
+      );
+      contactStatusElement.className = 'status error';
     }
   });
 

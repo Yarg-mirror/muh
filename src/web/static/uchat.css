@@ -453,7 +453,7 @@ body.chat-page {
 }
 
 .add-peer {
-  padding: 0.55rem;
+  padding: 0.4rem 0.45rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -461,32 +461,38 @@ body.chat-page {
 
 .add-peer label {
   display: block;
-  margin-bottom: 0.3rem;
-  font-size: 0.65rem;
+  margin-bottom: 0.18rem;
+  font-size: 0.62rem;
 }
 
 .add-peer-row {
   display: flex;
-  gap: 0.4rem;
+  gap: 0.3rem;
 }
 
 .add-peer-row input {
   flex: 1;
   min-width: 0;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.8rem;
+  padding: 0.28rem 0.45rem;
+  font-size: 0.78rem;
+}
+
+.add-contact input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
 }
 
 .add-peer-row button {
   margin: 0;
-  padding: 0.35rem 0.55rem;
-  font-size: 0.8rem;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.78rem;
 }
 
 .add-peer .status {
-  min-height: 1rem;
-  margin: 0.3rem 0 0;
-  font-size: 0.72rem;
+  min-height: 0.85rem;
+  margin: 0.22rem 0 0;
+  font-size: 0.7rem;
+  line-height: 1.25;
 }
 
 .peer-list {

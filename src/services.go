@@ -33,13 +33,14 @@ func startServices(cfg config, udpServer *server.Server, messageStore *store.Sto
 }
 
 func startWebServer(cfg config, udpServer *server.Server, messageStore *store.Store,
-	logStore *log.Store, broker *web.Broker) (*http.Server, error) {
+	logStore *log.Store, broker *web.Broker,
+) (*http.Server, error) {
 	udpServer.SetEventSink(broker)
 	logStore.SetObserver(func(record json.RawMessage) {
 		broker.Publish(web.Event{Type: server.EventLog, Data: record})
 	})
 	addr := net.JoinHostPort(cfg.webAddr, strconv.Itoa(cfg.webPort))
-	return web.Start(addr, udpServer, messageStore,
+	return web.Start(addr, udpServer, messageStore, messageStore,
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 

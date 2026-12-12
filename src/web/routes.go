@@ -1,12 +1,17 @@
 package web
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -16,6 +21,7 @@ import (
 type apiHandler struct {
 	sender   Sender
 	messages MessageLister
+	contacts ContactStore
 	peers    PeerLister
 	logs     LogSource
 	broker   *Broker
@@ -27,6 +33,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/logs", handler.listLogs)
 	mux.HandleFunc("/api/v1/events", handler.events)
 	mux.HandleFunc("/api/v1/peer", handler.addPeer)
+	mux.HandleFunc("/api/v1/contact", handler.addContact)
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 }
 
@@ -99,6 +106,55 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 		validatePeerRequest,
 		func() error { return handler.sender.Connect(request.Address) },
 		map[string]string{"status": "added"})
+}
+
+func (handler apiHandler) addContact(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	var request contactRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	contact, err := contactFromPubkey(request.Pubkey)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	stored, err := executeAddContact(handler.contacts, contact)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "added", "id": stored.ID})
+}
+
+func executeAddContact(contacts ContactStore, contact store.Contact) (store.Contact, error) {
+	if contacts == nil {
+		return store.Contact{}, fmt.Errorf("contact store unavailable")
+	}
+	stored, err := contacts.UpsertContact(contact)
+	if err != nil {
+		log.Error("web api contact add failed", "error", err)
+		return store.Contact{}, err
+	}
+	return stored, nil
+}
+
+func contactFromPubkey(pubkeyText string) (store.Contact, error) {
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(pubkeyText))
+	if err != nil {
+		return store.Contact{}, fmt.Errorf("invalid base64 public key")
+	}
+	if len(decoded) != ed25519.PublicKeySize {
+		return store.Contact{}, fmt.Errorf("public key must be %d bytes", ed25519.PublicKeySize)
+	}
+	publicKey := ed25519.PublicKey(decoded)
+	fingerprint := identity.Fingerprint(publicKey)
+	return store.Contact{
+		ID:     hex.EncodeToString(fingerprint[:]),
+		Pubkey: base64.StdEncoding.EncodeToString(decoded),
+	}, nil
 }
 
 func validatePeerRequest(req *messageRequest) error {

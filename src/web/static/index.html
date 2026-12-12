@@ -38,6 +38,17 @@
           <p id="peer-status" class="status" role="status" aria-live="polite"></p>
         </form>
 
+        <form id="contact-form" class="add-peer add-contact">
+          <label for="contact-pubkey" data-i18n="chat.contact_pubkey">
+            Contact public key (base64)</label>
+          <div class="add-peer-row">
+            <input id="contact-pubkey" name="pubkey" type="text"
+                   placeholder="Base64 public key" autocomplete="off" required>
+            <button type="submit" data-i18n="chat.add_contact">Add contact</button>
+          </div>
+          <p id="contact-status" class="status" role="status" aria-live="polite"></p>
+        </form>
+
         <div id="peer-list" class="peer-list" aria-label="Peers list"></div>
       </section>
 
