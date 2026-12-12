@@ -328,15 +328,19 @@ function createPeerButton(state, view) {
   button.addEventListener('click', function () {
     selectContact(state, view.id);
   });
+  const latency = document.createElement('span');
+  latency.className = 'peer-latency';
+  latency.textContent = view.latency || '';
+  button.append(createPeerDot(view), createPeerCopy(view), latency);
+  return button;
+}
+
+function createPeerDot(view) {
   const dot = document.createElement('span');
   dot.className = 'peer-dot';
   if (!view.present) dot.classList.add('offline');
   dot.setAttribute('aria-hidden', 'true');
-  const latency = document.createElement('span');
-  latency.className = 'peer-latency';
-  latency.textContent = view.latency || '';
-  button.append(dot, createPeerCopy(view), latency);
-  return button;
+  return dot;
 }
 
 function appendEmptyPeers(list) {
@@ -610,6 +614,15 @@ function markMessageFailed(state, checksum) {
   }
 }
 
+function collectMessagePage(loaded, seen, page) {
+  for (const message of page) {
+    const key = messageKey(message);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    loaded.push(message);
+  }
+}
+
 async function fetchAllMessagePages() {
   const loaded = [];
   const seen = new Set();
@@ -618,12 +631,7 @@ async function fetchAllMessagePages() {
     const page = await loadJSON(
       '/api/v1/messages?limit=' + PAGE_SIZE + '&offset=' + offset
     );
-    for (const message of page) {
-      const key = messageKey(message);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      loaded.push(message);
-    }
+    collectMessagePage(loaded, seen, page);
     if (page.length >= PAGE_SIZE) {
       offset += page.length;
       continue;
@@ -929,14 +937,18 @@ async function onContactSubmit(state, event) {
     markContactAdded(state, result, pubkey);
     await refreshContacts(state);
   } catch (err) {
-    showChatStatus(
-      state.elements.contactStatusElement,
-      t('chat.contact_add_failed', 'Contact add failed: {error}', {
-        error: err.message,
-      }),
-      'status error'
-    );
+    failContactSubmit(state, err);
   }
+}
+
+function failContactSubmit(state, err) {
+  showChatStatus(
+    state.elements.contactStatusElement,
+    t('chat.contact_add_failed', 'Contact add failed: {error}', {
+      error: err.message,
+    }),
+    'status error'
+  );
 }
 
 async function onContactFileChange(state) {
@@ -1015,12 +1027,16 @@ async function onSendSubmit(state, event) {
       await loadMessages(state);
     }
   } catch (err) {
-    showChatStatus(
-      state.elements.statusElement,
-      t('chat.send_failed', 'Send failed: {error}', { error: err.message }),
-      'status error'
-    );
+    failSendSubmit(state, err);
   }
+}
+
+function failSendSubmit(state, err) {
+  showChatStatus(
+    state.elements.statusElement,
+    t('chat.send_failed', 'Send failed: {error}', { error: err.message }),
+    'status error'
+  );
 }
 
 function bindSendForm(state) {
