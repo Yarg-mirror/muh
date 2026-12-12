@@ -88,6 +88,21 @@ func countMessageRows(t *testing.T, dbPath, senderID string) int {
 	return count
 }
 
+func countLimboRows(t *testing.T, dbPath, senderID string) int {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	defer db.Close()
+	var count int
+	const query = "SELECT COUNT(*) FROM message WHERE limbo = 1 AND sender_id = ?"
+	if err := db.QueryRow(query, senderID).Scan(&count); err != nil {
+		t.Fatalf("count limbo rows: %v", err)
+	}
+	return count
+}
+
 func countAcks(envs []*envelope.Envelope) int {
 	count := 0
 	for _, env := range envs {
@@ -239,5 +254,41 @@ func TestFirstMessageFromStrangerCreatesIncomingContact(t *testing.T) {
 	}
 	if got := countMessageRows(t, dbPath, contactID); got != 1 {
 		t.Fatalf("stored rows = %d, want 1 quarantined row", got)
+	}
+}
+
+func TestAcceptContactRevealsQuarantinedMessages(t *testing.T) {
+	messageStore, dbPath := openMessageStore(t, "bob")
+	publicKey := generatedPublicKey(t)
+	contactID := seedMessageContact(t, messageStore, publicKey,
+		store.ContactStateIncoming)
+	_, service := admissionService(t, messageStore)
+	remote := mustUDPAddr(t, "127.0.0.1:9816")
+
+	env, raw := keyEnvelope(t, publicKey, "hello")
+	service.handleMsg(remote, env, raw)
+	if got := countLimboRows(t, dbPath, contactID); got != 1 {
+		t.Fatalf("limbo rows before accept = %d, want 1", got)
+	}
+	messages, err := messageStore.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages before accept: %v", err)
+	}
+	if len(messages) != 0 {
+		t.Fatalf("messages before accept = %+v, want none", messages)
+	}
+
+	if err := service.AcceptContact(contactID); err != nil {
+		t.Fatalf("accept contact: %v", err)
+	}
+	if got := countLimboRows(t, dbPath, contactID); got != 0 {
+		t.Fatalf("limbo rows after accept = %d, want 0", got)
+	}
+	messages, err = messageStore.Messages(0, 0)
+	if err != nil {
+		t.Fatalf("messages after accept: %v", err)
+	}
+	if len(messages) != 1 || messages[0].Message != "hello" {
+		t.Fatalf("messages after accept = %+v, want the revealed message", messages)
 	}
 }
