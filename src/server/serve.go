@@ -10,12 +10,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
-func (s *Server) isServing() bool {
-	s.serveMu.Lock()
-	defer s.serveMu.Unlock()
-	return s.serving
-}
-
 // beginServing marks the server as serving unless closed or already
 // serving. It reports whether the caller now owns the serve loop.
 func (s *Server) beginServing() bool {
@@ -93,14 +87,9 @@ func (s *Server) decodeAndValidate(remote *net.UDPAddr, data []byte) (*envelope.
 	return env, true
 }
 
-// admitDatagram gates an envelope: endpoint bypass, signature check,
-// GOODBYE freshness window, then peer admission. Reports whether it
-// may be dispatched.
+// admitDatagram gates an envelope: signature check, GOODBYE freshness
+// window, then peer admission. Reports whether it may be dispatched.
 func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	// Handle endpoint discovery before fingerprint/peer checks.
-	if s.handleEndpointDatagram(remote, env) {
-		return true
-	}
 	if !s.verifyEnvelope(remote, env, data) {
 		s.rejectUnverified(remote, env)
 		return false
@@ -122,20 +111,6 @@ func (s *Server) rejectUnverified(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 }
 
-// handleEndpointDatagram serves discovery types that bypass peer admission.
-// It reports whether the datagram was consumed.
-func (s *Server) handleEndpointDatagram(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	switch env.Type {
-	case envelope.ENDPOINT_QUERY:
-		s.handleEndpointQuery(remote, env)
-		return true
-	case envelope.ENDPOINT_REPLY:
-		log.Debug("unsolicited endpoint reply", "remote", remote.String())
-		return true
-	}
-	return false
-}
-
 // senderAndLocalIDs resolves expected sender and local IDs for admission.
 // Identity keys when configured; endpoint fingerprints for fake test servers.
 func (s *Server) senderAndLocalIDs(remote *net.UDPAddr, env *envelope.Envelope) ([16]byte, [16]byte) {
@@ -144,7 +119,7 @@ func (s *Server) senderAndLocalIDs(remote *net.UDPAddr, env *envelope.Envelope) 
 	if s.identity != nil {
 		localID = s.ID()
 		if isHelloType(env.Type) {
-			if _, _, _, pub, err := envelope.DecodeHello(env.Payload); err == nil {
+			if _, _, _, pub, _, err := envelope.DecodeHello(env.Payload); err == nil {
 				if pub != nil {
 					expected = identity.Fingerprint(ed25519.PublicKey(pub))
 				}
@@ -215,9 +190,6 @@ func (s *Server) verifyEnvelope(remote *net.UDPAddr, env *envelope.Envelope, dat
 	if isHelloType(env.Type) {
 		return s.verifySignedHello(remote, env, data)
 	}
-	if isEndpointType(env.Type) {
-		return true
-	}
 	pub, ok := s.verifyCommon(remote, env, data)
 	if !ok {
 		return false
@@ -271,7 +243,7 @@ func signedShapeOK(remote *net.UDPAddr, env *envelope.Envelope) bool {
 // the announced key for HELLO types, the learned key otherwise.
 func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope) (ed25519.PublicKey, bool) {
 	if isHelloType(env.Type) {
-		_, _, _, announced, err := envelope.DecodeHello(env.Payload)
+		_, _, _, announced, _, err := envelope.DecodeHello(env.Payload)
 		if err != nil {
 			log.Debug("signed HELLO payload undecodable", "remote", remote.String(), "error", err)
 			return nil, false

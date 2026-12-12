@@ -2,9 +2,9 @@
 
 Un nœud serveur est un point d’ancrage **joignable en permanence** par
 les autres nœuds : VPS, machine exposée ou conteneur. Il sert de
-bootstrap (premier pair connu des clients) et d’observateur pour la
-découverte d’endpoint (`-stun` des clients — tous les nœuds répondent
-à `ENDPOINT_QUERY`, sans flag particulier). Pour le scénario complet
+bootstrap (premier pair connu des clients) ; il apprend son endpoint
+public par le « vu » auto-appris des handshakes (aucun flag ne le
+déclare plus à la main). Pour le scénario complet
 VPS + deux nœuds domestiques, voir [`EXAMPLE.md`](EXAMPLE.md) ;
 pour l’ordre de sélection de l’endpoint, [`STARTUP.md`](STARTUP.md).
 
@@ -22,22 +22,19 @@ pour l’ordre de sélection de l’endpoint, [`STARTUP.md`](STARTUP.md).
 ./bin/uchat \
   -headless \
   -port 34900 \
-  -advertise 203.0.113.10:34900 \
   -upnp=false \
   -db /var/lib/uchat/uchat.db \
   -name vps \
   -log-level info
 ```
 
-- `203.0.113.10` : remplacer par l’IP publique réelle ; `-advertise`
-  reprend le **port public** réellement exposé.
-- `-upnp=false` est indispensable avec `-advertise` : au démarrage,
-  `-advertise` est appliqué en premier, puis UPnP est tenté et
-  **remplace** l’endpoint annoncé en cas de succès (voir
-  [`STARTUP.md`](STARTUP.md)). Sans lui, un mapping UPnP du LAN
-  écraserait votre endpoint public.
-- Sans `--network host` (conteneur avec DNAT), `-advertise` est
-  indispensable pour compenser la réécriture d’adresse.
+- `-upnp=false` évite qu’un IGD du LAN impose un endpoint verrouillé
+  faux (voir [`STARTUP.md`](STARTUP.md)). Sans UPnP, l’endpoint
+  annoncé est auto-appris dès le premier handshake : le « vu » public
+  renvoyé par le pair est adopté en mémoire, jamais écrit en config.
+- Sans `--network host` (conteneur avec DNAT), l’adresse source
+  observée peut différer de l’endpoint public mappé : `--network host`
+  reste le cas simple et fiable.
 - Variante supervision : retirer `-headless`, ajouter `-api-only` —
   l’API reste sur `127.0.0.1:8080` par défaut, consulterable en local.
 
@@ -46,10 +43,8 @@ pour l’ordre de sélection de l’endpoint, [`STARTUP.md`](STARTUP.md).
 | Paramètre | Rôle ici |
 |---|---|
 | `-port` | port UDP d’écoute — doit être le port public/directé |
-| `-advertise ip:port` | endpoint public annoncé (NAT 1:1, DNAT, conteneur) |
-| `-upnp=false` | fige `-advertise` (sinon UPnP peut l’écraser au démarrage) |
+| `-upnp=false` | pas d’endpoint UPnP verrouillé : l’endpoint est auto-appris par le « vu » |
 | `-bootstrap ip:port,…` | pairs de départ (un autre serveur, un pair connu) |
-| `-stun ip:port` | découvrir l’endpoint public via un nœud uchat joignable — seulement si pas d’`-advertise` possible ; ne connecte pas, il faudra aussi `-bootstrap` |
 | `-db chemin` | base SQLite dédiée (dossier inscriptible par le service, jamais à côté du binaire en service) |
 | `-name` | nom annoncé aux pairs (16 octets UTF-8 max) |
 | `-log-level` | `debug`/`info`/`warn`/`error`/`grave` — `debug` pour diagnostiquer la joignabilité |
@@ -62,9 +57,9 @@ Table complète des options : [`../README.md`](../README.md#options).
   redirection du port sur chaque équipement en double NAT.
 - CGNAT, double NAT sans redirection sur les deux équipements et NAT
   symmetric restent bloquants ; aucun relais n’est implémenté.
-- La découverte (`-stun`, UPnP) n’a lieu **qu’au démarrage** :
-  si le mapping change ensuite, redémarrer le nœud. Détail :
-  [`STARTUP.md`](STARTUP.md).
+- UPnP n’agit **qu’au démarrage** (mapping rafraîchi ensuite, endpoint
+  verrouillé) ; le « vu » auto-appris, lui, se réactualise à chaque
+  handshake/`PONG`. Détail : [`STARTUP.md`](STARTUP.md).
 
 ## Exemple systemd
 
@@ -75,7 +70,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/opt/uchat/bin/uchat -headless -port 34900 -advertise 203.0.113.10:34900 -upnp=false -db /var/lib/uchat/uchat.db -name vps
+ExecStart=/opt/uchat/bin/uchat -headless -port 34900 -upnp=false -db /var/lib/uchat/uchat.db -name vps
 Restart=on-failure
 
 [Install]

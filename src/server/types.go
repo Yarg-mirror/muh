@@ -85,6 +85,8 @@ type Server struct {
 	identity       *identity.Identity
 	jitterMax      time.Duration
 	advertised     atomic.Pointer[net.UDPAddr]
+	endpointLocked atomic.Bool
+	observedLogged atomic.Bool
 	connectedCount int
 }
 type Store interface {

@@ -69,7 +69,10 @@ Le format des payloads `HELLO`/`HELLO_ACK` est dans
 voyagent dans le header. Chaque nœud apprend nom, mode, nombre de pairs
 et clé publique Ed25519 de l'autre (vérifiée par la signature du HELLO,
 premier usage puis épinglée : une autre clé pour le même endpoint est
-rejetée).
+rejetée). Le `HELLO_ACK` et le `PONG` portent en suffixe le « vu »
+(`ip:port` source observé par l’émetteur, ≤48 octets, signé) : un « vu »
+public y est adopté en mémoire comme endpoint annoncé (UPnP verrouillé
+excepté), jamais écrit en config.
 
 - Seul un `HELLO` signé peut ajouter un pair inconnu ; toute autre
   enveloppe signée d’un émetteur sans clé apprise reçoit un `REJECT`

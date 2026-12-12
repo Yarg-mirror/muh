@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
-	payload, err := envelope.EncodePong(env.Timestamp, s.advertisedPeerCount(remote))
+	payload, err := envelope.EncodePongObserved(env.Timestamp, s.advertisedPeerCount(remote), observedText(remote))
 	if err != nil {
 		log.Error("failed to encode PONG payload", "remote", remote.String(), "error", err)
 		return
@@ -18,11 +18,12 @@ func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 }
 
 func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
-	pingTime, peerCount, err := envelope.DecodePong(env.Payload)
+	pingTime, peerCount, observed, err := envelope.DecodePong(env.Payload)
 	if err != nil {
 		log.Warn("invalid PONG payload", "remote", remote.String(), "error", err)
 		return
 	}
+	s.considerObservedEndpoint(observed)
 	peerCount = clampPeerCount(peerCount)
 	rtt := time.Since(pingTime)
 	changed, ok := s.recordRtt(remote, rtt, peerCount)

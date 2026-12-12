@@ -45,7 +45,7 @@ Trois passes suffisent :
 | 70 | 32 | `checksum` | SHA-256 binaire |
 | 102 | … | `payload` | `payload_len` octets |
 
-Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`, plus 64 octets de trailer de signature si le bit `signed` est positionné. La signature Ed25519 porte sur les octets précédant le trailer (header complet, checksum inclus, puis payload), avec la clé privée correspondant à la clé publique annoncée (`HELLO`/`HELLO_ACK`) ou apprise lors du handshake (tous les autres types). Tous les types sont signés sauf `ENDPOINT_QUERY`/`ENDPOINT_REPLY`, échangés avant tout handshake ; une enveloppe non signée d'un autre type est rejetée.
+Le champ `payload_len` doit être exactement égal à `len(paquet) - 102`, plus 64 octets de trailer de signature si le bit `signed` est positionné. La signature Ed25519 porte sur les octets précédant le trailer (header complet, checksum inclus, puis payload), avec la clé privée correspondant à la clé publique annoncée (`HELLO`/`HELLO_ACK`) ou apprise lors du handshake (tous les autres types). Tous les types sont signés ; une enveloppe non signée est rejetée.
 
 ## Types
 
@@ -55,18 +55,16 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 |---:|---|---|
 | 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o optionnelle]` |
 | 1 | `PING` | vide |
-| 2 | `PONG` | `[timestamp int64][peer_count u16]` |
+| 2 | `PONG` | `[timestamp int64][peer_count u16][vu texte optionnel]` |
 | 3 | `MSG` | texte UTF-8 brut |
 | 4 | `MSG_ACK` | checksum binaire 32 octets |
 | 5 | `PEERS` | `[total u16][listed u8][records]` |
-| 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o optionnelle]` |
+| 6 | `HELLO_ACK` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o][vu texte optionnel]` |
 | 7 | `REJECT` | code `u8` |
 | 8 | `PEERS_ACK` | `[total u16][listed u8][records]` |
-| 9 | `ENDPOINT_QUERY` | nonce 16 octets |
-| 10 | `ENDPOINT_REPLY` | `[nonce 16][endpoint texte]` |
-| 11 | `GOODBYE` | `[timestamp int64]` UnixNano big-endian, 8 octets |
-| 12 | `CONTACT_OFFER` | `[nonce 16][pubkey 32][name_len u8][name]` signé |
-| 13 | `CONTACT_OFFER_ACK` | `[nonce 16][pubkey 32]` signé |
+| 9 | `GOODBYE` | `[timestamp int64]` UnixNano big-endian, 8 octets |
+| 10 | `CONTACT_OFFER` | `[nonce 16][pubkey 32][name_len u8][name]` signé |
+| 11 | `CONTACT_OFFER_ACK` | `[nonce 16][pubkey 32]` signé |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -78,13 +76,17 @@ Payload binaire :
 | 1 | 1 | `name_len` |
 | 2 | 2 | `peer_count` : nombre de pairs connectés, `uint16` big-endian |
 | 4 | … | `name` UTF-8, `name_len` octets |
-| 4+name_len | 32 | `pubkey` Ed25519 (optionnelle, absente des anciens nœuds) |
+| 4+name_len | 32 | `pubkey` Ed25519 |
+| 4+name_len+32 | ≤48 | `vu` : `ip:port` source observé par l’émetteur (HELLO_ACK seul, optionnel) |
 
 `name_len` vaut au maximum **16**. `peer_count` est le nombre de pairs
 connectés que le nœud possède au moment de l'envoi ; c'est une information
 d'observation, pas une garantie. Il est réactualisé à chaque `PING`/`PONG`.
-Un payload dont `name_len` ne correspond pas à la longueur reçue, dont le mode
-est inconnu ou dont le nom n'est pas de l'UTF-8 valide est rejeté.
+Un payload dont `name_len` ne correspond pas à la longueur reçue (suffixe
+`vu` au-delà de la clé : tout dépassement de 48 octets est ignoré, pas
+rejeté), dont le mode est inconnu ou dont le nom n'est pas de l'UTF-8
+valide est rejeté. Le `vu` n’existe qu’après une clé publique : un
+`HELLO_ACK` sans clé ne porte donc jamais de `vu`.
 
 Les noms ne sont pas répétés dans le header. Pour un `HELLO`/`HELLO_ACK`
 signé, `sender_id` est le fingerprint de la clé publique annoncée
@@ -106,8 +108,10 @@ signé de 1 octet donne un paquet de 167 octets (102 header + 1 texte +
 
 Le payload contient l'horodatage du `PING` correspondant (`int64` UnixNano
 big-endian) suivi du `peer_count` du répondeur (`uint16` big-endian) :
-**10 octets**. Le nœud qui reçoit le `PONG` calcule le RTT et met à jour le
-compteur du pair, sans parsing de chaîne.
+**10 octets**, plus un suffixe optionnel `vu` (≤48 octets) : l’`ip:port`
+source du `PING` observée par le répondeur. Le nœud qui reçoit le `PONG`
+calcule le RTT, met à jour le compteur du pair, et adopte le `vu` s’il est
+public (voir « Identifiants »). Un suffixe de plus de 48 octets est ignoré.
 
 ### `REJECT`
 
@@ -117,19 +121,6 @@ Le payload est un code `u8` :
 |---:|---|
 | 0 | `unknown_peer` |
 | 1 | `full` : le nœud a déjà `maxPeers` pairs ; le demandeur retire l'entrée pending sans réessayer |
-
-### `ENDPOINT_QUERY` et `ENDPOINT_REPLY`
-
-Découverte native de l'endpoint public, utilisée par `-stun`.
-
-`ENDPOINT_QUERY` : payload de 16 octets, un nonce aléatoire. Le récepteur peut
-répondre même s'il ne connaît pas l'émetteur et avant tout handshake.
-
-`ENDPOINT_REPLY` : `[nonce 16][endpoint texte]`. `endpoint` est l'adresse
-source `ip:port` observée par le répondeur. Le demandeur vérifie le nonce, la
-source de la réponse et la validité de l'endpoint. L'observateur est un nœud
-uchat public ; ce n'est pas le protocole STUN standard. La découverte a lieu au
-démarrage et n'est pas rafraîchie périodiquement.
 
 ### `PEERS` et `PEERS_ACK`
 
@@ -184,7 +175,7 @@ au plus une fois par heure et par fingerprint.
 
 ## Identifiants
 
-Pour tout type signé (tous sauf `ENDPOINT_*`), `sender_id` et
+Pour tout type (tous sont signés), `sender_id` et
 `recipient_id` sont les fingerprints de clés publiques Ed25519 :
 
 ```text
@@ -197,10 +188,11 @@ handshake a besoin d’une adresse joignable. `recipient_id` entièrement
 nul reste autorisé si la clé du destinataire n’est pas encore apprise,
 notamment pour un premier `HELLO`.
 
-Les types `ENDPOINT_QUERY`/`ENDPOINT_REPLY`, échangés avant tout
-handshake, gardent les anciens fingerprints d’endpoint `ip:port` et ne
-sont pas vérifiés à la réception. `-advertise` ne sert plus qu’à déclarer
-l’endpoint joignable pour ces découvertes et le routage initial.
+L’endpoint annoncé (celui qu’un pair utilise pour nous joindre) vient,
+par priorité : de l’endpoint UPnP verrouillé s’il existe, sinon du
+dernier « vu » public adopté depuis un `HELLO_ACK`/`PONG` signé,
+sinon de l’adresse locale. Le « vu » est purement mémoire : aucune
+config n’est modifiée. Voir [`STARTUP.md`](STARTUP.md).
 
 ## Checksum
 
@@ -230,16 +222,14 @@ Ordre appliqué :
 6. lire `payload_len` et vérifier la longueur exacte (+64 si `signed`) ;
 7. vérifier que `payload_len &lt;= 1150` et que le datagramme signé tient en 1252 ;
 8. recalculer et vérifier le checksum ;
-9. traiter `ENDPOINT_QUERY` et `ENDPOINT_REPLY` avant tout le reste : ils
-   sont acceptés avant tout handshake et ne sont pas signés ;
-10. vérifier la signature : clé annoncée pour `HELLO`/`HELLO_ACK`, clé
+9. vérifier la signature : clé annoncée pour `HELLO`/`HELLO_ACK`, clé
     apprise du pair pour les autres types — une enveloppe non signée, ou
     signée par une clé non apprise, est rejetée (un `REJECT` signé est
     renvoyé à un émetteur signé mais inconnu, hors `HELLO`) ;
-11. vérifier que `sender_id` est le fingerprint de la clé vérifiée ;
-12. accepter `recipient_id` nul, ou vérifier qu'il correspond au
+10. vérifier que `sender_id` est le fingerprint de la clé vérifiée ;
+11. accepter `recipient_id` nul, ou vérifier qu'il correspond au
     fingerprint de l'identité locale ;
-13. vérifier la politique applicative (`HELLO` peut ajouter un pair
+12. vérifier la politique applicative (`HELLO` peut ajouter un pair
     inconnu, les autres types exigent un pair connu).
 
 Un checksum valide mais une mauvaise signature ou une mauvaise empreinte
@@ -294,8 +284,7 @@ Une version `2` pourra réutiliser le même header :
 - clés publiques complètes échangées dans `HELLO`.
 
 État au 2026-12-10 : le bit `signed`, les clés publiques dans `HELLO`, les
-fingerprints de clés et la signature de tous les types sauf
-`ENDPOINT_*` existent déjà en format v1 (voir ci-dessus), sans forme
-héritée acceptée. Restent à la v2 : chiffrer les `MSG` et remplir la
+fingerprints de clés et la signature de tous les types existent déjà en
+format v1 (voir ci-dessus), sans forme héritée acceptée. Restent à la v2 : chiffrer les `MSG` et remplir la
 nonce. Le checksum pourra alors devenir un tag d’authentification ou
 rester de la déduplication, selon le protocole crypto retenu.

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
-	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 func TestConnectRejectsUnusableTargets(t *testing.T) {

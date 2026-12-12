@@ -63,9 +63,6 @@ const pingCheckInterval = time.Second
 // StartPing is called without a positive interval.
 const defaultPingInterval = 120 * time.Second
 
-// endpointDiscoveryTimeout bounds the startup endpoint discovery exchange.
-const endpointDiscoveryTimeout = 2 * time.Second
-
 // maxIdleIntervals: missed intervals before peer removal (hard limit 3).
 const maxIdleIntervals = 3
 

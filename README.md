@@ -68,29 +68,27 @@ Un pair inconnu n’est ajouté que par un `HELLO` (voir
 Pour qu’un pair puisse *initier* la connexion, le port UDP doit être
 redirigé sur la box (plusieurs clients sur la même machine : un port
 UDP distinct par client ; double NAT : redirection sur les deux
-équipements). Endpoint public, dans cet ordre d’essai au démarrage
-(chaque succès remplace l’endpoint annoncé par le précédent) :
-
-```text
--advertise  >  UPnP  >  -stun  >  endpoint local
-```
+équipements). Endpoint public annoncé, par priorité décroissante :
+UPnP (endpoint verrouillé, sauf `-upnp=false`), puis l’endpoint
+**auto-appris** : le « vu » (`ip:port` source) porté par les
+`HELLO_ACK`/`PONG` signés du premier pair joint, adopté en mémoire
+(JSON de config jamais modifié) dès qu’il est public — privé, loopback
+et invalide sont ignorés, le dernier « vu » public gagne. Sans « vu »
+public, l’endpoint local est annoncé. Aucun flag ne déclare plus
+l’endpoint à la main.
 
 ```bash
-# NAT 1:1, conteneur ou port forwarding déjà en place :
-./bin/uchat -port 34568 -advertise 203.0.113.10:34568
-
-# Découverte de l’endpoint public via un nœud uchat joignable
-# (ne connecte pas : il faut aussi -bootstrap) :
-./bin/uchat -port 34568 -stun 203.0.113.10:34568 -bootstrap 203.0.113.10:34568
+# Nœud derrière une box : UPnP tente le mapping, sinon le « vu » du
+# bootstrap est adopté au premier HELLO_ACK :
+./bin/uchat -port 34568 -bootstrap 203.0.113.10:34568
 ```
 
-`-advertise` est appliqué en premier, mais UPnP reste tenté ensuite
-(sauf `-upnp=false`) et remplace l’endpoint annoncé en cas de succès :
-ajoutez `-upnp=false` pour figer l’endpoint déclaré. UPnP mappe le port
-local — même port externe, ou `-upnp-external-port` — uniquement sur
-l’IGD du LAN : pas de chaîne à travers deux routeurs, rien si l’IP
-externe est privée/CGNAT/`0.0.0.0`. `-stun` découvre l’endpoint, il
-n’ouvre aucun port. Détail et séquence :
+UPnP mappe le port local — même port externe, ou
+`-upnp-external-port` — uniquement sur l’IGD du LAN : pas de chaîne à
+travers deux routeurs, rien si l’IP externe est privée/CGNAT/`0.0.0.0`.
+Le « vu » observé n’ouvre aucun port : il rend l’adresse apprise
+joignable seulement si le NAT laisse effectivement passer le trafic
+vers le port local. Détail et séquence :
 [`doc/STARTUP.md`](doc/STARTUP.md) ; déploiement complet à trois nœuds :
 [`doc/EXAMPLE.md`](doc/EXAMPLE.md). Désactiver UPnP : `-upnp=false`.
 
@@ -161,9 +159,7 @@ derniers événements en mémoire, toujours aussi sur stderr.
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-web-addr` | `127.0.0.1` | adresse d’écoute HTTP (`0.0.0.0` = toutes interfaces) |
 | `-db` | à côté du binaire | chemin de la base SQLite |
-| `-advertise` | vide | endpoint UDP public annoncé (`ip:port`) |
-| `-stun` | vide | observateur uchat pour découvrir l’endpoint (`ip:port`) |
-| `-upnp` | `true` | tentative de redirection UDP via UPnP |
+| `-upnp` | `true` | tentative de redirection UDP via UPnP (endpoint verrouillé si succès) |
 | `-upnp-external-port` | `0` | port UDP externe UPnP (`0` = port local) |
 | `-log-level` | `info` | `debug`, `info`, `warn`, `error`, `grave` (alias `fatal`) |
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
@@ -210,9 +206,10 @@ purgés — surveiller le disque. À connaître avant de déployer :
   manuelle ou UPnP réussie, un NAT 1:1/full-cone ou un IPv6 public ;
   CGNAT, double NAT et NAT symmetric restent bloquants sans
   redirection sur chaque équipement. Aucun relais n'est implémenté.
-- **Découverte unique** : `-stun` et UPnP agissent au démarrage
-  (bail UPnP permanent, supprimé à l’arrêt) ; aucun rafraîchissement
-  si le mapping NAT change.
+- **Découverte unique** : UPnP agit au démarrage (bail permanent,
+  supprimé à l’arrêt) ; l’endpoint auto-appris est réactualisé à
+  chaque `HELLO_ACK`/`PONG` portant un « vu » public, sans toucher à
+  la config.
 - **Bootstrap unique** : un pair absent, plein ou brièvement
   indisponible au démarrage est oublié ; pas de re-bootstrap.
 - **Pas de chiffrement** : les messages sont authentifiés (signature

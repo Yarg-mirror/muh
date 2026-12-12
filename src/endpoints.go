@@ -33,28 +33,10 @@ func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *ident
 	return udpServer, mapping, nil
 }
 
-// setupEndpoint configures the public endpoint using priority:
-// -advertise > UPnP > -stun > local.
+// setupEndpoint configures the public endpoint: UPnP when enabled,
+// otherwise the endpoint is auto-learned from observed HELLO_ACK/PONG.
 func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
-	if err := tryAdvertise(udpServer, cfg); err != nil {
-		return nil, err
-	}
-	mapping, err := tryUPnP(udpServer, cfg)
-	if mapping != nil || err != nil {
-		return mapping, err
-	}
-	trySTUN(udpServer, cfg)
-	return nil, nil
-}
-
-func tryAdvertise(udpServer *server.Server, cfg config) error {
-	if cfg.advertise == "" {
-		return nil
-	}
-	if err := udpServer.SetAdvertise(cfg.advertise); err != nil {
-		return fmt.Errorf("invalid advertise endpoint: %w", err)
-	}
-	return nil
+	return tryUPnP(udpServer, cfg)
 }
 
 func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
@@ -81,7 +63,7 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 // advertiseUPnPMapping publishes the mapping endpoint on the server,
 // closing it when rejected. Reports whether accepted.
 func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool {
-	if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
+	if err := udpServer.SetLockedAdvertise(mapping.ExternalEndpoint()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)
 		if err := mapping.Close(); err != nil {
@@ -90,15 +72,6 @@ func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool 
 		return false
 	}
 	return true
-}
-
-func trySTUN(udpServer *server.Server, cfg config) {
-	if cfg.stun == "" {
-		return
-	}
-	if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
-		log.Warn("endpoint discovery failed", "observer", cfg.stun, "error", err)
-	}
 }
 
 // endpointRefreshInterval is the UPnP mapping refresh cadence: a
@@ -148,9 +121,9 @@ func (watchdog *endpointWatchdog) stop() {
 // endpointRefreshTick runs one refresh cycle: it calls refresh, logs
 // failures and endpoint changes, and returns the endpoint to track
 // next — the refreshed one on success, previous on failure. The
-// advertised endpoint is never changed here: on divergence the
-// operator must restart with -advertise, since a hot-swap would
-// break the fingerprints of live peers.
+// advertised endpoint is never changed here (locked UPnP endpoint):
+// a divergence is logged only, since a hot-swap would break the
+// fingerprints of live peers.
 func endpointRefreshTick(previous string, refresh func() (string, error)) string {
 	current, err := refresh()
 	if err != nil {
@@ -159,7 +132,7 @@ func endpointRefreshTick(previous string, refresh func() (string, error)) string
 		return previous
 	}
 	if current != previous {
-		log.Warn("UPnP endpoint changed, restart with -advertise",
+		log.Warn("UPnP endpoint changed, advertised endpoint unchanged",
 			"previous", previous, "current", current)
 	} else {
 		log.Debug("UPnP mapping refreshed", "endpoint", current)

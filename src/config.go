@@ -37,8 +37,6 @@ type config struct {
 	apiOnly          bool
 	headless         bool
 	name             string
-	advertise        string
-	stun             string
 	upnpEnabled      bool
 	upnpExternalPort int
 }
@@ -57,8 +55,6 @@ type nodeFlags struct {
 	apiOnly          *bool
 	headless         *bool
 	name             *string
-	advertise        *string
-	stun             *string
 	upnpEnabled      *bool
 	upnpExternalPort *int
 }
@@ -89,17 +85,13 @@ func registerNodeFlags(flagSet *flag.FlagSet, defaults config) nodeFlags {
 		"UDP-only mode: disable the HTTP server")
 	name := flagSet.String("name", defaults.name,
 		"node name (default: random 16-char alphanumeric)")
-	advertise := flagSet.String("advertise", defaults.advertise,
-		"public UDP endpoint to advertise (ip:port)")
-	stun := flagSet.String("stun", defaults.stun,
-		"uchat observer for endpoint discovery (ip:port)")
 	upnpEnabled := flagSet.Bool("upnp", defaults.upnpEnabled,
 		"try UPnP UDP port mapping")
 	upnpExternalPort := flagSet.Int("upnp-external-port", defaults.upnpExternalPort,
 		"UPnP external UDP port (0 = local port)")
 	return nodeFlags{
-		apiOnly: apiOnly, headless: headless, name: name, advertise: advertise,
-		stun: stun, upnpEnabled: upnpEnabled, upnpExternalPort: upnpExternalPort,
+		apiOnly: apiOnly, headless: headless, name: name,
+		upnpEnabled: upnpEnabled, upnpExternalPort: upnpExternalPort,
 	}
 }
 
@@ -115,8 +107,6 @@ func buildConfig(network networkFlags, node nodeFlags) config {
 		apiOnly:          *node.apiOnly,
 		headless:         *node.headless,
 		name:             *node.name,
-		advertise:        *node.advertise,
-		stun:             *node.stun,
 		upnpEnabled:      *node.upnpEnabled,
 		upnpExternalPort: *node.upnpExternalPort,
 	}

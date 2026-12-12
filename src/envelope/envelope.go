@@ -22,8 +22,6 @@ const (
 	HELLO_ACK                             // handshake response
 	REJECT                                // rejected unknown peer or envelope
 	PEERS_ACK                             // peer list response
-	ENDPOINT_QUERY                        // reflexive endpoint discovery request
-	ENDPOINT_REPLY                        // observed source endpoint
 	GOODBYE                               // graceful shutdown notification
 	CONTACT_OFFER                         // mutual-acceptation offer (nonce, pubkey, name)
 	CONTACT_OFFER_ACK                     // mutual-acceptation acknowledgement (nonce, pubkey)
@@ -39,8 +37,6 @@ var envelopeTypeNames = [...]string{
 	HELLO_ACK:         "HELLO_ACK",
 	REJECT:            "REJECT",
 	PEERS_ACK:         "PEERS_ACK",
-	ENDPOINT_QUERY:    "ENDPOINT_QUERY",
-	ENDPOINT_REPLY:    "ENDPOINT_REPLY",
 	GOODBYE:           "GOODBYE",
 	CONTACT_OFFER:     "CONTACT_OFFER",
 	CONTACT_OFFER_ACK: "CONTACT_OFFER_ACK",

@@ -248,12 +248,12 @@ data: {}</code></pre>
     <section class="card">
       <h2>Déploiement et limites</h2>
       <ul>
-        <li>Endpoint public, au démarrage seulement et dans cet ordre :
-          <code>-advertise ip:port</code> appliqué en premier (NAT 1:1,
-          conteneur DNAT), puis UPnP — activé par défaut, désactivable par
-          <code>-upnp=false</code> — qui peut le remplacer, puis
-          <code>-stun ip:port</code> (endpoint source observé par un nœud
-          uchat public) seulement si UPnP n'a rien établi. Aucun de ces
+        <li>Endpoint public annoncé, par priorité décroissante :
+          <code>UPnP</code> activé par défaut, désactivable par
+          -upnp=false — endpoint verrouillé en cas de succès — puis le « vu » porté par les
+          <code>HELLO_ACK/PONG</code> signés, puis
+          <code>vu</code> (
+          privé ou invalide ignoré ; le dernier public gagne. Sans « vu » public, adresse locale. Aucun de ces
           mécanismes ne remplace un relais : sans redirection entrante, les
           autres pairs ne peuvent pas initier la connexion. Détail :
           documentation du dépôt, <code>doc/STARTUP.md</code>.</li>

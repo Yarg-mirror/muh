@@ -28,8 +28,6 @@ type fileConfig struct {
 	APIOnly          *bool   `json:"api-only"`
 	Headless         *bool   `json:"headless"`
 	Name             *string `json:"name"`
-	Advertise        *string `json:"advertise"`
-	STUN             *string `json:"stun"`
 	UPnPEnabled      *bool   `json:"upnp"`
 	UPnPExternalPort *int    `json:"upnp-external-port"`
 }
@@ -107,9 +105,9 @@ func reportUnknownConfigFields(path string, rawFields map[string]json.RawMessage
 
 func isKnownConfigField(fieldName string) bool {
 	switch strings.ToLower(fieldName) {
-	case "advertise", "api-only", "bootstrap", "db", "headless", "log-level", "name":
+	case "api-only", "bootstrap", "db", "headless", "log-level", "name":
 		return true
-	case "ping-interval", "port", "stun", "upnp":
+	case "ping-interval", "port", "upnp":
 		return true
 	case "upnp-external-port", "web-addr", "web-port":
 		return true
@@ -158,8 +156,6 @@ func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) config {
 	overlayValue(&defaults.apiOnly, fileCfg.APIOnly)
 	overlayValue(&defaults.headless, fileCfg.Headless)
 	overlayValue(&defaults.name, fileCfg.Name)
-	overlayValue(&defaults.advertise, fileCfg.Advertise)
-	overlayValue(&defaults.stun, fileCfg.STUN)
 	overlayValue(&defaults.upnpEnabled, fileCfg.UPnPEnabled)
 	overlayValue(&defaults.upnpExternalPort, fileCfg.UPnPExternalPort)
 	return defaults
@@ -193,7 +189,7 @@ func toFileConfig(cfg config, exeDir string, exeOK bool) fileConfig {
 		PingInterval: &pingValue, WebPort: &cfg.webPort,
 		WebAddr: &cfg.webAddr, LogLevel: &cfg.logLevel,
 		APIOnly: &cfg.apiOnly, Headless: &cfg.headless,
-		Name: &cfg.name, Advertise: &cfg.advertise, STUN: &cfg.stun,
+		Name:             &cfg.name,
 		UPnPEnabled:      &cfg.upnpEnabled,
 		UPnPExternalPort: &cfg.upnpExternalPort,
 	}

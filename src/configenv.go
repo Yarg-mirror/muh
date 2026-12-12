@@ -72,9 +72,6 @@ func applyNodeEnvDefaults(defaults *config, state *envOverlayState) {
 	applyEnvOverlay(state, &defaults.headless,
 		"UCHAT_HEADLESS", strconv.ParseBool)
 	applyEnvOverlay(state, &defaults.name, "UCHAT_NAME", parseEnvString)
-	applyEnvOverlay(state, &defaults.advertise,
-		"UCHAT_ADVERTISE", parseEnvString)
-	applyEnvOverlay(state, &defaults.stun, "UCHAT_STUN", parseEnvString)
 	applyEnvOverlay(state, &defaults.upnpEnabled,
 		"UCHAT_UPNP", strconv.ParseBool)
 	applyEnvOverlay(state, &defaults.upnpExternalPort,

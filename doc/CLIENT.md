@@ -40,7 +40,7 @@ distincts par instance — exemple complet (trois nœuds locaux) dans le
 | `-bootstrap ip:port,…` | pairs de départ, séparés par des virgules ou des espaces |
 | `-db chemin` | base SQLite (par défaut `uchat_<port>.db` à côté du binaire) |
 | `-log-level debug` | à activer en cas de problème de connexion (reloguer ensuite en `info`) |
-| `-advertise` / `-stun` / `-upnp` | être joignable depuis l’extérieur — voir ci-dessous |
+| `-upnp` | être joignable depuis l’extérieur — voir ci-dessous |
 
 Table complète des options : [`../README.md`](../README.md#options).
 
@@ -55,15 +55,16 @@ Deux cas très différents :
   votre port UDP soit redirigé sur la box. UPnP est tenté par défaut
   au démarrage et peut créer ce mapping sur un réseau simple ;
   sinon, redirection manuelle du port UDP sur la box (sur les deux
-  équipements en double NAT). `-advertise ip:port` déclare un endpoint
-  public connu ; `-stun ip:port` le découvre via un nœud uchat
-  joignable — mais `-stun` n’ouvre aucun port et ne connecte pas :
-  `-bootstrap` reste nécessaire.
+  équipements en double NAT). L’endpoint annoncé est alors
+  auto-appris : le bootstrap joint vous renvoie votre « vu »
+  (`ip:port` source public) dans ses `HELLO_ACK`/`PONG` signés, et
+  vous l’adoptez en mémoire — aucun flag à passer, la config n’est
+  jamais modifiée. Le « vu » n’ouvre aucun port : la redirection
+  entrante reste nécessaire.
 
-Dans les deux cas, l’ordre d’essai au démarrage est `-advertise`,
-puis UPnP (qui peut remplacer l’endpoint annoncé), puis `-stun`,
-sinon l’endpoint local — séquence complète dans
-[`STARTUP.md`](STARTUP.md).
+Endpoint annoncé, par priorité : UPnP s’il réussit (verrouillé),
+sinon le dernier « vu » public appris, sinon l’endpoint local —
+séquence complète dans [`STARTUP.md`](STARTUP.md).
 
 ## Au quotidien
 

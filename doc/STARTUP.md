@@ -1,30 +1,33 @@
 # Démarrage et sélection de l'endpoint
 
 Ce document décrit l’ordre réel de démarrage et la priorité entre
-`-advertise`, UPnP et `-stun`. Pour le scénario complet (VPS +
-deux nœuds domestiques), voir [`EXAMPLE.md`](EXAMPLE.md).
+UPnP et l’endpoint auto-appris (le « vu » des handshakes). Pour le
+scénario complet (VPS + deux nœuds domestiques), voir
+[`EXAMPLE.md`](EXAMPLE.md).
 
 ## Ordre d’exécution au démarrage
 
 ```text
--advertise, puis UPnP, puis -stun, sinon endpoint local
+UPnP (verrouillé)  >  « vu » auto-appris  >  endpoint local
 ```
 
-Dans le code (`setupEndpoint`, `src/endpoints.go`), chaque étape
-réussie **remplace** l’endpoint annoncé par la précédente :
+Au démarrage, seul UPnP agit (`setupEndpoint`, `src/endpoints.go`) :
 
-- `-advertise` est appliqué en premier, s’il est fourni.
-- UPnP est ensuite tenté, sauf `-upnp=false` — même avec
-  `-advertise` : en cas de succès, l’endpoint UPnP remplace celui
-  déclaré, et la séquence s’arrête là (pas de `-stun`).
-- `-stun` n’est tenté que si UPnP n’a rien établi ; une réponse valide
-  remplace à son tour l’endpoint.
-- Sans aucun succès : l’endpoint `-advertise` (s’il y en a un) ou
-  l’endpoint local est conservé.
+- UPnP est tenté, sauf `-upnp=false` ; en cas de succès avec une IP
+  externe publique, l’endpoint UPnP est **verrouillé** : aucun « vu »
+  ultérieur ne le remplace.
+- Sinon, l’endpoint local est annoncé au départ, puis chaque
+  `HELLO_ACK`/`PONG` signé portant un « vu » public (suffixe texte
+  `ip:port` source, borné à 48 octets) fait adopter cet endpoint en
+  mémoire — jamais écrit dans la config, jamais loggé plus d’une
+  fois. Privé, loopback et invalide sont ignorés silencieusement ;
+  le dernier « vu » public gagne.
 
-Conséquence pratique : `-advertise` seul ne fige pas l’endpoint.
-Ajoutez `-upnp=false` (et pas de `-stun`) pour garder exactement
-l’endpoint déclaré, comme le VPS de [`EXAMPLE.md`](EXAMPLE.md).
+Conséquence pratique : aucun flag ne déclare plus l’endpoint à la
+main (`-advertise`/`-stun` ont disparu). Un nœud sans UPnP ni pair
+joint annonce son endpoint local ; il apprend le public dès le
+premier handshake abouti, comme le VPS de [`EXAMPLE.md`](EXAMPLE.md)
+dès son premier client.
 
 ## Fichier de configuration
 
@@ -51,9 +54,9 @@ par défaut n’est pas écrit dans le fichier seedé : il est
 recalculé à chaque démarrage, le fichier reste valable si le
 binaire change de dossier.
 
-Le VPS doit être démarré avant les clients qui l'utilisent comme observateur
-`-stun`. Il n'a pas besoin d'un flag spécial : tous les nœuds répondent à
-`ENDPOINT_QUERY`.
+Le VPS doit être démarré avant les clients qui l'utilisent comme
+bootstrap : c’est au premier `HELLO` échangé que chacun apprend le
+« vu » de l’autre.
 
 ## Séquence
 
@@ -62,53 +65,34 @@ sequenceDiagram
     autonumber
     participant L as Nœud local
     participant B as Box / IGD
-    participant V as VPS uchat<br/>--network host<br/>-advertise IP:PORT
+    participant V as VPS uchat (--network host)
 
-    Note over V: Démarrage du VPS
-    V->>V: écoute UDP public
-    V->>V: SetAdvertise(IP:port public)
-    Note over V: -advertise appliqué en premier<br/>-upnp=false, pas de -stun : conservé tel quel
-    V->>V: Serve() et réponse aux ENDPOINT_QUERY
+    Note over V: Démarrage du VPS, -upnp=false
+    V->>V: écoute UDP public, endpoint local annoncé
+    V->>V: Serve()
 
     Note over L: Démarrage du nœud local
     L->>L: écoute UDP local
 
-    opt -advertise fourni
-        L->>L: SetAdvertise(IP:PORT) appliqué en premier
-    end
-
     opt UPnP activé
-        L->>B: SSDP M-SEARCH
-        B-->>L: descriptor LOCATION
-        L->>B: HTTP GET descriptor
-        B-->>L: WANIPConnection / WANPPPConnection services
-        L->>B: SOAP GetExternalIPAddress
-        B-->>L: IP externe
-        L->>B: SOAP AddPortMapping UDP interne -> externe
-        B-->>L: mapping actif
+        L->>B: SSDP M-SEARCH puis SOAP AddPortMapping UDP
+        B-->>L: externe IP:port
         alt IP externe publique
-            L->>L: SetAdvertise(IP externe:port externe)<br/>écrase -advertise
+            L->>L: endpoint UPnP verrouillé
         else IP privée, CGNAT ou échec
-            L->>L: UPnP échoué ou refusé, repli
+            L->>L: UPnP échoué ou refusé, repli « vu »
         end
     end
 
-    opt UPnP n’a rien établi et -stun fourni
-        L->>V: ENDPOINT_QUERY(nonce) depuis la socket UDP principale
-        Note over V: observe l’IP:port source
-        V-->>L: ENDPOINT_REPLY(nonce, IP:port source observé)
-        L->>L: SetAdvertise(endpoint observé)
-    end
-
-    Note over L: UPnP/-stun en échec<br/>-advertise (si présent) ou endpoint local conservé
-
     L->>V: HELLO bootstrap
-    Note over L,V: sender_id et recipient_id<br/>utilisent l’endpoint choisi
-    V-->>L: HELLO_ACK
+    Note over V: observe l’IP:port source du HELLO
+    V-->>L: HELLO_ACK signé (+ vu de L)
+    L->>L: adopte le vu si public et non verrouillé
     V-->>L: PING initial
-    L-->>V: PONG
+    L-->>V: PONG (+ vu de V)
+    V->>V: adopte le vu si public et non verrouillé
     V-->>L: PEERS si le nombre de pairs le permet
-    Note over L,V: handshake terminé, messages directs possibles<br/>si l’endpoint est joignable depuis les autres pairs
+    Note over L,V: handshake terminé, messages directs possibles
 ```
 
 ## Remarques
@@ -118,19 +102,19 @@ sequenceDiagram
   deux équipements. Un IGD annonçant une IP privée, CGNAT ou `0.0.0.0`
   rend le mapping inutilisable — uchat le refuse.
 - Pour être joignable, une redirection du port UDP local est donc
-  nécessaire (manuelle, ou UPnP sur un réseau simple). Ni UPnP ni
-  `-stun` ne remplacent un relais : NAT symmetric, CGNAT ou UPnP
-  désactivé peuvent encore empêcher les autres pairs d’initier la
-  connexion.
-- `-stun` est une découverte native uchat (`ENDPOINT_QUERY`/`REPLY`),
-  pas le protocole STUN standard ; le VPS répond avec l’adresse source
-  observée, sans flag particulier.
+  nécessaire (manuelle, ou UPnP sur un réseau simple). Ni UPnP ni le
+  « vu » auto-appris ne remplacent un relais : NAT symmetric, CGNAT ou
+  UPnP désactivé peuvent encore empêcher les autres pairs d’initier la
+  connexion. Le « vu » annonce la bonne adresse, il n’ouvre rien.
+- Le « vu » est porté par `HELLO_ACK` (après la clé publique) et par
+  `PONG` (suffixe), toujours dans une enveloppe signée : c’est
+  l’adresse source vue par le pair émetteur. Un suffixe absent,
+  invalide ou de plus de 48 octets est ignoré sans erreur.
 - UPnP : le mapping est rafraîchi toutes les 10 minutes (recréé si
-  la box a redémarré) ; si l’IP externe change, un WARN dit de
-  redémarrer avec `-advertise` sur la nouvelle IP — pas de bascule
-  à chaud, les fingerprints des pairs en cours casseraient. Bail
-  permanent, supprimé à l’arrêt. `-stun` reste une découverte au
-  démarrage seulement, jamais rafraîchie.
-- VPS en conteneur sans `--network host` : `-advertise` (ou découverte
-  compatible DNAT) indispensable. `--network host` avec l’IP publique
-  sur l’interface est le cas le plus simple.
+  la box a redémarré) ; si l’IP externe change, un WARN est loggé —
+  pas de bascule à chaud, les fingerprints des pairs en cours
+  casseraient, et l’endpoint UPnP reste verrouillé. Bail permanent,
+  supprimé à l’arrêt.
+- VPS en conteneur sans `--network host` : l’adresse source observée
+  peut différer de l’endpoint public mappé (DNAT). `--network host`
+  avec l’IP publique sur l’interface est le cas le plus simple.

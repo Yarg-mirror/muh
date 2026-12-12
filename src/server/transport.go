@@ -28,15 +28,6 @@ func isHelloType(typ envelope.EnvelopeType) bool {
 	return typ == envelope.HELLO || typ == envelope.HELLO_ACK
 }
 
-// isEndpointType reports the discovery types exchanged before any HELLO:
-// no public key is known yet on either side, so they stay unsigned.
-func isEndpointType(typ envelope.EnvelopeType) bool {
-	if typ == envelope.ENDPOINT_QUERY {
-		return true
-	}
-	return typ == envelope.ENDPOINT_REPLY
-}
-
 // peerFingerprint returns the fingerprint of remote's learned public key,
 // or the zero fingerprint if remote has not presented one yet.
 func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
@@ -50,11 +41,11 @@ func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
 }
 
 // prepareSignedEnvelope assigns sender/recipient fingerprints and the
-// signed flag for non-endpoint types, reporting whether signing applies.
+// signed flag, reporting whether signing applies.
 func (s *Server) prepareSignedEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
-	if isEndpointType(env.Type) || s.identity == nil {
+	if s.identity == nil {
 		return false
 	}
 	env.SenderID = s.identity.ID()
