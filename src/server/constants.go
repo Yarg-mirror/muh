@@ -39,6 +39,11 @@ const MaxPeers = maxPeers
 // helloCooldown limits automatic reconnect HELLOs triggered by REJECT.
 const helloCooldown = time.Second
 
+// goodbyeFreshWindow bounds the accepted GOODBYE timestamp skew from
+// the receiver clock: outside it, the GOODBYE is ignored as a replay
+// and peer removal falls back to the liveness timeout.
+const goodbyeFreshWindow = 2 * time.Minute
+
 // pingCheckInterval is how often peer liveness is evaluated.
 const pingCheckInterval = time.Second
 

@@ -94,7 +94,8 @@ func (s *Server) decodeAndValidate(remote *net.UDPAddr, data []byte) (*envelope.
 }
 
 // admitDatagram gates an envelope: endpoint bypass, signature check,
-// then peer admission. Reports whether it may be dispatched.
+// GOODBYE freshness window, then peer admission. Reports whether it
+// may be dispatched.
 func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
 	// Handle endpoint discovery before fingerprint/peer checks.
 	if s.handleEndpointDatagram(remote, env) {
@@ -102,6 +103,9 @@ func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data
 	}
 	if !s.verifyEnvelope(remote, env, data) {
 		s.rejectUnverified(remote, env)
+		return false
+	}
+	if env.Type == envelope.GOODBYE && !goodbyeIsFresh(remote, env) {
 		return false
 	}
 	return s.admitPeer(remote, env)

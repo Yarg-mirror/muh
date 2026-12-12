@@ -237,7 +237,8 @@ data: {}</code></pre>
           documentation du dépôt, <code>doc/STARTUP.md</code>.</li>
         <li>Arrêt propre : avant de fermer son socket UDP, un nœud envoie
           un <code>GOODBYE</code> horodaté à tous ses pairs connectés, qui
-          le retirent immédiatement. Sans ce signal (crash, perte du
+          le retirent immédiatement si son timestamp est à ±2 minutes
+          de leur horloge (anti-rejeu), sinon ignoré. Sans ce signal
           datagramme), le retrait se fait par le timeout de vivacité.</li>
         <li>Bootstrap tenté au démarrage ; aucun re-bootstrap périodique.</li>
         • Pas de chiffrement : messages authentifiés par signature Ed25519

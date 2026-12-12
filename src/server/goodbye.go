@@ -41,7 +41,8 @@ func (s *Server) connectedPeerAddrs() []*net.UDPAddr {
 }
 
 // handleGoodbye drops the sender: it announced its shutdown, so it must
-// not linger until liveness timeout. Its timestamp is informational only.
+// not linger until liveness timeout. Admission already checked the
+// timestamp freshness window; it is logged here for diagnostics.
 func (s *Server) handleGoodbye(remote *net.UDPAddr, env *envelope.Envelope) {
 	ts, err := envelope.DecodeGoodbye(env.Payload)
 	if err != nil {
@@ -50,4 +51,24 @@ func (s *Server) handleGoodbye(remote *net.UDPAddr, env *envelope.Envelope) {
 	}
 	log.Info("peer goodbye received", "remote", remote.String(), "goodbye_at", ts.Format(time.RFC3339Nano))
 	s.dropPeer(remote, "goodbye")
+}
+
+// goodbyeIsFresh reports whether a GOODBYE payload timestamp lies
+// within goodbyeFreshWindow of now, rejecting replays and future
+// timestamps outside the window. Invalid payloads are not fresh.
+func goodbyeIsFresh(remote *net.UDPAddr, env *envelope.Envelope) bool {
+	goodbyeAt, err := envelope.DecodeGoodbye(env.Payload)
+	if err != nil {
+		log.Warn("invalid GOODBYE payload", "remote", remote.String(),
+			"error", err)
+		return false
+	}
+	now := time.Now().UTC()
+	if goodbyeAt.Before(now.Add(-goodbyeFreshWindow)) ||
+		goodbyeAt.After(now.Add(goodbyeFreshWindow)) {
+		log.Warn("out-of-window GOODBYE ignored", "remote", remote.String(),
+			"goodbye_at", goodbyeAt.Format(time.RFC3339Nano))
+		return false
+	}
+	return true
 }

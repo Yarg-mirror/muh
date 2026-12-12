@@ -104,8 +104,11 @@ Arrêt propre : avant de fermer son socket UDP, un nœud envoie un
 `GOODBYE` horodaté (voir [`FORMAT.md`](FORMAT.md)) à **tous** ses pairs
 connectés — sans le plafond de 50 des échanges `PEERS`, donc jusqu’à
 200 — et le récepteur retire l’émetteur immédiatement au lieu
-d’attendre 3 intervalles. Sans accusé ni retransmission : perte du
-datagramme, crash ou kill brutal retombent sur ce même timeout.
+d’attendre 3 intervalles, à condition que le timestamp soit à
+±2 minutes de son horloge : hors fenêtre, le `GOODBYE` est ignoré
+(anti-rejeu d’un datagramme signé capturé) et le timeout s’applique.
+Sans accusé ni retransmission : perte du datagramme, crash ou kill
+brutal retombent sur ce même timeout.
 
 ## Fiabilité actuelle
 

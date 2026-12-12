@@ -159,8 +159,10 @@ son socket UDP, à chacun de ses pairs connectés. Le récepteur retire
 l’émetteur de sa liste (connecté ou pending) au lieu d’attendre le
 timeout de vivacité. Pas d’accusé, pas de retransmission : si le
 datagramme est perdu ou si le nœud meurt sans prévenir (crash, kill),
-le timeout s’applique comme avant. Le timestamp est informatif
-(horloge de l’émetteur, jamais utilisée pour ordonner) ; seul
+le timeout s’applique comme avant. Le timestamp borne la fraîcheur :
+le récepteur n’accepte le `GOODBYE` que si le timestamp est à
+±2 minutes de son horloge — hors fenêtre, il est ignoré (anti-rejeu)
+et le timeout s’applique. Jamais utilisé pour ordonner ; seul
 l’émetteur lui-même peut être retiré de cette façon, son fingerprint
 étant vérifié avant dispatch.
 
