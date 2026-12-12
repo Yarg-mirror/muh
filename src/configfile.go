@@ -267,25 +267,57 @@ func parseWithDefaults(args []string, defaults config, configPath, exeDir string
 	return merged, nil
 }
 
-func resolveDefaults(args []string, exeDir string, exeOK bool) (config, string, bool, error) {
+func resolveConfigSelection(args []string) (string, bool, error) {
 	explicitPath, explicit := scanConfigFlag(args)
+	if !explicit {
+		if envPath, declared := os.LookupEnv("UCHAT_CONFIG"); declared {
+			explicitPath, explicit = envPath, true
+		}
+	}
 	if explicit {
 		if explicitPath == "" {
-			return config{}, "", false, fmt.Errorf("-config requires a path")
+			return "", false, fmt.Errorf("-config requires a path")
 		}
+	}
+	return explicitPath, explicit, nil
+}
+
+func applyConfigLayers(fileCfg *fileConfig) (config, bool, error) {
+	defaults, err := applyFileDefaults(codedDefaults(), fileCfg)
+	if err != nil {
+		return config{}, false, err
+	}
+	defaults, envDeclared, err := applyEnvDefaults(defaults)
+	if err != nil {
+		return config{}, false, err
+	}
+	return defaults, envDeclared, nil
+}
+
+func resolveDefaults(args []string, exeDir string, exeOK bool) (config, string, bool, error) {
+	explicitPath, explicit, err := resolveConfigSelection(args)
+	if err != nil {
+		return config{}, "", false, err
 	}
 	configPath := resolveConfigPath(explicitPath, exeDir, exeOK)
 	fileCfg, seedAfter, err := loadConfigLayer(configPath, explicit)
 	if err != nil {
 		return config{}, "", false, err
 	}
-	defaults, err := applyFileDefaults(codedDefaults(), fileCfg)
-	return defaults, configPath, seedAfter, err
+	defaults, envDeclared, err := applyConfigLayers(fileCfg)
+	if err != nil {
+		return config{}, "", false, err
+	}
+	if envDeclared {
+		seedAfter = false
+	}
+	return defaults, configPath, seedAfter, nil
 }
 
-// parseFlagsFrom resolves the config file for args, folds it under
-// the flag defaults, parses, validates, and seeds the file when
-// no file existed at the resolved path.
+// parseFlagsFrom resolves the config file for args, folds file
+// then environment under the flag defaults, parses, validates,
+// and seeds the file when none existed and no parameter
+// environment variable was declared.
 func parseFlagsFrom(args []string, exeDir string, exeOK bool) (config, error) {
 	defaults, configPath, seedAfter, err := resolveDefaults(args, exeDir, exeOK)
 	if err != nil {
