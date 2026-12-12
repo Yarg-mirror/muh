@@ -177,26 +177,20 @@ function onLogsError(state) {
   setStatus(t('logs.stream_lost', 'Live updates unavailable; reconnecting…'), 'error');
 }
 
-function connectLogsEvents(state) {
-  connectEvents({
-    onUnsupported: function () {
-      onLogsUnsupported(state);
-    },
-    onOpen: function (reopened) {
-      onLogsOpen(state, reopened);
-    },
-    onError: function () {
-      onLogsError(state);
-    },
-    pollFallback: function () {
-      loadLogs(state);
-    },
+function logsStreamOptions(state) {
+  return {
+    onUnsupported: () => onLogsUnsupported(state),
+    onOpen: (reopened) => onLogsOpen(state, reopened),
+    onError: () => onLogsError(state),
+    pollFallback: () => loadLogs(state),
     handlers: {
-      log: function (entry) {
-        addLogEntry(state, entry);
-      },
+      log: (entry) => addLogEntry(state, entry),
     },
-  });
+  };
+}
+
+function connectLogsEvents(state) {
+  connectEvents(logsStreamOptions(state));
 }
 
 (function initLogs() {

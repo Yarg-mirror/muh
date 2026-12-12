@@ -754,29 +754,21 @@ function chatEventHandlers(state) {
   };
 }
 
-function connectChatEvents(state) {
-  state.stream = connectEvents({
-    onUnsupported: function () {
-      onChatUnsupported(state);
-    },
-    onOpen: function (reopened) {
-      onChatOpen(state, reopened);
-    },
-    onError: function () {
-      onChatError(state);
-    },
-    pollFallback: function () {
-      refreshAll(state);
-    },
+function chatStreamOptions(state) {
+  return {
+    onUnsupported: () => onChatUnsupported(state),
+    onOpen: (reopened) => onChatOpen(state, reopened),
+    onError: () => onChatError(state),
+    pollFallback: () => refreshAll(state),
     immediateFallbackPoll: true,
-    onFallbackStart: function () {
-      setRefreshVisible(true);
-    },
-    onFallbackStop: function () {
-      setRefreshVisible(false);
-    },
+    onFallbackStart: () => setRefreshVisible(true),
+    onFallbackStop: () => setRefreshVisible(false),
     handlers: chatEventHandlers(state),
-  });
+  };
+}
+
+function connectChatEvents(state) {
+  state.stream = connectEvents(chatStreamOptions(state));
 }
 
 // Desktop notification for incoming messages while the tab is hidden.
