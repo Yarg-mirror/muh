@@ -1,0 +1,190 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writeConfigFile(t *testing.T, dir, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+	return path
+}
+
+func TestScanConfigFlag(t *testing.T) {
+	cases := []struct {
+		name      string
+		args      []string
+		wantPath  string
+		wantFound bool
+	}{
+		{"none", []string{"-port", "1"}, "", false},
+		{"separate", []string{"-config", "x.json"}, "x.json", true},
+		{"equals", []string{"-config=x.json"}, "x.json", true},
+		{"double dash", []string{"--config", "x.json"}, "x.json", true},
+		{"last wins", []string{"-config", "a.json", "-config", "b.json"}, "b.json", true},
+		{"after terminator", []string{"--", "-config", "x.json"}, "", false},
+		{"missing value", []string{"-config"}, "", false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			gotPath, gotFound := scanConfigFlag(testCase.args)
+			if gotPath != testCase.wantPath || gotFound != testCase.wantFound {
+				t.Errorf("scanConfigFlag(%v) = %q, %v; want %q, %v",
+					testCase.args, gotPath, gotFound,
+					testCase.wantPath, testCase.wantFound)
+			}
+		})
+	}
+}
+
+func TestApplyFileDefaultsOverridesCodedDefaults(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfigFile(t, dir,
+		"{\"port\": 40000, \"name\": \"bob\", \"ping-interval\": \"30s\", \"headless\": true}\n")
+	fileCfg, err := loadFileConfig(path)
+	if err != nil {
+		t.Fatalf("loadFileConfig: %v", err)
+	}
+	got, err := applyFileDefaults(codedDefaults(), fileCfg)
+	if err != nil {
+		t.Fatalf("applyFileDefaults: %v", err)
+	}
+	if got.port != 40000 || got.name != "bob" || !got.headless {
+		t.Fatalf("applied = %+v, want port/name/headless from file", got)
+	}
+	if got.pingInterval != 30*time.Second {
+		t.Fatalf("pingInterval = %v, want 30s", got.pingInterval)
+	}
+	if got.webPort != defaultWebPort || !got.upnpEnabled {
+		t.Fatalf("absent fields changed: %+v", got)
+	}
+}
+
+func TestLoadFileConfigRejectsUnknownField(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfigFile(t, dir, "{\"bogus\": 1}\n")
+	if _, err := loadFileConfig(path); err == nil {
+		t.Fatal("unknown field must be rejected")
+	}
+}
+
+func TestApplyFileDefaultsRejectsInvalidPingInterval(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfigFile(t, dir, "{\"ping-interval\": \"soon\"}\n")
+	fileCfg, err := loadFileConfig(path)
+	if err != nil {
+		t.Fatalf("loadFileConfig: %v", err)
+	}
+	if _, err := applyFileDefaults(codedDefaults(), fileCfg); err == nil {
+		t.Fatal("invalid ping-interval must be rejected")
+	}
+}
+
+func TestSeedConfigFileIfAbsent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := config{port: 40001, name: "seeded", pingInterval: 25 * time.Second}
+	written, err := seedConfigFileIfAbsent(path, cfg, "/some/dir", true)
+	if err != nil {
+		t.Fatalf("seedConfigFileIfAbsent: %v", err)
+	}
+	if !written {
+		t.Fatal("first seed must write the file")
+	}
+	loaded, err := loadFileConfig(path)
+	if err != nil {
+		t.Fatalf("load seeded file: %v", err)
+	}
+	if loaded.Port == nil || *loaded.Port != 40001 {
+		t.Fatalf("seeded port = %v, want 40001", loaded.Port)
+	}
+	if loaded.Name == nil || *loaded.Name != "seeded" {
+		t.Fatalf("seeded name = %v, want seeded", loaded.Name)
+	}
+	written, err = seedConfigFileIfAbsent(path, cfg, "/some/dir", true)
+	if err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	if written {
+		t.Fatal("second seed must not overwrite an existing file")
+	}
+}
+
+func TestParseFlagsFromSeedsAbsentConfigFile(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := parseFlagsFrom([]string{"-port", "40001", "-name", "seeded"}, dir, true)
+	if err != nil {
+		t.Fatalf("parseFlagsFrom: %v", err)
+	}
+	if cfg.port != 40001 || cfg.name != "seeded" {
+		t.Fatalf("cfg = %+v, want seeded flag values", cfg)
+	}
+	path := filepath.Join(dir, "config.json")
+	loaded, err := loadFileConfig(path)
+	if err != nil {
+		t.Fatalf("seeded file missing or invalid: %v", err)
+	}
+	if loaded.Port == nil || *loaded.Port != 40001 {
+		t.Fatalf("seeded port = %v, want 40001", loaded.Port)
+	}
+	if loaded.DBPath != nil {
+		t.Fatalf("seeded db = %q, want absent (recomputed default)", *loaded.DBPath)
+	}
+	again, err := parseFlagsFrom(nil, dir, true)
+	if err != nil {
+		t.Fatalf("second parse without flags: %v", err)
+	}
+	if again.port != 40001 || again.name != "seeded" {
+		t.Fatalf("second cfg = %+v, want values from seeded file", again)
+	}
+}
+
+func TestParseFlagsFromFilePriority(t *testing.T) {
+	dir := t.TempDir()
+	writeConfigFile(t, dir, "{\"port\": 40002, \"name\": \"fromfile\"}\n")
+	cfg, err := parseFlagsFrom([]string{"-name", "fromflag"}, dir, true)
+	if err != nil {
+		t.Fatalf("parseFlagsFrom: %v", err)
+	}
+	if cfg.name != "fromflag" {
+		t.Fatalf("name = %q, want explicit flag to win", cfg.name)
+	}
+	if cfg.port != 40002 {
+		t.Fatalf("port = %d, want file value over coded default", cfg.port)
+	}
+}
+
+func TestParseFlagsFromExplicitMissingConfigFails(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "absent.json")
+	_, err := parseFlagsFrom([]string{"-config", missing}, dir, true)
+	if err == nil {
+		t.Fatal("explicit -config on a missing file must fail")
+	}
+}
+
+func TestParseFlagsFromInvalidFileFails(t *testing.T) {
+	dir := t.TempDir()
+	writeConfigFile(t, dir, "{\"port\": \"not-a-number\"}\n")
+	if _, err := parseFlagsFrom(nil, dir, true); err == nil {
+		t.Fatal("invalid config file must fail")
+	}
+}
+
+func TestParseFlagsFromUnstartableConfigFails(t *testing.T) {
+	dir := t.TempDir()
+	args := []string{"-headless", "-api-only"}
+	if _, err := parseFlagsFrom(args, dir, true); err == nil {
+		t.Fatal("merged config that cannot start must fail")
+	}
+	path := filepath.Join(dir, "config.json")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("no seed file must be written on failure, stat err = %v", err)
+	}
+}
