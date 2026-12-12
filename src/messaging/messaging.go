@@ -90,10 +90,11 @@ func (s *Service) sendByAddress(server, msg string) error {
 // key fingerprints once the peer key is learned.
 func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.addressSeq(snapshot))
+	ownFingerprint, ownOK := ownFingerprintBytes(s.mesh.OwnPublicKey())
+	if snapshot.PubKey != nil && ownOK {
+		env.SenderID = ownFingerprint
+	}
 	if snapshot.PubKey != nil {
-		if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
-			env.SenderID = ownFingerprint
-		}
 		env.RecipientID = identity.FingerprintOf(snapshot.PubKey)
 	}
 	return env
