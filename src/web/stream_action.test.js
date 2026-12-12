@@ -196,8 +196,8 @@ const afterReset = sortChatMessages([
   chatMsg(3, '2026-01-03', 'aaa', 1),
   chatMsg(4, '2026-01-04', 'aaa', 2),
 ]);
-assert.deepStrictEqual(afterReset.map(m => m.id), [1, 2, 3, 4],
-  'seq below last seen starts a new epoch for that sender');
+assert.deepStrictEqual(afterReset.map(m => m.id), [1, 3, 2, 4],
+  'plain seq order inside a sender, arrival breaks ties (no epoch)');
 
 const legacy = sortChatMessages([
   chatMsg(2, '2026-01-02', '', 0),

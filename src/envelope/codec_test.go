@@ -130,11 +130,8 @@ func TestHelloAckObservedRoundTrip(t *testing.T) {
 	}
 	oversized := append(append([]byte{}, payload...),
 		strings.Repeat("a", MaxObservedSize)...)
-	if _, _, _, gotPub, gotObserved, err := DecodeHello(oversized); err != nil {
-		t.Fatalf("oversized suffix must decode, got %v", err)
-	} else if gotObserved != "" || string(gotPub) != string(pub) {
-		t.Fatalf("oversized suffix = (%q, pub %x), want empty observed + pub",
-			gotObserved, gotPub)
+	if _, _, _, _, _, err := DecodeHello(oversized); err == nil {
+		t.Fatal("oversized suffix must be rejected")
 	}
 }
 
@@ -211,10 +208,8 @@ func TestPongObservedRoundTrip(t *testing.T) {
 	}
 	oversized := append(append([]byte{}, payload...),
 		strings.Repeat("a", MaxObservedSize)...)
-	if _, _, gotObserved, err := DecodePong(oversized); err != nil {
-		t.Fatalf("oversized suffix must decode, got %v", err)
-	} else if gotObserved != "" {
-		t.Fatalf("oversized observed = %q, want empty (ignored)", gotObserved)
+	if _, _, _, err := DecodePong(oversized); err == nil {
+		t.Fatal("oversized suffix must be rejected")
 	}
 }
 
