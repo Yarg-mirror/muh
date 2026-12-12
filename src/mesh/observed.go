@@ -8,26 +8,46 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
+// ObservedEndpoint is a numeric ip:port endpoint observed from a
+// remote peer, syntactically valid as a peer target. Whether it
+// may be adopted as advertised is a separate policy (Public).
+type ObservedEndpoint struct {
+	addr *net.UDPAddr
+}
+
+// String returns the endpoint text, empty for the zero value.
+func (endpoint ObservedEndpoint) String() string {
+	if endpoint.addr == nil {
+		return ""
+	}
+	return endpoint.addr.String()
+}
+
+// Public reports whether the endpoint is neither private nor loopback.
+func (endpoint ObservedEndpoint) Public() bool {
+	return !endpoint.addr.IP.IsPrivate() && !endpoint.addr.IP.IsLoopback()
+}
+
 // parseObservedEndpoint parses a numeric ip:port observed endpoint.
 // DNS names are rejected: only literal IPs are accepted.
-func parseObservedEndpoint(text string) (*net.UDPAddr, bool) {
+func parseObservedEndpoint(text string) (ObservedEndpoint, bool) {
 	host, portText, err := net.SplitHostPort(text)
 	if err != nil {
-		return nil, false
+		return ObservedEndpoint{}, false
 	}
 	ipAddr := net.ParseIP(host)
 	if ipAddr == nil {
-		return nil, false
+		return ObservedEndpoint{}, false
 	}
 	port, err := strconv.Atoi(portText)
 	if err != nil || port == 0 || port > maxPort {
-		return nil, false
+		return ObservedEndpoint{}, false
 	}
 	addr := &net.UDPAddr{IP: ipAddr, Port: port}
 	if !validPeerTarget(addr) {
-		return nil, false
+		return ObservedEndpoint{}, false
 	}
-	return addr, true
+	return ObservedEndpoint{addr: addr}, true
 }
 
 // considerObservedEndpoint adopts a public observed endpoint as the
@@ -40,16 +60,16 @@ func (s *Server) considerObservedEndpoint(observed string) {
 	if observed == "" {
 		return
 	}
-	addr, ok := parseObservedEndpoint(observed)
-	if !ok || addr.IP.IsPrivate() || addr.IP.IsLoopback() {
+	endpoint, ok := parseObservedEndpoint(observed)
+	if !ok || !endpoint.Public() {
 		return
 	}
-	if sameEndpoint(s.advertisedAddr(), addr) {
+	if sameEndpoint(s.advertisedAddr(), endpoint.addr) {
 		return
 	}
-	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(addr)})
+	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(endpoint.addr)})
 	if s.observedLogged.CompareAndSwap(false, true) {
-		log.Info("observed endpoint adopted", "endpoint", addr.String())
+		log.Info("observed endpoint adopted", "endpoint", endpoint.String())
 	}
 }
 

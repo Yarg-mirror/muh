@@ -14,14 +14,29 @@ type advertisedEndpoint struct {
 	locked bool
 }
 
+// DeclaredEndpoint is an operator- or UPnP-declared public endpoint,
+// resolved and validated as a peer target at parse time.
+type DeclaredEndpoint struct {
+	addr *net.UDPAddr
+}
+
+// parseDeclaredEndpoint resolves endpoint as a peer target.
+func parseDeclaredEndpoint(endpoint string) (DeclaredEndpoint, error) {
+	addr, err := resolvePeerTarget(endpoint)
+	if err != nil {
+		return DeclaredEndpoint{}, err
+	}
+	return DeclaredEndpoint{addr: addr}, nil
+}
+
 // SetLockedAdvertise sets the advertised endpoint and locks it against
 // observed-endpoint adoption (UPnP-published endpoint).
 func (s *Server) SetLockedAdvertise(endpoint string) error {
-	addr, err := resolvePeerTarget(endpoint)
+	declared, err := parseDeclaredEndpoint(endpoint)
 	if err != nil {
 		return err
 	}
-	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(addr), locked: true})
+	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(declared.addr), locked: true})
 	return nil
 }
 
