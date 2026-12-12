@@ -34,6 +34,7 @@ func TestSendMsgAssignsIncrementingSeqPerRecipient(t *testing.T) {
 	}
 	waitPeerInfo(t, alphaMesh, "bravo")
 	seedContact(t, alphaStore, mesh.FingerprintHex(bravoMesh.OwnPublicKey()), "accepted")
+	seedContact(t, bravoStore, mesh.FingerprintHex(alphaMesh.OwnPublicKey()), "accepted")
 
 	for _, text := range []string{"first", "second"} {
 		if err := alpha.SendMsg(addr, text); err != nil {

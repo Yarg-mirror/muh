@@ -36,6 +36,19 @@ func (s *Service) trackRetry(checksum string, addr *net.UDPAddr, data []byte) {
 		"checksum", checksum)
 }
 
+// checksumsTo returns the checksums of retries addressed to remote.
+func (s *Service) checksumsTo(remote *net.UDPAddr) []string {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	checksums := make([]string, 0, len(s.retries))
+	for checksum, entry := range s.retries {
+		if entry.addr.String() == remote.String() {
+			checksums = append(checksums, checksum)
+		}
+	}
+	return checksums
+}
+
 // retryAck stops retransmissions once the checksum is acknowledged.
 func (s *Service) retryAck(checksum string) {
 	if checksum == "" {

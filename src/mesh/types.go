@@ -96,6 +96,9 @@ type Hooks struct {
 	// OnMessage receives MSG, MSG_ACK, CONTACT_OFFER and
 	// CONTACT_OFFER_ACK envelopes with the verified sender admitted.
 	OnMessage func(remote *net.UDPAddr, env *envelope.Envelope, data []byte)
+	// OnReject runs when a known peer refuses an envelope. Messaging
+	// fails its pending sends to that peer on RejectUnknownSender.
+	OnReject func(remote *net.UDPAddr, reason uint8)
 }
 
 // PeerSnapshot is an immutable copy of one known peer, safe to use

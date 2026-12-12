@@ -77,6 +77,9 @@ func (s *Service) SendMsg(server string, msg string) error {
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
+	if err := s.gateAddressEmission(snapshot, env, data); err != nil {
+		return err
+	}
 
 	return s.sendPreparedMessage(snapshot.Addr, env, data)
 }
@@ -97,6 +100,9 @@ func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg strin
 // both key fingerprints. A miss starts a mesh search and fails the send.
 func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
 	text := hex.EncodeToString(fingerprint[:])
+	if err := s.gateFingerprintEmission(text, fingerprint, msg); err != nil {
+		return err
+	}
 	addr, present := s.mesh.RemoteByFingerprint(text)
 	if !present {
 		s.mesh.SearchFingerprint(text)
@@ -111,6 +117,74 @@ func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
 		return fmt.Errorf("marshal message: %w", err)
 	}
 	return s.sendPreparedMessage(addr, env, data)
+}
+
+// emissionGate reports whether a message may be emitted toward the
+// contact identified by fingerprint hex: a local contact row (any
+// state) must exist. A store-less service can never hold a row, so it
+// refuses every emission. A message store without a contact store
+// (partial wiring, tests only) is not gated, mirroring admission.
+func (s *Service) emissionGate(contactID string) error {
+	if s.contacts != nil {
+		_, found, err := s.contacts.GetContact(contactID)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return ErrContactNotFound
+		}
+		return nil
+	}
+	if s.store == nil {
+		return ErrContactStoreUnavailable
+	}
+	return nil
+}
+
+// gateAddressEmission applies the contact row requirement to an
+// address send whose peer key is learned; a key-less pending peer
+// stays queueable and is gated again at resend time. On refusal the
+// message is recorded failed, with no pending row and no emission.
+func (s *Service) gateAddressEmission(snapshot mesh.PeerSnapshot, env *envelope.Envelope, data []byte) error {
+	if !snapshot.HasPubKey {
+		return nil
+	}
+	recipientID := hex.EncodeToString(env.RecipientID[:])
+	if err := s.emissionGate(recipientID); err != nil {
+		s.recordFailedEnvelope(env, data)
+		return err
+	}
+	return nil
+}
+
+// gateFingerprintEmission applies the contact row requirement to a
+// fingerprint send before any mesh search; on refusal the message is
+// recorded failed, with no pending row and no emission.
+func (s *Service) gateFingerprintEmission(text string, fingerprint [16]byte, msg string) error {
+	if err := s.emissionGate(text); err != nil {
+		s.recordFailedSend(text, fingerprint, msg)
+		return err
+	}
+	return nil
+}
+
+// recordFailedEnvelope stores an already-marshaled message as failed.
+func (s *Service) recordFailedEnvelope(env *envelope.Envelope, data []byte) {
+	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum,
+		env.Timestamp.Format(time.RFC3339Nano), data)
+	s.markFailed(env.Checksum)
+}
+
+// peerRejected handles a mesh REJECT: a store-less peer refused our
+// messages for unknown sender, so every pending send to it fails and
+// its retry is cancelled. The mesh sends no HELLO back.
+func (s *Service) peerRejected(remote *net.UDPAddr, reason uint8) {
+	if reason != envelope.RejectUnknownSender {
+		return
+	}
+	for _, checksum := range s.checksumsTo(remote) {
+		s.markFailed(checksum)
+	}
 }
 
 // recordFailedSend stores an undeliverable message as failed so the UI
@@ -219,8 +293,19 @@ func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 			"error", err)
 		return
 	}
+	if err := s.emissionGate(fingerprint); err != nil {
+		s.failMessages(pending)
+		return
+	}
 	for _, message := range pending {
 		s.resendOne(remote, message)
+	}
+}
+
+// failMessages marks every pending message failed without resending.
+func (s *Service) failMessages(pending []store.Message) {
+	for _, message := range pending {
+		s.markFailed(message.Checksum)
 	}
 }
 

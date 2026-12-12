@@ -78,8 +78,11 @@ type Service struct {
 }
 
 // New builds the messaging service on meshSrv and installs its hooks.
-// Either store may be nil: messages and offers then degrade to no-ops
-// exactly as a store-less server did before the split.
+// Either store may be nil: a store-less service (headless wiring)
+// stores nothing, refuses every incoming MSG with REJECT
+// unknown_sender, and refuses local emission. A message store without
+// a contact store (partial wiring, tests only) disables the contact
+// gate on emission and admission, mirroring the pre-split behavior.
 func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 	service := &Service{
 		mesh:          meshSrv,
@@ -94,6 +97,7 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		OnPeerLearned: service.peerLearned,
 		OnTick:        service.retryDue,
 		OnMessage:     service.dispatch,
+		OnReject:      service.peerRejected,
 	})
 	return service
 }

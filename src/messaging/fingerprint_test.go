@@ -34,6 +34,7 @@ func TestSendByFingerprintStoresKeyIDs(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	waitPeerInfo(t, alphaMesh, "bravo")
+	seedContact(t, bravoStore, mesh.FingerprintHex(alphaMesh.OwnPublicKey()), "accepted")
 
 	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
 	seedContact(t, alphaStore, bravoFingerprint, "accepted")
@@ -72,8 +73,8 @@ func TestSendToUnknownFingerprintStoresFailedRow(t *testing.T) {
 	_, service := newServiceNode(t, "alpha", messageStore)
 
 	const unknown = "00112233445566778899aabbccddeeff"
-	if err := service.SendMsg(unknown, "nowhere"); !errors.Is(err, mesh.ErrPeerNotFound) {
-		t.Fatalf("SendMsg unknown = %v, want ErrPeerNotFound", err)
+	if err := service.SendMsg(unknown, "nowhere"); !errors.Is(err, ErrContactNotFound) {
+		t.Fatalf("SendMsg unknown = %v, want ErrContactNotFound", err)
 	}
 	msgs, err := messageStore.Messages(0, 0)
 	if err != nil || len(msgs) != 1 {

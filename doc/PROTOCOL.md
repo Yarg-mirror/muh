@@ -163,6 +163,13 @@ expéditeur :
 - un serveur sans store de messages répond `REJECT` code 2
   (`unknown_sender`) au lieu d'acquitter.
 
+Symétriquement à l'émission : aucun `MSG` n'est envoyé vers un pair
+sans ligne contact locale pour sa clé (tout état accepté, échec
+local immédiat sans émission), et un service sans store refuse toute
+émission. À la réception d'un `REJECT` code 2, les envois en attente
+vers ce pair passent en `failed` définitif — aucun retry, aucun
+`HELLO` de reconnexion.
+
 Les messages limbo ne sont ni publiés sur le flux d'événements ni
 rejoués après un handshake.
 

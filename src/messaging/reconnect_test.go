@@ -94,6 +94,7 @@ func TestHandshakeResendsPendingMessage(t *testing.T) {
 		t.Fatalf("resolve bravo: %v", err)
 	}
 	seedContact(t, alphaStore, bravoFingerprint, "accepted")
+	seedContact(t, bravoStore, mesh.FingerprintHex(alphaMesh.OwnPublicKey()), "accepted")
 	raw, err := alphaMesh.EncodeEnvelope(parsed, env)
 	if err != nil {
 		t.Fatalf("encode pending message: %v", err)

@@ -124,7 +124,9 @@ sont lisibles. Ceux d'un contact non `accepted` — ou d'un inconnu, dont
 le premier message crée une ligne `incoming` — sont stockés en
 quarantaine, trois par clé au maximum, et ne deviennent lisibles qu'à
 l'acceptation ; le refus purge contact et messages. Un nœud sans store
-répond `REJECT unknown_sender` (code 2). Détail :
+répond `REJECT unknown_sender` (code 2) — l'émetteur passe alors ses
+envois en échec définitif, sans retry. À l'émission, une ligne contact
+locale est exigée pour la clé du destinataire. Détail :
 [`doc/PROTOCOL.md`](doc/PROTOCOL.md).
 
 ```json

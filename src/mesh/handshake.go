@@ -50,6 +50,13 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 		s.dropPeer(remote, reasonName)
 		return
 	}
+	if reason == envelope.RejectUnknownSender {
+		log.Info("peer refused message, unknown sender", "remote", remote.String())
+		if s.hooks.OnReject != nil {
+			s.hooks.OnReject(remote, reason)
+		}
+		return
+	}
 	known, throttled := s.claimReconnect(remote, time.Now())
 	switch {
 	case !known:
