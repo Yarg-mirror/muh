@@ -23,6 +23,7 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 const contactSchema = `CREATE TABLE IF NOT EXISTS contact (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL DEFAULT '',
+	nickname TEXT NOT NULL DEFAULT '',
 	pubkey TEXT NOT NULL,
 	lastseen TEXT NOT NULL DEFAULT ''
 )`
