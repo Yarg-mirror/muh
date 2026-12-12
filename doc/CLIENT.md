@@ -22,8 +22,9 @@ composer. Sans `-bootstrap`, le nœud démarre seul et l’ajout à chaud
 par la sidebar suffit. La liste de gauche ne montre que les
 contacts : pastille verte quand le pair est connecté, grisée
 sinon ; le surnom (nickname) s’affiche s’il est défini, sinon le
-nom, avec le fingerprint en petit dessous. Aucune admission
-n’en dépend encore.
+nom, avec le fingerprint en petit dessous. L’admission en dépend :
+l’émission vers un contact non accepté est refusée, et ses messages
+entrants restent en quarantaine (vue Demandes) jusqu’à acceptation.
 
 Plusieurs clients sur la même machine : un port UDP **et** un port web
 distincts par instance — exemple complet (trois nœuds locaux) dans le

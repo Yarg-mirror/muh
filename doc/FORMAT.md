@@ -39,7 +39,7 @@ Trois passes suffisent :
 | 8 | 16 | `sender_id` | `[16]byte` |
 | 24 | 16 | `recipient_id` | `[16]byte` |
 | 40 | 8 | `timestamp` | `int64` UnixNano |
-| 48 | 8 | `seq` | `uint64`, actuellement `0` |
+| 48 | 8 | `seq` | `uint64`, compteur par destinataire strictement croissant (`0` = pas de séquence : envoi à un pair dont la clé n’est pas encore apprise) |
 | 56 | 12 | `nonce` | `[12]byte`, zéro en v1 |
 | 68 | 2 | `payload_len` | `uint16`, big-endian |
 | 70 | 32 | `checksum` | SHA-256 binaire |
@@ -53,7 +53,7 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 
 | Valeur | Type | Payload |
 |---:|---|---|
-| 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o optionnelle]` |
+| 0 | `HELLO` | `[mode u8][name_len u8][peer_count u16][name][pubkey 32o obligatoire]` |
 | 1 | `PING` | vide |
 | 2 | `PONG` | `[timestamp int64][peer_count u16][vu texte optionnel]` |
 | 3 | `MSG` | texte UTF-8 brut |
@@ -177,8 +177,9 @@ au plus une fois par heure et par fingerprint.
 
 ## Identifiants
 
-`sender_id` et `recipient_id` décrivent le saut mesh : fingerprints des
-endpoints `ip:port`, jamais nuls.
+`sender_id` et `recipient_id` décrivent le saut mesh. Pour un `MSG`
+à clé connue, ce sont les fingerprints de clé des deux nœuds ; sinon,
+les fingerprints des endpoints `ip:port`.
 
 ```text
 sender_id    = SHA-256(endpoint local ou annoncé)[:16]
@@ -239,19 +240,22 @@ paquet ; `sender_id`/`recipient_id` ne sont jamais contrôlés.
 
 ## Tailles
 
+Sur le fil, toute enveloppe est signée : trailer Ed25519 de 64 octets
+inclus dans les tailles ci-dessous.
+
 | Élément | Taille |
 |---|---:|
 | Header | 102 |
-| Payload maximal | 1150 (1086 pour une enveloppe signée, trailer inclus dans les 1252) |
+| Payload maximal | 1150 (1086 en enveloppe signée, trailer inclus dans les 1252) |
 | Enveloppe maximale | 1252 |
-| `PING` | 102 |
-| `PONG` | 112 |
-| `GOODBYE` | 110 |
-| `CONTACT_OFFER_ACK` | 150 |
-| `CONTACT_OFFER` minimal (nom 1 octet) | 152 |
-| `MSG_ACK` | 134 |
-| `HELLO` vide | 106 |
-| `MSG` minimal | 103 |
+| `PING` | 166 |
+| `PONG` | 176 |
+| `GOODBYE` | 174 |
+| `CONTACT_OFFER_ACK` | 214 |
+| `CONTACT_OFFER` minimal (nom 1 octet) | 216 |
+| `MSG_ACK` | 198 |
+| `HELLO` minimal (nom vide + clé) | 202 |
+| `MSG` minimal | 167 |
 | `MSG` maximal | 1252 |
 | `PEERS`/`PEERS_ACK` max (50 IPv6) | 1055 |
 | Paquet IPv6 sur wire | 1300 |
@@ -269,7 +273,8 @@ timestamp_ns = 1796428800000000000
 checksum     = d0c03f29a60db5e93f5741e6c25d3410b083adef9f29d7f2663054255d517aa4
 ```
 
-Le paquet complet (107 octets) est :
+Le header + payload (107 octets, avant le trailer de signature de
+64 octets qui porte sur ces octets) est :
 
 ```text
 55434854010300006809520dda99f7e7a03ee2987eed2fbbef4f562c97008377bb8f1b1d9554e97e18ee3279c848000000000000000000000000000000000000000000000005d0c03f29a60db5e93f5741e6c25d3410b083adef9f29d7f2663054255d517aa468656c6c6f

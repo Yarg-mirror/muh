@@ -40,9 +40,10 @@ voir [`doc/screenshots/README.md`](doc/screenshots/README.md) pour les
 autres vues. Pastille verte : livré ; orange : retry en cours ;
 rouge : retry abandonné.
 
-Pages embarquées : `/` chat, `/peers.html` pairs, `/logs.html` logs,
-`/docs.html` documentation de l’API (en français uniquement). Assets :
-`/uchat.css`, `/uchat.js`, `/chat.js`, `/logs.js`, `/peers.js`, `/i18n.js`.
+Pages embarquées : `/` chat, `/peers.html` pairs, `/contacts.html`
+contacts, `/logs.html` logs, `/docs.html` documentation de l’API
+(en français uniquement). Assets : `/uchat.css`, `/uchat.js`,
+`/chat.js`, `/logs.js`, `/peers.js`, `/contacts.js`, `/i18n.js`.
 L’interface est en anglais par
 défaut, traduite en français selon la langue du navigateur
 (`src/web/static/i18n.js`).
@@ -243,7 +244,7 @@ est capé à 3 par clé et purgé au refus. À connaître avant de déployer :
 Un seul format filaire : header fixe de **102 octets** big-endian +
 payload (max **1086 octets** en enveloppe signée, enveloppe max **1252**,
 MTU IPv6 1300), checksum SHA-256, magic `UCHT` obligatoire, enveloppes
-signées Ed25519 (sauf découverte d'endpoint). Handshake `HELLO`,
+signées Ed25519. Handshake `HELLO` (clé publique obligatoire),
 vivacité `PING`/`PONG`, messages acquittés avec retry borné
 (2 s/4 s/8 s, 3 retransmissions), découverte de pairs par listes
 `PEERS` (50 adresses max, plafond de 200 pairs) ; à l’arrêt, un
@@ -257,6 +258,7 @@ et fiabilité :
 src/main.go        point d’entrée, démarrage et arrêt propre
 src/config.go      analyse des options en ligne de commande
 src/envelope/      format binaire et codecs d’enveloppes
+src/identity/      paire de clés Ed25519 du nœud
 src/mesh/          maillage UDP : handshake, vivacité, pairs, endpoint
 src/messaging/     messages entre utilisateurs : envoi, retry, contacts
 src/store/         persistance SQLite

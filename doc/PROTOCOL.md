@@ -54,7 +54,7 @@ toutes les connexions réseau.
   mais le réseau peut dupliquer un paquet.
 - **Congestion** : aucun contrôle de débit intégré ; il faut limiter les
   messages en vol.
-- **Authenticité** : chaque enveloppe (sauf découverte d'endpoint) est
+- **Authenticité** : chaque enveloppe est
   signée Ed25519 et vérifiée avec la clé apprise du pair ; un attaquant
   sans la clé privée ne peut pas forger un message valide, même en
   usurpant la source UDP. Restent : l'usurpation au tout premier contact
@@ -211,7 +211,9 @@ nouvel envoi explicite.
 
 ## Limites restantes
 
-- `Seq` vaut toujours `0` ; l'ordre d'affichage reste basé sur `received_at`.
+- `Seq` est un compteur d'émission par destinataire, strictement croissant
+  et réamorcé depuis la base au démarrage ; l'ordre d'affichage suit
+  `(sender, seq)` avec `received_at` en départage.
 - L'état de retry n'est pas persisté au redémarrage : la base conserve
   seulement le statut du message et l'enveloppe brute. Un handshake rejoue les
   messages `pending`.
@@ -221,9 +223,9 @@ nouvel envoi explicite.
 - Pas de chiffrement : les messages sont signés mais en clair. Pas de
   protection anti-rejeu au-delà du dédoublonnage par checksum.
 
-Prochaines étapes possibles : séquence par pair et colonne `seq`, fenêtre de
-messages en vol, puis éventuellement QUIC si l'ordre et le chiffrement doivent
-être fournis par le transport.
+Prochaines étapes possibles : fenêtre de messages en vol, puis
+éventuellement QUIC si l'ordre et le chiffrement doivent être
+fournis par le transport.
 
 ## Alternatives
 
