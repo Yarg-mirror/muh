@@ -53,6 +53,14 @@ func parseObservedEndpoint(text string) (ObservedEndpoint, bool) {
 // considerObservedEndpoint adopts a public observed endpoint as the
 // advertised endpoint unless locked (UPnP). Private, loopback and
 // invalid values are ignored silently; last valid value wins.
+//
+// The tolerance is deliberate and decided (2026-12-12, proposition
+// ETATS_REPRESENTABLES #16b): an unparseable, private or loopback
+// observed value is never adopted and never grounds to reject the
+// datagram. Peers on a LAN or behind double NAT legitimately
+// report private observed endpoints, and identity is proven by
+// signature, not by the observed address. Do not tighten this
+// into a rejection without a concrete interoperability reason.
 func (s *Server) considerObservedEndpoint(observed string) {
 	if current := s.advertised.Load(); current != nil && current.locked {
 		return
