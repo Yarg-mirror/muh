@@ -192,7 +192,7 @@ func TestBrokerClose(t *testing.T) {
 
 func TestWriteEventFrame(t *testing.T) {
 	rec := httptest.NewRecorder()
-	err := writeEvent(rec, rec, nil, Event{
+	err := streamSink{w: rec, flusher: rec}.writeEvent(Event{
 		ID:   7,
 		Type: mesh.EventMessage,
 		Data: json.RawMessage(`{"id":1}`),
@@ -206,7 +206,7 @@ func TestWriteEventFrame(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	if err := writeEvent(rec, rec, nil, Event{Type: "heartbeat"}); err != nil {
+	if err := (streamSink{w: rec, flusher: rec}).writeEvent(Event{Type: "heartbeat"}); err != nil {
 		t.Fatalf("writeEvent heartbeat: %v", err)
 	}
 	if got, want := rec.Body.String(), "event: heartbeat\ndata: {}\n\n"; got != want {
@@ -528,7 +528,7 @@ func TestEventLoopLogsClientDisconnect(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		eventLoop(rec, rec, nil, make(chan Event), req)
+		eventLoop(newStreamSink(rec, rec), make(chan Event), req)
 	}()
 	cancel()
 	select {
@@ -548,7 +548,7 @@ func TestEventLoopLogsBrokerClosed(t *testing.T) {
 	rec := httptest.NewRecorder()
 	events := make(chan Event)
 	close(events)
-	eventLoop(rec, rec, nil, events, req)
+	eventLoop(newStreamSink(rec, rec), events, req)
 	if out := buf.String(); !strings.Contains(out, "broker closed") {
 		t.Fatalf("log = %q, want broker closed exit line", out)
 	}
@@ -559,7 +559,7 @@ func TestEventLoopLogsWriteFailure(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
 	events := make(chan Event, 1)
 	events <- Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)}
-	eventLoop(&errWriter{}, &errWriter{}, nil, events, req)
+	eventLoop(streamSink{w: &errWriter{}, flusher: &errWriter{}}, events, req)
 	out := buf.String()
 	if !strings.Contains(out, "event stream write failed") || !strings.Contains(out, "write boom") {
 		t.Fatalf("log = %q, want write failure with error", out)

@@ -17,13 +17,25 @@ const sseRetryMillis = 3000
 
 var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 
+// streamSink bundles the three collaborators every SSE write needs:
+// the response writer, its flusher, and its deadline controller.
+type streamSink struct {
+	w          http.ResponseWriter
+	flusher    http.Flusher
+	controller *http.ResponseController
+}
+
+func newStreamSink(w http.ResponseWriter, flusher http.Flusher) streamSink {
+	return streamSink{w: w, flusher: flusher, controller: http.NewResponseController(w)}
+}
+
 // writeInitialEvents writes replayed events, or the initial-peers snapshot
 // when replay is unavailable. Reports false when the stream must end.
-func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, initial subscriptionInitial, peers PeerManager, r *http.Request) bool {
+func writeInitialEvents(sink streamSink, initial subscriptionInitial, peers PeerManager, r *http.Request) bool {
 	if initial.resumed() {
-		return writeReplay(w, flusher, controller, initial.replay, r)
+		return writeReplay(sink, initial.replay, r)
 	}
-	if err := sendInitialPeers(w, flusher, controller, peers, initial.snapshotID); err != nil {
+	if err := sendInitialPeers(sink, peers, initial.snapshotID); err != nil {
 		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
 		return false
 	}
@@ -34,21 +46,20 @@ func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller 
 // then server events, with a heartbeat to detect dead connections.
 func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerManager) {
 	lastID := parseLastEventID(r.Header.Get("Last-Event-ID"))
-	sub, flusher, ok := b.subscribeSSE(w, r, lastID)
+	sub, sink, ok := b.subscribeSSE(w, r, lastID)
 	if !ok {
 		return
 	}
 	defer sub.unsubscribe()
 	setupSSEHeaders(w)
-	controller := http.NewResponseController(w)
-	if err := writeRetryFrame(w, flusher, controller); err != nil {
+	if err := sink.writeRetry(); err != nil {
 		log.Warn("event stream setup write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
-	if !writeInitialEvents(w, flusher, controller, sub.initial, peers, r) {
+	if !writeInitialEvents(sink, sub.initial, peers, r) {
 		return
 	}
-	eventLoop(w, flusher, controller, sub.events, r)
+	eventLoop(sink, sub.events, r)
 }
 
 // parseLastEventID extracts the browser's Last-Event-ID resume cursor.
@@ -63,9 +74,9 @@ func parseLastEventID(header string) uint64 {
 
 // writeReplay sends retained events newer than the client's cursor.
 // It returns false when the stream died mid-replay.
-func writeReplay(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, r *http.Request) bool {
+func writeReplay(sink streamSink, replay []Event, r *http.Request) bool {
 	for _, event := range replay {
-		if err := writeEvent(w, flusher, controller, event); err != nil {
+		if err := sink.writeEvent(event); err != nil {
 			log.Warn("event stream replay write failed", "remote", r.RemoteAddr, "error", err)
 			return false
 		}
@@ -75,22 +86,22 @@ func writeReplay(w http.ResponseWriter, flusher http.Flusher, controller *http.R
 
 // subscribeSSE validates the request, upgrades to a stream, and registers
 // a subscriber with its replay slice; errors are already written.
-func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (subscription, http.Flusher, bool) {
+func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (subscription, streamSink, bool) {
 	if !validateSSERequest(w, r, b) {
-		return subscription{}, nil, false
+		return subscription{}, streamSink{}, false
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return subscription{}, nil, false
+		return subscription{}, streamSink{}, false
 	}
 	sub, ok := b.subscribeReplay(lastID)
 	if !ok {
 		log.Warn("event stream refused", "remote", r.RemoteAddr, "active", b.subscriberCount(), "limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
-		return subscription{}, nil, false
+		return subscription{}, streamSink{}, false
 	}
-	return sub, flusher, true
+	return sub, newStreamSink(w, flusher), true
 }
 
 func (b *Broker) subscriberCount() int {
@@ -120,26 +131,26 @@ func setupSSEHeaders(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func writeRetryFrame(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController) error {
-	return writeFrame(w, flusher, controller, fmt.Appendf(nil, "retry: %d\n\n", sseRetryMillis))
+func (sink streamSink) writeRetry() error {
+	return sink.writeFrame(fmt.Appendf(nil, "retry: %d\n\n", sseRetryMillis))
 }
 
 // sendInitialPeers sends the peer snapshot with the ID reserved at
 // subscribe time, so wire IDs on this connection never go backwards.
-func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerManager, peerID uint64) error {
+func sendInitialPeers(sink streamSink, peers PeerManager, peerID uint64) error {
 	data, err := json.Marshal(peers.PeerInfos())
 	if err != nil {
 		return nil // don't fail if marshal fails
 	}
 	event := Event{ID: peerID, Type: mesh.EventPeers, Data: data}
-	return writeEvent(w, flusher, controller, event)
+	return sink.writeEvent(event)
 }
 
-func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, events <-chan Event, r *http.Request) {
+func eventLoop(sink streamSink, events <-chan Event, r *http.Request) {
 	ticker := time.NewTicker(eventHeartbeat)
 	defer ticker.Stop()
 	for {
-		if !dispatchStreamStep(w, flusher, controller, events, r, ticker) {
+		if !dispatchStreamStep(sink, events, r, ticker) {
 			return
 		}
 	}
@@ -147,8 +158,8 @@ func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.Res
 
 // handleStreamEvent writes one event to the stream. It reports false
 // when the loop must end.
-func handleStreamEvent(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, event Event, r *http.Request) bool {
-	if err := writeEvent(w, flusher, controller, event); err != nil {
+func handleStreamEvent(sink streamSink, event Event, r *http.Request) bool {
+	if err := sink.writeEvent(event); err != nil {
 		log.Warn("event stream write failed", "remote", r.RemoteAddr, "error", err)
 		return false
 	}
@@ -157,8 +168,8 @@ func handleStreamEvent(w http.ResponseWriter, flusher http.Flusher, controller *
 
 // handleStreamHeartbeat writes one heartbeat frame. It reports false
 // when the loop must end.
-func handleStreamHeartbeat(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, r *http.Request) bool {
-	if err := writeFrame(w, flusher, controller, heartbeatFrame); err != nil {
+func handleStreamHeartbeat(sink streamSink, r *http.Request) bool {
+	if err := sink.writeFrame(heartbeatFrame); err != nil {
 		log.Warn("event stream heartbeat write failed", "remote", r.RemoteAddr, "error", err)
 		return false
 	}
@@ -167,7 +178,7 @@ func handleStreamHeartbeat(w http.ResponseWriter, flusher http.Flusher, controll
 
 // dispatchStreamStep handles one event-loop select iteration. It
 // reports false when the loop must end.
-func dispatchStreamStep(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, events <-chan Event, r *http.Request, ticker *time.Ticker) bool {
+func dispatchStreamStep(sink streamSink, events <-chan Event, r *http.Request, ticker *time.Ticker) bool {
 	select {
 	case <-r.Context().Done():
 		log.Debug("event stream closed", "reason", "client disconnected", "remote", r.RemoteAddr)
@@ -177,14 +188,14 @@ func dispatchStreamStep(w http.ResponseWriter, flusher http.Flusher, controller 
 			log.Debug("event stream closed", "reason", "broker closed", "remote", r.RemoteAddr)
 			return false
 		}
-		return handleStreamEvent(w, flusher, controller, event, r)
+		return handleStreamEvent(sink, event, r)
 	case <-ticker.C:
-		return handleStreamHeartbeat(w, flusher, controller, r)
+		return handleStreamHeartbeat(sink, r)
 	}
 }
 
 // writeEvent emits one SSE frame. data must be a single-line JSON value.
-func writeEvent(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, event Event) error {
+func (sink streamSink) writeEvent(event Event) error {
 	var frame bytes.Buffer
 	frame.Grow(len(event.Data) + 64)
 	if event.ID != 0 {
@@ -198,21 +209,21 @@ func writeEvent(w http.ResponseWriter, flusher http.Flusher, controller *http.Re
 		frame.Write(event.Data)
 	}
 	frame.WriteString("\n\n")
-	return writeFrame(w, flusher, controller, frame.Bytes())
+	return sink.writeFrame(frame.Bytes())
 }
 
 // writeFrame writes and flushes one frame under a short write deadline. The
 // deadline is cleared afterwards so an idle stream never keeps a stale one.
-func writeFrame(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, frame []byte) error {
-	if controller != nil {
-		if err := controller.SetWriteDeadline(time.Now().Add(eventWriteTimeout)); err != nil {
+func (sink streamSink) writeFrame(frame []byte) error {
+	if sink.controller != nil {
+		if err := sink.controller.SetWriteDeadline(time.Now().Add(eventWriteTimeout)); err != nil {
 			return err
 		}
-		defer controller.SetWriteDeadline(time.Time{})
+		defer sink.controller.SetWriteDeadline(time.Time{})
 	}
-	if _, err := w.Write(frame); err != nil {
+	if _, err := sink.w.Write(frame); err != nil {
 		return err
 	}
-	flusher.Flush()
+	sink.flusher.Flush()
 	return nil
 }
