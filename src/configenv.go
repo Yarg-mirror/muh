@@ -18,6 +18,16 @@ func parseEnvString(value string) (string, error) {
 	return value, nil
 }
 
+// parsePort parses an IP port value, rejecting anything outside
+// the uint16 range (including negatives).
+func parsePort(value string) (int, error) {
+	port, err := strconv.ParseUint(value, 10, 16)
+	if err != nil {
+		return 0, err
+	}
+	return int(port), nil
+}
+
 func applyEnvOverlay[T any](
 	state *envOverlayState, destination *T, name string,
 	parse func(string) (T, error),
@@ -53,12 +63,12 @@ func applyEnvDefaults(defaults config) (config, bool, error) {
 }
 
 func applyNetworkEnvDefaults(defaults *config, state *envOverlayState) {
-	applyEnvOverlay(state, &defaults.port, "UCHAT_PORT", strconv.Atoi)
+	applyEnvOverlay(state, &defaults.port, "UCHAT_PORT", parsePort)
 	applyEnvOverlay(state, &defaults.bootstrap,
 		"UCHAT_BOOTSTRAP", parseEnvString)
 	applyEnvOverlay(state, &defaults.pingInterval,
 		"UCHAT_PING_INTERVAL", time.ParseDuration)
-	applyEnvOverlay(state, &defaults.webPort, "UCHAT_WEB_PORT", strconv.Atoi)
+	applyEnvOverlay(state, &defaults.webPort, "UCHAT_WEB_PORT", parsePort)
 	applyEnvOverlay(state, &defaults.webAddr,
 		"UCHAT_WEB_ADDR", parseEnvString)
 	applyEnvOverlay(state, &defaults.dbPath, "UCHAT_DB", parseEnvString)

@@ -82,6 +82,12 @@ func closeUPnPMapping(mapping *upnp.Mapping) {
 }
 
 func validateConfig(cfg config) error {
+	if portOutOfRange(cfg.port) {
+		return fmt.Errorf("invalid UDP port %d", cfg.port)
+	}
+	if portOutOfRange(cfg.webPort) {
+		return fmt.Errorf("invalid web port %d", cfg.webPort)
+	}
 	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > maxUDPPort {
 		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
 	}

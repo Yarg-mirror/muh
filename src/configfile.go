@@ -143,6 +143,9 @@ func applyFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
 }
 
 func applyNetworkFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
+	if err := validateFilePorts(fileCfg); err != nil {
+		return config{}, err
+	}
 	overlayValue(&defaults.port, fileCfg.Port)
 	overlayValue(&defaults.bootstrap, fileCfg.Bootstrap)
 	if fileCfg.PingInterval != nil {
@@ -157,6 +160,20 @@ func applyNetworkFileDefaults(defaults config, fileCfg *fileConfig) (config, err
 	overlayValue(&defaults.dbPath, fileCfg.DBPath)
 	overlayValue(&defaults.logLevel, fileCfg.LogLevel)
 	return defaults, nil
+}
+
+func validateFilePorts(fileCfg *fileConfig) error {
+	if fileCfg.Port != nil && portOutOfRange(*fileCfg.Port) {
+		return fmt.Errorf("invalid port in config file: %d", *fileCfg.Port)
+	}
+	if fileCfg.WebPort != nil && portOutOfRange(*fileCfg.WebPort) {
+		return fmt.Errorf("invalid web-port in config file: %d", *fileCfg.WebPort)
+	}
+	return nil
+}
+
+func portOutOfRange(port int) bool {
+	return port > maxUDPPort || 0 > port
 }
 
 func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) (config, error) {
