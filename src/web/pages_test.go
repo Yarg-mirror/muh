@@ -40,6 +40,8 @@ func TestWebHomepage(t *testing.T) {
 		`id="peer-form"`,
 		`id="contact-form"`,
 		`id="contact-pubkey"`,
+		`id="contact-pubkey-file"`,
+		`class="upload-button"`,
 		`id="chat-title"`,
 		`id="node-name-value"`,
 		`data-i18n="chat.all_messages"`,
@@ -229,6 +231,12 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, ".peer-item.all") ||
 		!strings.Contains(body, "text-align: center") {
 		t.Fatal("uchat.css missing centered all-messages item")
+	}
+	if !strings.Contains(body, ".upload-button") {
+		t.Fatal("uchat.css missing upload button style")
+	}
+	if !strings.Contains(body, "border-radius: 4px") {
+		t.Fatal("uchat.css missing rectangular button radius")
 	}
 }
 
