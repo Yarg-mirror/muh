@@ -66,11 +66,15 @@ func TestApplyFileDefaultsOverridesCodedDefaults(t *testing.T) {
 	}
 }
 
-func TestLoadFileConfigRejectsUnknownField(t *testing.T) {
+func TestLoadFileConfigIgnoresUnknownField(t *testing.T) {
 	dir := t.TempDir()
-	path := writeConfigFile(t, dir, "{\"bogus\": 1}\n")
-	if _, err := loadFileConfig(path); err == nil {
-		t.Fatal("unknown field must be rejected")
+	path := writeConfigFile(t, dir, "{\"bogus\": 1, \"port\": 40003}\n")
+	loaded, err := loadFileConfig(path)
+	if err != nil {
+		t.Fatalf("unknown field must be ignored, not fatal: %v", err)
+	}
+	if loaded.Port == nil || *loaded.Port != 40003 {
+		t.Fatalf("loaded port = %v, want 40003", loaded.Port)
 	}
 }
 
@@ -160,12 +164,26 @@ func TestParseFlagsFromFilePriority(t *testing.T) {
 	}
 }
 
-func TestParseFlagsFromExplicitMissingConfigFails(t *testing.T) {
+func TestParseFlagsFromExplicitMissingConfigSeedsWithFlags(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "absent.json")
-	_, err := parseFlagsFrom([]string{"-config", missing}, dir, true)
-	if err == nil {
-		t.Fatal("explicit -config on a missing file must fail")
+	args := []string{"-config", missing, "-port", "40004", "-name", "explicitseed"}
+	cfg, err := parseFlagsFrom(args, dir, true)
+	if err != nil {
+		t.Fatalf("missing explicit config must seed, not fail: %v", err)
+	}
+	if cfg.port != 40004 || cfg.name != "explicitseed" {
+		t.Fatalf("cfg = %+v, want default config overridden by flags", cfg)
+	}
+	loaded, err := loadFileConfig(missing)
+	if err != nil {
+		t.Fatalf("seeded explicit config missing or invalid: %v", err)
+	}
+	if loaded.Port == nil || *loaded.Port != 40004 {
+		t.Fatalf("seeded port = %v, want 40004", loaded.Port)
+	}
+	if loaded.Name == nil || *loaded.Name != "explicitseed" {
+		t.Fatalf("seeded name = %v, want explicitseed", loaded.Name)
 	}
 }
 
