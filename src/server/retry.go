@@ -94,7 +94,11 @@ func (s *Server) claimDueRetry(checksum string, now time.Time) (retryClaim, bool
 	} else {
 		entry.nextAt = now.Add(retryBackoff(entry.attempts))
 	}
-	return retryClaim{remote: entry.addr, data: entry.data, attempt: entry.attempts}, true
+	return retryClaim{
+		remote:  entry.addr,
+		data:    entry.data,
+		attempt: entry.attempts,
+	}, true
 }
 
 func (s *Server) retryOne(checksum string, now time.Time) {

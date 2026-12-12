@@ -1,6 +1,7 @@
 // Package identity gère la clé Ed25519 durable d'un nœud : génération,
 // persistance en paire de fichiers base64 (
-// base.key = base64 du seed privé (0600), base.pub = base64 de la clé publique (0644)),
+// base.key = base64 du seed privé (0600), base.pub = base64 de la clé
+// publique (0644)),
 // chargement avec vérification de la paire, signature et vérification.
 // L'identité publique d'un nœud est ID(), dérivée de sa clé publique.
 package identity
@@ -24,7 +25,8 @@ const keyFilePerm = 0o600
 // pubFilePerm laisse la clé publique lisible par tous : elle n'est pas secrète.
 const pubFilePerm = 0o644
 
-// Identity est une paire de clés Ed25519. La clé privée ne quitte jamais le package.
+// Identity est une paire de clés Ed25519. La clé privée ne quitte
+// jamais le package.
 type Identity struct {
 	private ed25519.PrivateKey
 	public  ed25519.PublicKey

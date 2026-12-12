@@ -181,7 +181,8 @@ func (s *Server) resendPending(remote *net.UDPAddr, name string) {
 	}
 }
 
-// validatePendingEnvelope checks that a stored raw envelope is valid for resending.
+// validatePendingEnvelope checks that a stored raw envelope is
+// valid for resending.
 func (s *Server) validatePendingEnvelope(raw []byte, checksum string) error {
 	if len(raw) == 0 {
 		return fmt.Errorf("empty raw envelope")

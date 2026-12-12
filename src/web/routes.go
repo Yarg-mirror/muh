@@ -31,7 +31,8 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 }
 
-// parseMessageQuery extracts limit, offset, and order from request query parameters.
+// parseMessageQuery extracts limit, offset, and order from request
+// query parameters.
 func parseMessageQuery(r *http.Request) (limit, offset int, descending bool) {
 	query := r.URL.Query()
 	limit = defaultMessagesLimit

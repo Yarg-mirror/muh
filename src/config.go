@@ -13,15 +13,17 @@ import (
 )
 
 const (
-	defaultPort         = 34568
-	defaultWebPort      = 8080
-	defaultWebAddr      = "127.0.0.1"
-	defaultLogLevel     = "info"
-	pingMinimalInterval = 15 * time.Second // Stability: minimum enforced; lower values clamped
+	defaultPort     = 34568
+	defaultWebPort  = 8080
+	defaultWebAddr  = "127.0.0.1"
+	defaultLogLevel = "info"
+	// Stability: minimum enforced; lower values clamped
+	pingMinimalInterval = 15 * time.Second
 	pingDefaultInterval = 25 * time.Second
 	webShutdownTimeout  = 5 * time.Second
-	nameLength          = envelope.MaxNameSize // Stability: max bytes UTF-8 in HELLO payload
-	maxUDPPort          = math.MaxUint16
+	// Stability: max bytes UTF-8 in HELLO payload
+	nameLength = envelope.MaxNameSize
+	maxUDPPort = math.MaxUint16
 )
 
 type config struct {

@@ -50,7 +50,8 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
-// buildHandler creates the HTTP handler with static routes, API routes, and middleware.
+// buildHandler creates the HTTP handler with static routes, API routes,
+// and middleware.
 func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 

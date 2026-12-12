@@ -8,7 +8,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
-// handlePing responds to a PING with a PONG containing the timestamp and peer count.
+// handlePing responds to a PING with a PONG containing the timestamp
+// and peer count.
 func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 	payload, err := envelope.EncodePong(env.Timestamp, s.advertisedPeerCount(remote))
 	if err != nil {
@@ -18,8 +19,8 @@ func (s *Server) handlePing(remote *net.UDPAddr, env *envelope.Envelope) {
 	s.sendPayload(remote, envelope.PONG, payload)
 }
 
-// handlePong processes a PONG response: updates RTT and peer count, publishes peer change,
-// and sends our peer list if the peer has fewer peers.
+// handlePong processes a PONG response: updates RTT and peer count,
+// publishes peer change, and sends our peer list if the peer has fewer peers.
 func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 	pingTime, peerCount, err := envelope.DecodePong(env.Payload)
 	if err != nil {

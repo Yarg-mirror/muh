@@ -42,7 +42,8 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 	return info
 }
 
-// peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu (read or write).
+// peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu
+// (read or write).
 // Keys are addr.String() at insert, but endpoint equality is IP+port, so a
 // differently-spelled address for the same endpoint still matches.
 func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (string, *peer) {
@@ -164,7 +165,8 @@ func applyPeerFieldUpdates(peer *peer, name, mode string, peerCount int, now tim
 // computePeerInfoChange returns a PeerInfo if any relevant field changed
 // or the peer was newly connected. Returns nil if no change.
 func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount int, wasConnected bool, peer *peer) *PeerInfo {
-	if oldName != peer.name || oldMode != peer.mode || oldCount != peer.peerCount || !wasConnected {
+	if oldName != peer.name || oldMode != peer.mode ||
+		oldCount != peer.peerCount || !wasConnected {
 		info := peerInfo(peerAddr, peer, false)
 		return &info
 	}
@@ -251,7 +253,8 @@ func attachPeerPubKey(created *peer, pubKey []byte) {
 	}
 }
 
-// registerNewPeerLocked inserts a new peer into the map and increments the counter.
+// registerNewPeerLocked inserts a new peer into the map and
+// increments the counter.
 // Caller must hold s.mu.
 func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 	s.peers[key] = peer
@@ -298,7 +301,8 @@ func (s *Server) publishPeerChange(update peerUpdate) {
 	}
 }
 
-// removePeerLocked finds and removes a peer, returning its key and whether it was connected.
+// removePeerLocked finds and removes a peer, returning its key and
+// whether it was connected.
 // Caller must hold s.mu.
 func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
 	key, peer := s.peerByAddrLocked(remote)

@@ -15,7 +15,8 @@ const (
 	ssdpSearch     = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
 	ssdpMX         = 1
 	ssdpBufferSize = 4096
-	routeProbeAddr = "192.0.2.1:9" // TEST-NET-1, documentation range; never routed
+	// TEST-NET-1, documentation range; never routed
+	routeProbeAddr = "192.0.2.1:9"
 	mappingDesc    = "uchat"
 	maxDescription = 1 << 20
 	discoveryDrain = 100 * time.Millisecond
@@ -149,8 +150,7 @@ func parseHeaders(response string) map[string]string {
 		if !ok {
 			continue
 		}
-		headers[strings.ToLower(strings.TrimSpace(key))] =
-			strings.TrimSpace(value)
+		headers[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
 	}
 	return headers
 }

@@ -20,7 +20,8 @@ const messageSchema = `CREATE TABLE IF NOT EXISTS message (
 	failed INTEGER NOT NULL DEFAULT 0
 )`
 
-// createSchema creates the message table if it doesn't exist and runs migrations.
+// createSchema creates the message table if it doesn't exist and
+// runs migrations.
 func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(messageSchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)

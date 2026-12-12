@@ -1,4 +1,5 @@
-// Package envelope defines the binary UDP envelope format and its payload codecs.
+// Package envelope defines the binary UDP envelope format and its
+// payload codecs.
 package envelope
 
 import (

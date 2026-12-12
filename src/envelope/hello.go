@@ -17,7 +17,8 @@ const (
 	ModeHeadless = "headless"
 )
 
-// HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes][pubkey 32o optionnel].
+// HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes]
+// [pubkey 32o optionnel].
 // La clé publique est absente (payload court historique) ou présente en
 // totalité après le nom ; toute autre longueur est rejetée.
 const helloHeaderSize = 4

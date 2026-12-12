@@ -193,7 +193,8 @@ func validateHeader(data []byte) error {
 	return nil
 }
 
-// validatePayloadLength checks that payload length is within bounds and matches data.
+// validatePayloadLength checks that payload length is within
+// bounds and matches data.
 // A signed envelope carries signatureSize trailer bytes after the payload,
 // counted in the datagram length but not in payload_len.
 func validatePayloadLength(data []byte, payloadLen int) error {
