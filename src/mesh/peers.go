@@ -255,6 +255,7 @@ func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
 	}
 	fingerprint := FingerprintHex(ed25519.PublicKey(knownPeer.pubKey[:]))
 	s.directory[fingerprint] = key
+	s.forgetSearchLocked(fingerprint)
 }
 
 // unindexPeerLocked removes the mapping only when it still points at key.

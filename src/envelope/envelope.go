@@ -25,6 +25,8 @@ const (
 	GOODBYE                               // graceful shutdown notification
 	CONTACT_OFFER                         // mutual-acceptation offer (nonce, pubkey, name)
 	CONTACT_OFFER_ACK                     // mutual-acceptation acknowledgement (nonce, pubkey)
+	SEARCH_PEER                           // fingerprint lookup request
+	SEARCH_PEER_ACK                       // fingerprint lookup response
 )
 
 var envelopeTypeNames = [...]string{
@@ -40,11 +42,13 @@ var envelopeTypeNames = [...]string{
 	GOODBYE:           "GOODBYE",
 	CONTACT_OFFER:     "CONTACT_OFFER",
 	CONTACT_OFFER_ACK: "CONTACT_OFFER_ACK",
+	SEARCH_PEER:       "SEARCH_PEER",
+	SEARCH_PEER_ACK:   "SEARCH_PEER_ACK",
 }
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	if typ < HELLO || typ > CONTACT_OFFER_ACK {
+	if typ < HELLO || typ > SEARCH_PEER_ACK {
 		return "UNKNOWN"
 	}
 	return envelopeTypeNames[typ]

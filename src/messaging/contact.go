@@ -37,6 +37,9 @@ func (s *Service) OfferContact(contactID string) error {
 		return err
 	}
 	if !present {
+		// Not in the directory: ask the mesh to look the fingerprint up;
+		// a later PeerLearned re-runs the offer.
+		s.mesh.SearchFingerprint(contactID)
 		return mesh.ErrPeerNotFound
 	}
 	return s.sendOfferLocked(contact, remote, true)

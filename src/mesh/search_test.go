@@ -27,6 +27,7 @@ func TestSearchPeerAnswersKnownEndpoint(t *testing.T) {
 	fingerprint := keyFingerprint(t, keyID.PublicKey())
 
 	remote := mustUDPAddr(t, "127.0.0.1:9601")
+	insertPeer(t, srv, remote.String(), &peer{connected: true, name: "requester"})
 	srv.handleDatagram(remote, buildPacket(t, envelope.SEARCH_PEER,
 		envelope.EncodeSearchPeer(fingerprint), remote))
 
@@ -45,6 +46,7 @@ func TestSearchPeerAnswersUnknown(t *testing.T) {
 	fc := newFakeConn()
 	srv := fakeServer(fc)
 	remote := mustUDPAddr(t, "127.0.0.1:9604")
+	insertPeer(t, srv, remote.String(), &peer{connected: true, name: "requester"})
 	var fingerprint [16]byte
 	copy(fingerprint[:], "missing-key-0001")
 	srv.handleDatagram(remote, buildPacket(t, envelope.SEARCH_PEER,

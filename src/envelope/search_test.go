@@ -52,7 +52,7 @@ func TestSearchPeerAckRoundTrip(t *testing.T) {
 		t.Fatal("endpoint above MaxObservedSize must not encode")
 	}
 	oversized := append(append([]byte{}, unknown...),
-		strings.Repeat("a", MaxObservedSize)...)
+		strings.Repeat("a", MaxObservedSize+1)...)
 	if _, endpoint, err := DecodeSearchPeerAck(oversized); err != nil || endpoint != "" {
 		t.Fatalf("oversized suffix = %q err=%v, want ignored", endpoint, err)
 	}

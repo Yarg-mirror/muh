@@ -257,6 +257,10 @@ func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, d
 		if s.hooks.OnMessage != nil {
 			s.hooks.OnMessage(remote, env, data)
 		}
+	case envelope.SEARCH_PEER:
+		s.handleSearchPeer(remote, env)
+	case envelope.SEARCH_PEER_ACK:
+		s.handleSearchPeerAck(remote, env)
 	case envelope.PEERS:
 		s.handlePeerList(remote, env, false)
 	case envelope.PEERS_ACK:

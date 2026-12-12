@@ -65,6 +65,8 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 9 | `GOODBYE` | `[timestamp int64]` UnixNano big-endian, 8 octets |
 | 10 | `CONTACT_OFFER` | `[nonce 16][pubkey 32][name_len u8][name]` signé |
 | 11 | `CONTACT_OFFER_ACK` | `[nonce 16][pubkey 32]` signé |
+| 12 | `SEARCH_PEER` | `[fingerprint 16]` signé |
+| 13 | `SEARCH_PEER_ACK` | `[fingerprint 16][endpoint texte optionnel]` signé |
 
 ### `HELLO` et `HELLO_ACK`
 

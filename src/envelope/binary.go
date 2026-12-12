@@ -41,7 +41,7 @@ const checksumHexLen = 2 * sha256.Size
 const signatureSize = 64
 
 func validEnvelopeType(typ EnvelopeType) bool {
-	return typ >= HELLO && typ <= CONTACT_OFFER_ACK
+	return typ >= HELLO && typ <= SEARCH_PEER_ACK
 }
 
 // decodeChecksumHex decodes a hex SHA-256 checksum into its raw bytes.

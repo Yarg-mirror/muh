@@ -57,6 +57,7 @@ type Server struct {
 	Conn           udpSocket
 	peers          map[string]*peer
 	directory      map[string]string // fingerprint hex -> peer key
+	searches       map[string]*peerSearch
 	hooks          Hooks
 	mu             sync.RWMutex
 	sinkMu         sync.RWMutex

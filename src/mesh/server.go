@@ -46,6 +46,7 @@ func newServerState(port int, conn *net.UDPConn, name, mode string, id *identity
 		Conn:      conn,
 		peers:     make(map[string]*peer),
 		directory: make(map[string]string),
+		searches:  make(map[string]*peerSearch),
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),
 		name:      name,

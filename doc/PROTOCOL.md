@@ -92,6 +92,16 @@ excepté), jamais écrit en config.
   Les pairs pending ne sont jamais annoncés ; un pair annonçant 200 ne
   reçoit ni `PEERS` ni `PEERS_ACK`.
 
+## Recherche d'un pair par fingerprint
+Quand un fingerprint manque à l'annuaire local, `SEARCH_PEER` est envoyé
+aux pairs connectés annonçant le plus de pairs : 3 par tour, 3 tours,
+9 pairs distincts au plus (18 paquets avec les réponses). Un
+`SEARCH_PEER_ACK` vide signifie « inconnu » et déclenche le tour
+suivant ; un endpoint hint déclenche un `HELLO` de vérification, la clé
+épinglée sur cet endpoint devant correspondre au fingerprint cherché.
+Une seule recherche en vol par fingerprint ; un `PeerLearned` du
+fingerprint cherché clôt la recherche.
+
 ## Vivacité
 
 Vérifiée toutes les secondes. Un pair sans enveloppe valide depuis un
