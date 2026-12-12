@@ -146,17 +146,9 @@ func Save(id *Identity, base string) error {
 	return writeAtomic(pubPath(base), pubData, pubFilePerm)
 }
 
-func writeAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
-	if err != nil {
-		return fmt.Errorf("save identity %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(perm); err != nil {
-		tmp.Close()
-		return fmt.Errorf("save identity %s: %w", path, err)
-	}
+// writeAndCloseTemp writes data to a temp file, closes it, and
+// renames it over path.
+func writeAndCloseTemp(tmp *os.File, tmpName, path string, data []byte) error {
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return fmt.Errorf("save identity %s: %w", path, err)
@@ -168,6 +160,20 @@ func writeAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("save identity %s: %w", path, err)
 	}
 	return nil
+}
+
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
+	if err != nil {
+		return fmt.Errorf("save identity %s: %w", path, err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(perm); err != nil {
+		tmp.Close()
+		return fmt.Errorf("save identity %s: %w", path, err)
+	}
+	return writeAndCloseTemp(tmp, tmpName, path, data)
 }
 
 // PublicKey retourne une copie de la clé publique (32 octets).

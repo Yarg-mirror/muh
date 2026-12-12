@@ -49,30 +49,42 @@ func (s *Server) peerFingerprint(remote *net.UDPAddr) [16]byte {
 	return identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:]))
 }
 
-func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
+// prepareSignedEnvelope assigns sender/recipient fingerprints and
+// the signed flag for non-endpoint types. It reports whether
+// signing applies.
+func (s *Server) prepareSignedEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	env.SenderID = s.endpointID(remote)
 	env.RecipientID = envelope.Fingerprint(remote.String())
-	signed := false
-	if isEndpointType(env.Type) {
-	} else {
-		if s.identity != nil {
-			env.SenderID = s.identity.ID()
-			env.RecipientID = s.peerFingerprint(remote)
-			env.Flags |= envelope.FlagsSigned
-			signed = true
-		}
+	if isEndpointType(env.Type) || s.identity == nil {
+		return false
 	}
+	env.SenderID = s.identity.ID()
+	env.RecipientID = s.peerFingerprint(remote)
+	env.Flags |= envelope.FlagsSigned
+	return true
+}
+
+// appendEnvelopeSignature appends a signature trailer, or reports
+// ErrMessageTooLarge when it would exceed the datagram cap.
+func appendEnvelopeSignature(data []byte, signature []byte) ([]byte, error) {
+	if len(data)+len(signature) > envelope.BinaryMaxSize {
+		return nil, fmt.Errorf("signed envelope exceeds max size: %d > %d: %w", len(data)+len(signature), envelope.BinaryMaxSize, ErrMessageTooLarge)
+	}
+	return append(data, signature...), nil
+}
+
+func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]byte, error) {
+	signed := s.prepareSignedEnvelope(remote, env)
 	data, err := env.MarshalBinary()
 	if err != nil {
 		return nil, err
 	}
 	if signed {
-		sig := s.identity.Sign(data)
-		if len(data)+len(sig) > envelope.BinaryMaxSize {
-			return nil, fmt.Errorf("signed envelope exceeds max size: %d > %d: %w", len(data)+len(sig), envelope.BinaryMaxSize, ErrMessageTooLarge)
+		env.Signature = s.identity.Sign(data)
+		data, err = appendEnvelopeSignature(data, env.Signature)
+		if err != nil {
+			return nil, err
 		}
-		env.Signature = sig
-		data = append(data, sig...)
 	}
 	return data, nil
 }

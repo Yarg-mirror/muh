@@ -70,16 +70,26 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 		log.Warn("UPnP mapping unavailable", "error", err)
 		return nil, nil
 	}
+	if !advertiseUPnPMapping(udpServer, mapping) {
+		return nil, nil
+	}
+	log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
+	return mapping, nil
+}
+
+// advertiseUPnPMapping publishes the mapping endpoint on the server,
+// closing the mapping when the endpoint is rejected. It reports
+// whether the endpoint was accepted.
+func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool {
 	if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)
 		if err := mapping.Close(); err != nil {
 			log.Warn("failed to close UPnP mapping", "error", err)
 		}
-		return nil, nil
+		return false
 	}
-	log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())
-	return mapping, nil
+	return true
 }
 
 // trySTUN attempts endpoint discovery via a uchat observer.

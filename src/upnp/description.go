@@ -39,24 +39,33 @@ func readLimited(body io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// fetchUPnPBody GETs a description document and reads it bounded.
+func fetchUPnPBody(location string, timeout time.Duration) ([]byte, error) {
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Get(location)
+	if err != nil {
+		return nil, fmt.Errorf("fetch UPnP description: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
+	}
+	body, err := readLimited(resp.Body, maxDescription)
+	if err != nil {
+		return nil, fmt.Errorf("read UPnP description: %w", err)
+	}
+	return body, nil
+}
+
 // fetchUPnPDescription fetches and parses the UPnP device description XML.
 func fetchUPnPDescription(location string, timeout time.Duration) (*rootDevice, *url.URL, error) {
 	base, err := url.Parse(location)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parse UPnP location: %w", err)
 	}
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Get(location)
+	body, err := fetchUPnPBody(location, timeout)
 	if err != nil {
-		return nil, nil, fmt.Errorf("fetch UPnP description: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("UPnP description status %d", resp.StatusCode)
-	}
-	body, err := readLimited(resp.Body, maxDescription)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read UPnP description: %w", err)
+		return nil, nil, err
 	}
 	var doc rootDevice
 	if err := xml.Unmarshal(body, &doc); err != nil {

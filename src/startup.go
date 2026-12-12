@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
+	"github.com/Yarg-mirror/muh/src/upnp"
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
@@ -16,37 +18,63 @@ func run(cfg config, logStore *log.Store) error {
 	if err := validateConfig(cfg); err != nil {
 		return err
 	}
-
-	messageStore, broker, err := initStoreAndBroker(cfg.dbPath)
+	messageStore, broker, nodeIdentity, err := initNodeServices(cfg)
 	if err != nil {
 		return err
 	}
 	defer messageStore.Close()
 	defer broker.Close()
-	nodeIdentity, err := loadNodeIdentity(cfg.dbPath)
+	udpServer, mapping, webServer, err := startNodeServices(cfg, messageStore, nodeIdentity, logStore, broker)
 	if err != nil {
 		return err
 	}
-
-	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
-	if err != nil {
-		return err
-	}
-	if mapping != nil {
-		defer func() {
-			if err := mapping.Close(); err != nil {
-				log.Warn("UPnP mapping cleanup failed", "error", err)
-			}
-		}()
-	}
-
-	webServer, err := startServices(cfg, udpServer, messageStore, logStore, broker)
-	if err != nil {
-		return err
-	}
-
+	defer closeUPnPMapping(mapping)
 	waitForShutdown(webServer, udpServer)
 	return nil
+}
+
+// initNodeServices opens the store and broker and loads the node
+// identity, closing store then broker again if identity loading
+// fails (the cleanup run defers would have performed).
+func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity, error) {
+	messageStore, broker, err := initStoreAndBroker(cfg.dbPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	nodeIdentity, err := loadNodeIdentity(cfg.dbPath)
+	if err != nil {
+		broker.Close()
+		messageStore.Close()
+		return nil, nil, nil, err
+	}
+	return messageStore, broker, nodeIdentity, nil
+}
+
+// startNodeServices creates the UDP server, sets up its public
+// endpoint, and starts the services. A startup failure closes any
+// UPnP mapping already created.
+func startNodeServices(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*server.Server, *upnp.Mapping, *http.Server, error) {
+	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	webServer, err := startServices(cfg, udpServer, messageStore, logStore, broker)
+	if err != nil {
+		closeUPnPMapping(mapping)
+		return nil, nil, nil, err
+	}
+	return udpServer, mapping, webServer, nil
+}
+
+// closeUPnPMapping closes a UPnP mapping, logging any failure. A nil
+// mapping is a no-op.
+func closeUPnPMapping(mapping *upnp.Mapping) {
+	if mapping == nil {
+		return
+	}
+	if err := mapping.Close(); err != nil {
+		log.Warn("UPnP mapping cleanup failed", "error", err)
+	}
 }
 
 // validateConfig checks the configuration for validity.

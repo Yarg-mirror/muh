@@ -42,6 +42,27 @@ func ensureIndexes(db *sql.DB) error {
 	return nil
 }
 
+// renameTimestampColumn renames the legacy timestamp column to received_at.
+func renameTimestampColumn(db *sql.DB) error {
+	if _, err := db.Exec(
+		"ALTER TABLE message RENAME COLUMN timestamp TO received_at",
+	); err != nil {
+		return fmt.Errorf("rename timestamp column: %w", err)
+	}
+	return nil
+}
+
+// addReceivedAtColumn adds the received_at column when neither it nor
+// the legacy timestamp column exists.
+func addReceivedAtColumn(db *sql.DB) error {
+	if _, err := db.Exec(
+		"ALTER TABLE message ADD COLUMN received_at TEXT NOT NULL DEFAULT ''",
+	); err != nil {
+		return fmt.Errorf("add column received_at: %w", err)
+	}
+	return nil
+}
+
 // ensureReceivedAt renames the legacy timestamp column, or adds received_at
 // when neither exists.
 func ensureReceivedAt(db *sql.DB) error {
@@ -57,19 +78,9 @@ func ensureReceivedAt(db *sql.DB) error {
 		return err
 	}
 	if hasTimestamp {
-		if _, err := db.Exec(
-			"ALTER TABLE message RENAME COLUMN timestamp TO received_at",
-		); err != nil {
-			return fmt.Errorf("rename timestamp column: %w", err)
-		}
-		return nil
+		return renameTimestampColumn(db)
 	}
-	if _, err := db.Exec(
-		"ALTER TABLE message ADD COLUMN received_at TEXT NOT NULL DEFAULT ''",
-	); err != nil {
-		return fmt.Errorf("add column received_at: %w", err)
-	}
-	return nil
+	return addReceivedAtColumn(db)
 }
 
 // ensureColumn adds the column when the message table does not have it yet.

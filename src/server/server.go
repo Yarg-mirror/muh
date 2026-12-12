@@ -22,12 +22,29 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generate node identity: %w", err)
 	}
+	conn, err := listenUDP(port)
+	if err != nil {
+		return nil, err
+	}
+	srv := newServerState(port, conn, store, name, mode, id)
+	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
+	return srv, nil
+}
+
+// listenUDP opens the UDP socket or reports the wrapped listen failure.
+func listenUDP(port int) (*net.UDPConn, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		log.Error("failed to listen on UDP port", "port", port, "error", err)
 		return nil, fmt.Errorf("listen on udp:%d: %w", port, err)
 	}
-	srv := &Server{
+	return conn, nil
+}
+
+// newServerState builds the Server value around an open socket and a
+// generated identity.
+func newServerState(port int, conn *net.UDPConn, store Store, name, mode string, id *identity.Identity) *Server {
+	return &Server{
 		Port:      port,
 		Conn:      conn,
 		peers:     make(map[string]*peer),
@@ -40,8 +57,6 @@ func New(port int, store Store, name, mode string) (*Server, error) {
 		identity:  id,
 		jitterMax: defaultPingJitterMax,
 	}
-	log.Info("UDP server created", "port", port, "name", name, "mode", mode)
-	return srv, nil
 }
 
 // SetIdentity remplace l'identité éphémère créée par New par l'identité
@@ -80,6 +95,13 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 	if err != nil {
 		return err
 	}
+	s.logConnectOutcome(addr, known, fromGossip)
+	s.sendHello(target, envelope.HELLO)
+	return nil
+}
+
+// logConnectOutcome logs how a connect attempt found its target.
+func (s *Server) logConnectOutcome(addr *net.UDPAddr, known, fromGossip bool) {
 	if known {
 		log.Debug("peer already known, re-announcing", "remote", addr.String())
 	} else if fromGossip {
@@ -87,8 +109,6 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 	} else {
 		log.Info("peer pending handshake", "remote", addr.String())
 	}
-	s.sendHello(target, envelope.HELLO)
-	return nil
 }
 
 // resolvePeerTarget resolves and validates a peer endpoint.
@@ -106,20 +126,25 @@ func resolvePeerTarget(endpoint string) (*net.UDPAddr, error) {
 	return addr, nil
 }
 
+// refreshKnownPeerLocked refreshes activity on a known peer and
+// returns its handshake target. Caller must hold s.mu.
+func (s *Server) refreshKnownPeerLocked(knownPeer *peer) *net.UDPAddr {
+	knownPeer.lastActivity = time.Now()
+	knownPeer.missed = 0
+	knownPeer.pingJitter = s.newPingJitter()
+	if !knownPeer.connected {
+		knownPeer.helloRetries = 1
+	}
+	return knownPeer.addr
+}
+
 // registerPeer adds or refreshes a peer and returns its handshake target.
 // The known result reports whether the peer already existed.
 func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
 	key := addr.String()
 	s.mu.Lock()
 	if knownPeer, ok := s.peers[key]; ok {
-		now := time.Now()
-		knownPeer.lastActivity = now
-		knownPeer.missed = 0
-		knownPeer.pingJitter = s.newPingJitter()
-		if !knownPeer.connected {
-			knownPeer.helloRetries = 1
-		}
-		target := knownPeer.addr
+		target := s.refreshKnownPeerLocked(knownPeer)
 		s.mu.Unlock()
 		return target, true, nil
 	}
@@ -127,14 +152,16 @@ func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
 		s.mu.Unlock()
 		return nil, false, fmt.Errorf("%w: %d", ErrPeerLimitReached, maxPeers)
 	}
-	now := time.Now()
-	s.peers[key] = &peer{
-		addr:         addr,
-		lastActivity: now,
-		helloRetries: 1,
-	}
+	s.insertNewPeerLocked(key, addr)
 	s.mu.Unlock()
 	return addr, false, nil
+}
+
+// insertNewPeerLocked adds a pending peer. Caller must hold s.mu.
+func (s *Server) insertNewPeerLocked(key string, addr *net.UDPAddr) {
+	s.peers[key] = &peer{
+		addr: addr, lastActivity: time.Now(), helloRetries: 1,
+	}
 }
 
 func (s *Server) Close() error {

@@ -84,6 +84,29 @@ func (s *Server) handlePeerList(remote *net.UDPAddr, env *envelope.Envelope, ack
 	s.sendPeers(remote, true)
 }
 
+// tryLearnGossipAddr HELLOs one gossip address unless duplicate, self,
+// known, or full. It reports whether a HELLO was sent and whether
+// learning must stop (peer slots are full).
+func (s *Server) tryLearnGossipAddr(remote *net.UDPAddr, addr, self *net.UDPAddr, seen map[string]struct{}) (added, full bool) {
+	key := addr.String()
+	if _, ok := seen[key]; ok {
+		return false, false
+	}
+	seen[key] = struct{}{}
+	if sameEndpoint(addr, self) || s.hasPeer(addr) {
+		return false, false
+	}
+	if s.peerSlotsFull() {
+		return false, true
+	}
+	if err := s.connect(key, true); err != nil {
+		log.Debug("gossip connect failed", "remote", remote.String(),
+			"target", key, "error", err)
+		return false, false
+	}
+	return true, false
+}
+
 // learnGossipAddrs HELLOs unknown listed addresses, skipping duplicates,
 // self, known peers, and stopping when peer slots are full.
 func (s *Server) learnGossipAddrs(remote *net.UDPAddr, addrs []*net.UDPAddr) int {
@@ -91,23 +114,13 @@ func (s *Server) learnGossipAddrs(remote *net.UDPAddr, addrs []*net.UDPAddr) int
 	seen := make(map[string]struct{}, len(addrs))
 	added := 0
 	for _, addr := range addrs {
-		key := addr.String()
-		if _, ok := seen[key]; ok {
-			continue
+		learned, full := s.tryLearnGossipAddr(remote, addr, self, seen)
+		if learned {
+			added++
 		}
-		seen[key] = struct{}{}
-		if sameEndpoint(addr, self) || s.hasPeer(addr) {
-			continue
-		}
-		if s.peerSlotsFull() {
+		if full {
 			break
 		}
-		if err := s.connect(key, true); err != nil {
-			log.Debug("gossip connect failed", "remote", remote.String(),
-				"target", key, "error", err)
-			continue
-		}
-		added++
 	}
 	return added
 }

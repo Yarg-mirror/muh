@@ -99,7 +99,8 @@ func firstMapping(responders *discovery, localPort, externalPort int, timeout ti
 
 // mapCandidate tries one SSDP responder and returns a working mapping.
 func mapCandidate(localPort, externalPort int, timeout time.Duration,
-	candidate gatewayCandidate) (*Mapping, error) {
+	candidate gatewayCandidate,
+) (*Mapping, error) {
 	mapping, err := gatewayMapping(localPort, externalPort, timeout, candidate)
 	if err != nil {
 		return nil, err
@@ -115,21 +116,27 @@ func mapCandidate(localPort, externalPort int, timeout time.Duration,
 	return mapping, nil
 }
 
-// gatewayMapping fetches the service description and verifies a public
-// external address for one candidate.
-func gatewayMapping(localPort, externalPort int, timeout time.Duration,
-	candidate gatewayCandidate) (*Mapping, error) {
-	service, base, err := fetchService(candidate.location, timeout)
-	if err != nil {
-		return nil, err
-	}
-	mapping := &Mapping{
+// newGatewayMapping builds a Mapping for one candidate description.
+func newGatewayMapping(service string, base *url.URL, localPort, externalPort int, timeout time.Duration) *Mapping {
+	return &Mapping{
 		controlURL:   base,
 		serviceType:  service,
 		externalPort: externalPort,
 		internalPort: localPort,
 		httpClient:   &http.Client{Timeout: timeout},
 	}
+}
+
+// gatewayMapping fetches the service description and verifies a public
+// external address for one candidate.
+func gatewayMapping(localPort, externalPort int, timeout time.Duration,
+	candidate gatewayCandidate,
+) (*Mapping, error) {
+	service, base, err := fetchService(candidate.location, timeout)
+	if err != nil {
+		return nil, err
+	}
+	mapping := newGatewayMapping(service, base, localPort, externalPort, timeout)
 	externalIP, err := mapping.externalAddress()
 	if err != nil {
 		return nil, err

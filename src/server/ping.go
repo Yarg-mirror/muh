@@ -15,6 +15,22 @@ func (s *Server) StartPing(interval time.Duration) {
 	s.pingOnce.Do(func() { s.startPing(interval) })
 }
 
+// pingLoop runs the periodic liveness scan and retry sweep until stopped.
+func (s *Server) pingLoop(interval time.Duration) {
+	defer s.pingWG.Done()
+	ticker := time.NewTicker(pingCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case now := <-ticker.C:
+			s.checkPeers(now, interval)
+			s.retryDue(now)
+		}
+	}
+}
+
 func (s *Server) startPing(interval time.Duration) {
 	log.Info("ping loop started", "interval", interval.String(),
 		"check_interval", pingCheckInterval.String(),
@@ -23,20 +39,7 @@ func (s *Server) startPing(interval time.Duration) {
 		"hello_retries", maxHelloRetries,
 		"ping_jitter", s.jitterMax.String())
 	s.pingWG.Add(1)
-	go func() {
-		defer s.pingWG.Done()
-		ticker := time.NewTicker(pingCheckInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-s.stopCh:
-				return
-			case now := <-ticker.C:
-				s.checkPeers(now, interval)
-				s.retryDue(now)
-			}
-		}
-	}()
+	go s.pingLoop(interval)
 }
 
 // peerChecks is the work collected by one liveness scan.

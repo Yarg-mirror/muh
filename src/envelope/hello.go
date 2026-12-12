@@ -28,21 +28,30 @@ const (
 	modeHeadlessByte = 1
 )
 
+// validateHelloFields checks mode, name, and public key before encoding.
+func validateHelloFields(mode, name string, pubKey []byte) (byte, error) {
+	modeB, err := modeByte(mode)
+	if err != nil {
+		return 0, err
+	}
+	if len(name) > MaxNameSize {
+		return 0, fmt.Errorf("name exceeds %d bytes", MaxNameSize)
+	}
+	if !utf8.ValidString(name) {
+		return 0, errors.New("name must be valid UTF-8")
+	}
+	if pubKey != nil && len(pubKey) != ed25519.PublicKeySize {
+		return 0, fmt.Errorf("public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pubKey))
+	}
+	return modeB, nil
+}
+
 // EncodeHello builds a HELLO or HELLO_ACK payload. pubKey nil encodes the
 // legacy short form; a 32-byte Ed25519 public key is appended after name.
 func EncodeHello(mode, name string, peerCount int, pubKey []byte) ([]byte, error) {
-	modeB, err := modeByte(mode)
+	modeB, err := validateHelloFields(mode, name, pubKey)
 	if err != nil {
 		return nil, err
-	}
-	if len(name) > MaxNameSize {
-		return nil, fmt.Errorf("name exceeds %d bytes", MaxNameSize)
-	}
-	if !utf8.ValidString(name) {
-		return nil, errors.New("name must be valid UTF-8")
-	}
-	if pubKey != nil && len(pubKey) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pubKey))
 	}
 	count, err := peerCountToU16(peerCount)
 	if err != nil {
@@ -57,33 +66,48 @@ func EncodeHello(mode, name string, peerCount int, pubKey []byte) ([]byte, error
 	return out, nil
 }
 
+// helloShortLen validates the name length and total payload length,
+// returning the offset just past the name.
+func helloShortLen(payload []byte) (int, error) {
+	nameLen := int(payload[1])
+	shortLen := helloHeaderSize + nameLen
+	if nameLen > MaxNameSize {
+		return 0, fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
+	}
+	if len(payload) != shortLen && len(payload) != shortLen+ed25519.PublicKeySize {
+		return 0, fmt.Errorf("hello length %d does not match name %d", len(payload), nameLen)
+	}
+	return shortLen, nil
+}
+
+// decodeHelloBody decodes mode, name, peer count, and the optional
+// announced public key from a length-validated payload.
+func decodeHelloBody(payload []byte, shortLen int) (string, string, int, []byte, error) {
+	mode, err := modeName(payload[0])
+	if err != nil {
+		return "", "", 0, nil, err
+	}
+	name := string(payload[helloHeaderSize:shortLen])
+	if !utf8.ValidString(name) {
+		return "", "", 0, nil, errors.New("name is not valid UTF-8")
+	}
+	peerCount := int(binary.BigEndian.Uint16(payload[2:4]))
+	var pubKey []byte
+	if len(payload) == shortLen+ed25519.PublicKeySize {
+		pubKey = append([]byte(nil), payload[shortLen:]...)
+	}
+	return mode, name, peerCount, pubKey, nil
+}
+
 // DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced
 // public key (nil for the legacy short form).
 func DecodeHello(payload []byte) (mode, name string, peerCount int, pubKey []byte, err error) {
 	if len(payload) >= helloHeaderSize {
-		nameLen := int(payload[1])
-		shortLen := helloHeaderSize + nameLen
-		if nameLen > MaxNameSize {
-			return "", "", 0, nil, fmt.Errorf("hello name exceeds %d bytes", MaxNameSize)
-		}
-		if len(payload) != shortLen {
-			if len(payload) != shortLen+ed25519.PublicKeySize {
-				return "", "", 0, nil, fmt.Errorf("hello length %d does not match name %d", len(payload), nameLen)
-			}
-		}
-		mode, err = modeName(payload[0])
+		shortLen, err := helloShortLen(payload)
 		if err != nil {
 			return "", "", 0, nil, err
 		}
-		name = string(payload[helloHeaderSize:shortLen])
-		if !utf8.ValidString(name) {
-			return "", "", 0, nil, errors.New("name is not valid UTF-8")
-		}
-		peerCount = int(binary.BigEndian.Uint16(payload[2:4]))
-		if len(payload) == shortLen+ed25519.PublicKeySize {
-			pubKey = append([]byte(nil), payload[shortLen:]...)
-		}
-		return mode, name, peerCount, pubKey, nil
+		return decodeHelloBody(payload, shortLen)
 	}
 	return "", "", 0, nil, fmt.Errorf("hello payload too short: %d bytes", len(payload))
 }

@@ -33,13 +33,8 @@ func createSchema(db *sql.DB) error {
 	return nil
 }
 
-// hasColumn reports whether the message table has the given column.
-func hasColumn(db *sql.DB, column string) (bool, error) {
-	rows, err := db.Query("PRAGMA table_info(message)")
-	if err != nil {
-		return false, fmt.Errorf("inspect message table: %w", err)
-	}
-	defer rows.Close()
+// scanColumnExists scans table_info rows for the named column.
+func scanColumnExists(rows *sql.Rows, column string) (bool, error) {
 	for rows.Next() {
 		var (
 			cid, notNull, pk int
@@ -54,4 +49,14 @@ func hasColumn(db *sql.DB, column string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
+}
+
+// hasColumn reports whether the message table has the given column.
+func hasColumn(db *sql.DB, column string) (bool, error) {
+	rows, err := db.Query("PRAGMA table_info(message)")
+	if err != nil {
+		return false, fmt.Errorf("inspect message table: %w", err)
+	}
+	defer rows.Close()
+	return scanColumnExists(rows, column)
 }

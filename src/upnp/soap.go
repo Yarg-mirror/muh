@@ -32,6 +32,20 @@ func (m *Mapping) buildSOAPBody(action string, args []argument) []byte {
 	return body.Bytes()
 }
 
+// doSoapRequest sends one SOAP request and returns its body and status.
+func (m *Mapping) doSoapRequest(req *http.Request) ([]byte, int, error) {
+	resp, err := m.httpClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	response, err := readLimited(resp.Body, maxDescription)
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return response, resp.StatusCode, nil
+}
+
 // soap sends a SOAP request to the UPnP gateway and returns the response body.
 func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, m.controlURL.String(),
@@ -41,17 +55,12 @@ func (m *Mapping) soap(action string, args []argument) ([]byte, error) {
 	}
 	req.Header.Set("Content-Type", `text/xml; charset="utf-8"`)
 	req.Header.Set("SOAPAction", `"`+m.serviceType+"#"+action+`"`)
-	resp, err := m.httpClient.Do(req)
+	response, status, err := m.doSoapRequest(req)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	response, err := readLimited(resp.Body, maxDescription)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, soapStatusError(action, resp.StatusCode, response)
+	if status != http.StatusOK {
+		return nil, soapStatusError(action, status, response)
 	}
 	return response, nil
 }

@@ -17,6 +17,20 @@ const sseRetryMillis = 3000
 
 var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 
+// writeInitialEvents writes the replayed events, or the initial-peers
+// snapshot when replay is unavailable. It reports false when the
+// stream must end.
+func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, peers PeerLister, snapshotID uint64, replayOK bool, r *http.Request) bool {
+	if replayOK {
+		return writeReplay(w, flusher, controller, replay, r)
+	}
+	if err := sendInitialPeers(w, flusher, controller, peers, snapshotID); err != nil {
+		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
+		return false
+	}
+	return true
+}
+
 // handleEvents serves GET /api/v1/events. It sends the full peer list first,
 // then server events, with a heartbeat to detect dead connections.
 func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerLister) {
@@ -32,12 +46,7 @@ func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers Peer
 		log.Warn("event stream setup write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
-	if replayOK {
-		if !writeReplay(w, flusher, controller, replay, r) {
-			return
-		}
-	} else if err := sendInitialPeers(w, flusher, controller, peers, snapshotID); err != nil {
-		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
+	if !writeInitialEvents(w, flusher, controller, replay, peers, snapshotID, replayOK, r) {
 		return
 	}
 	eventLoop(w, flusher, controller, events, r)
@@ -132,27 +141,48 @@ func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *h
 func eventLoop(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, events <-chan Event, r *http.Request) {
 	ticker := time.NewTicker(eventHeartbeat)
 	defer ticker.Stop()
-
 	for {
-		select {
-		case <-r.Context().Done():
-			log.Debug("event stream closed", "reason", "client disconnected", "remote", r.RemoteAddr)
+		if !dispatchStreamStep(w, flusher, controller, events, r, ticker) {
 			return
-		case event, open := <-events:
-			if !open {
-				log.Debug("event stream closed", "reason", "broker closed", "remote", r.RemoteAddr)
-				return
-			}
-			if err := writeEvent(w, flusher, controller, event); err != nil {
-				log.Warn("event stream write failed", "remote", r.RemoteAddr, "error", err)
-				return
-			}
-		case <-ticker.C:
-			if err := writeFrame(w, flusher, controller, heartbeatFrame); err != nil {
-				log.Warn("event stream heartbeat write failed", "remote", r.RemoteAddr, "error", err)
-				return
-			}
 		}
+	}
+}
+
+// handleStreamEvent writes one event to the stream. It reports false
+// when the loop must end.
+func handleStreamEvent(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, event Event, r *http.Request) bool {
+	if err := writeEvent(w, flusher, controller, event); err != nil {
+		log.Warn("event stream write failed", "remote", r.RemoteAddr, "error", err)
+		return false
+	}
+	return true
+}
+
+// handleStreamHeartbeat writes one heartbeat frame. It reports false
+// when the loop must end.
+func handleStreamHeartbeat(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, r *http.Request) bool {
+	if err := writeFrame(w, flusher, controller, heartbeatFrame); err != nil {
+		log.Warn("event stream heartbeat write failed", "remote", r.RemoteAddr, "error", err)
+		return false
+	}
+	return true
+}
+
+// dispatchStreamStep handles one event-loop select iteration. It
+// reports false when the loop must end.
+func dispatchStreamStep(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, events <-chan Event, r *http.Request, ticker *time.Ticker) bool {
+	select {
+	case <-r.Context().Done():
+		log.Debug("event stream closed", "reason", "client disconnected", "remote", r.RemoteAddr)
+		return false
+	case event, open := <-events:
+		if !open {
+			log.Debug("event stream closed", "reason", "broker closed", "remote", r.RemoteAddr)
+			return false
+		}
+		return handleStreamEvent(w, flusher, controller, event, r)
+	case <-ticker.C:
+		return handleStreamHeartbeat(w, flusher, controller, r)
 	}
 }
 

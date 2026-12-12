@@ -22,6 +22,17 @@ func NewStore(max int) *Store {
 	return &Store{max: max}
 }
 
+// appendRecordLocked records one JSON line, evicting the oldest at
+// capacity. Caller must hold s.mu.
+func (s *Store) appendRecordLocked(record json.RawMessage) {
+	if len(s.records) == s.max {
+		copy(s.records, s.records[1:])
+		s.records[len(s.records)-1] = record
+	} else {
+		s.records = append(s.records, record)
+	}
+}
+
 // Write implements io.Writer for slog.NewJSONHandler. It only keeps
 // complete JSON objects.
 func (s *Store) Write(p []byte) (int, error) {
@@ -29,15 +40,9 @@ func (s *Store) Write(p []byte) (int, error) {
 	if len(line) == 0 || !json.Valid(line) {
 		return len(p), nil
 	}
-
 	s.mu.Lock()
 	record := append(json.RawMessage(nil), line...)
-	if len(s.records) == s.max {
-		copy(s.records, s.records[1:])
-		s.records[len(s.records)-1] = record
-	} else {
-		s.records = append(s.records, record)
-	}
+	s.appendRecordLocked(record)
 	observer := s.observer
 	s.mu.Unlock()
 	if observer != nil {

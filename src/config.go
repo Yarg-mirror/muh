@@ -43,8 +43,30 @@ type config struct {
 	upnpExternalPort int
 }
 
-func parseFlags() config {
-	exeDir, exeOK := executableDir()
+// networkFlags holds the pointers registered for network-related flags.
+type networkFlags struct {
+	port         *int
+	bootstrap    *string
+	pingInterval *time.Duration
+	webPort      *int
+	webAddr      *string
+	dbPath       *string
+	logLevel     *string
+}
+
+// nodeFlags holds the pointers registered for node-related flags.
+type nodeFlags struct {
+	apiOnly          *bool
+	headless         *bool
+	name             *string
+	advertise        *string
+	stun             *string
+	upnpEnabled      *bool
+	upnpExternalPort *int
+}
+
+// registerNetworkFlags registers the network-related flags.
+func registerNetworkFlags() networkFlags {
 	port := flag.Int("port", defaultPort, "UDP port to listen on")
 	bootstrap := flag.String("bootstrap", "",
 		"comma-separated bootstrap peers (ip:port)")
@@ -54,9 +76,17 @@ func parseFlags() config {
 	webAddr := flag.String("web-addr", defaultWebAddr,
 		"HTTP web server listen address (0.0.0.0 for all interfaces)")
 	dbPath := flag.String("db", "",
-		"SQLite database path (default: uchat_<port>.db next to the binary)")
+		"SQLite database path (default: uchat_\x3cport>.db next to the binary)")
 	logLevel := flag.String("log-level", defaultLogLevel,
 		"log level: debug, info, warn, error, grave")
+	return networkFlags{
+		port: port, bootstrap: bootstrap, pingInterval: pingInterval,
+		webPort: webPort, webAddr: webAddr, dbPath: dbPath, logLevel: logLevel,
+	}
+}
+
+// registerNodeFlags registers the node-related flags.
+func registerNodeFlags() nodeFlags {
 	apiOnly := flag.Bool("api-only", false, "serve only the API, without the web UI")
 	headless := flag.Bool("headless", false, "UDP-only mode: disable the HTTP server")
 	name := flag.String("name", "", "node name (default: random 16-char alphanumeric)")
@@ -65,14 +95,38 @@ func parseFlags() config {
 	upnpEnabled := flag.Bool("upnp", true, "try UPnP UDP port mapping")
 	upnpExternalPort := flag.Int("upnp-external-port", 0,
 		"UPnP external UDP port (0 = local port)")
-	flag.Parse()
-	cfg := config{
-		port: *port, bootstrap: *bootstrap, pingInterval: *pingInterval,
-		webPort: *webPort, webAddr: *webAddr, dbPath: *dbPath, logLevel: *logLevel,
-		apiOnly: *apiOnly, headless: *headless, name: *name, advertise: *advertise,
-		stun: *stun, upnpEnabled: *upnpEnabled, upnpExternalPort: *upnpExternalPort,
+	return nodeFlags{
+		apiOnly: apiOnly, headless: headless, name: name, advertise: advertise,
+		stun: stun, upnpEnabled: upnpEnabled, upnpExternalPort: upnpExternalPort,
 	}
-	return withDefaults(cfg, exeDir, exeOK)
+}
+
+// buildConfig assembles the config from the registered flag values.
+func buildConfig(network networkFlags, node nodeFlags) config {
+	return config{
+		port:             *network.port,
+		bootstrap:        *network.bootstrap,
+		pingInterval:     *network.pingInterval,
+		webPort:          *network.webPort,
+		webAddr:          *network.webAddr,
+		dbPath:           *network.dbPath,
+		logLevel:         *network.logLevel,
+		apiOnly:          *node.apiOnly,
+		headless:         *node.headless,
+		name:             *node.name,
+		advertise:        *node.advertise,
+		stun:             *node.stun,
+		upnpEnabled:      *node.upnpEnabled,
+		upnpExternalPort: *node.upnpExternalPort,
+	}
+}
+
+func parseFlags() config {
+	exeDir, exeOK := executableDir()
+	network := registerNetworkFlags()
+	node := registerNodeFlags()
+	flag.Parse()
+	return withDefaults(buildConfig(network, node), exeDir, exeOK)
 }
 
 func executableDir() (string, bool) {

@@ -39,14 +39,9 @@ func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) 
 	return out, nil
 }
 
-func buildMessagesQuery(limit, offset int, descending bool) (string, []any) {
-	direction := "ASC"
-	if descending {
-		direction = "DESC"
-	}
-	query := `SELECT ` + messageColumns + `
-		FROM message
-		ORDER BY received_at ` + direction + `, id ` + direction
+// appendMessagesLimit appends the LIMIT and OFFSET fragments for a
+// messages query and returns the bound args.
+func appendMessagesLimit(query string, limit, offset int) (string, []any) {
 	var args []any
 	if limit > 0 {
 		query += " LIMIT ?"
@@ -59,6 +54,18 @@ func buildMessagesQuery(limit, offset int, descending bool) (string, []any) {
 		query += " OFFSET ?"
 		args = append(args, offset)
 	}
+	return query, args
+}
+
+func buildMessagesQuery(limit, offset int, descending bool) (string, []any) {
+	direction := "ASC"
+	if descending {
+		direction = "DESC"
+	}
+	query := `SELECT ` + messageColumns + `
+		FROM message
+		ORDER BY received_at ` + direction + `, id ` + direction
+	query, args := appendMessagesLimit(query, limit, offset)
 	return query, args
 }
 

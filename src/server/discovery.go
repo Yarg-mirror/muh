@@ -51,6 +51,16 @@ func (s *Server) sendEndpointQuery(addr *net.UDPAddr, nonce [envelope.EndpointNo
 	return nil
 }
 
+// readDiscoveryPacket reads one datagram and processes it during
+// discovery. It reports done once the advertised endpoint is set.
+func (s *Server) readDiscoveryPacket(buffer []byte, addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) (bool, error) {
+	bytesRead, remote, err := s.Conn.ReadFromUDP(buffer)
+	if err != nil {
+		return false, fmt.Errorf("read endpoint reply: %w", err)
+	}
+	return s.processDiscoveryPacket(remote, buffer[:bytesRead], addr, nonce)
+}
+
 func (s *Server) awaitEndpointReply(addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) error {
 	if err := s.Conn.SetReadDeadline(time.Now().Add(endpointDiscoveryTimeout)); err != nil {
 		return fmt.Errorf("set discovery deadline: %w", err)
@@ -59,11 +69,7 @@ func (s *Server) awaitEndpointReply(addr *net.UDPAddr, nonce [envelope.EndpointN
 
 	buf := make([]byte, maxUDPPayload)
 	for {
-		bytesRead, remote, err := s.Conn.ReadFromUDP(buf)
-		if err != nil {
-			return fmt.Errorf("read endpoint reply: %w", err)
-		}
-		done, err := s.processDiscoveryPacket(remote, buf[:bytesRead], addr, nonce)
+		done, err := s.readDiscoveryPacket(buf, addr, nonce)
 		if err != nil {
 			return err
 		}
@@ -73,14 +79,24 @@ func (s *Server) awaitEndpointReply(addr *net.UDPAddr, nonce [envelope.EndpointN
 	}
 }
 
+// decodeDiscoveryReply parses and validates one datagram during
+// discovery. It reports false for undecodable or invalid packets.
+func decodeDiscoveryReply(data []byte) (*envelope.Envelope, bool) {
+	reply := &envelope.Envelope{}
+	if err := reply.UnmarshalBinary(data); err != nil {
+		return nil, false
+	}
+	if err := reply.ValidateBinary(); err != nil {
+		return nil, false
+	}
+	return reply, true
+}
+
 // processDiscoveryPacket handles one datagram during discovery. It reports
 // done=true once our advertised endpoint has been set from a valid reply.
 func (s *Server) processDiscoveryPacket(remote *net.UDPAddr, data []byte, addr *net.UDPAddr, nonce [envelope.EndpointNonceSize]byte) (bool, error) {
-	reply := &envelope.Envelope{}
-	if err := reply.UnmarshalBinary(data); err != nil {
-		return false, nil
-	}
-	if err := reply.ValidateBinary(); err != nil {
+	reply, ok := decodeDiscoveryReply(data)
+	if !ok {
 		return false, nil
 	}
 	if reply.Type != envelope.ENDPOINT_REPLY {

@@ -74,6 +74,18 @@ type retryClaim struct {
 	failed  bool
 }
 
+// advanceRetryEntry bumps attempts and schedules the next retry (or
+// the grace tick before declaring failure). Caller holds retryMu.
+func advanceRetryEntry(entry *retryEntry, now time.Time) {
+	entry.attempts++
+	if entry.attempts >= retryMaxAttempts {
+		// Keep one grace tick for a late ACK before declaring failure.
+		entry.nextAt = now.Add(retryBase)
+	} else {
+		entry.nextAt = now.Add(retryBackoff(entry.attempts))
+	}
+}
+
 // claimDueRetry advances one entry under retryMu and returns a snapshot to
 // act on after unlocking. failed=true means retries are exhausted.
 func (s *Server) claimDueRetry(checksum string, now time.Time) (retryClaim, bool) {
@@ -87,13 +99,7 @@ func (s *Server) claimDueRetry(checksum string, now time.Time) (retryClaim, bool
 		delete(s.retries, checksum)
 		return retryClaim{failed: true}, true
 	}
-	entry.attempts++
-	if entry.attempts >= retryMaxAttempts {
-		// Keep one grace tick for a late ACK before declaring failure.
-		entry.nextAt = now.Add(retryBase)
-	} else {
-		entry.nextAt = now.Add(retryBackoff(entry.attempts))
-	}
+	advanceRetryEntry(entry, now)
 	return retryClaim{
 		remote:  entry.addr,
 		data:    entry.data,

@@ -141,6 +141,25 @@ func (b *Broker) Subscribe() (ch <-chan Event, unsubscribe func(), ok bool) {
 	return events, unsubscribe, ok
 }
 
+// registerSubscriber adds a subscriber under lock and starts its
+// dispatch goroutine. Caller must hold b.mu.
+func (b *Broker) registerSubscriber() *subscriber {
+	sub := newSubscriber()
+	b.conns[sub] = struct{}{}
+	b.wg.Add(1)
+	go b.dispatch(sub)
+	return sub
+}
+
+// unsubscribeFunc builds the idempotent removal closure for a subscriber.
+func (b *Broker) unsubscribeFunc(sub *subscriber) func() {
+	return func() {
+		b.mu.Lock()
+		b.removeLocked(sub)
+		b.mu.Unlock()
+	}
+}
+
 // subscribeReplay registers a subscriber and, atomically under the same
 // lock, snapshots the replay slice for lastID plus a snapshot ID reserved
 // above every ID assigned so far. Events published after registration
@@ -154,15 +173,8 @@ func (b *Broker) subscribeReplay(lastID uint64, allocateSnapshot bool) (ch <-cha
 	if b.closed || len(b.conns) >= maxEventClients {
 		return nil, nil, 0, false, func() {}, false
 	}
-	sub := newSubscriber()
-	b.conns[sub] = struct{}{}
-	b.wg.Add(1)
-	go b.dispatch(sub)
-	unsubscribe = func() {
-		b.mu.Lock()
-		b.removeLocked(sub)
-		b.mu.Unlock()
-	}
+	sub := b.registerSubscriber()
+	unsubscribe = b.unsubscribeFunc(sub)
 	if lastID > 0 {
 		replay, replayOK = b.eventsAfterLocked(lastID)
 	}
@@ -223,6 +235,31 @@ func (b *Broker) Close() {
 	b.wg.Wait()
 }
 
+// dispatchInboxEvent routes one inbox event and flushes coalesced
+// bursts. It returns false when the subscriber went away.
+func (p *pendingEvents) dispatchInboxEvent(sub *subscriber, event Event) bool {
+	if !p.handle(sub, event) {
+		return false
+	}
+	if len(sub.inbox) == 0 && !p.flush(sub) {
+		return false
+	}
+	return true
+}
+
+// dispatchStep handles one dispatch select iteration. It returns
+// false when dispatch must end.
+func (b *Broker) dispatchStep(sub *subscriber, pending *pendingEvents, ticker *time.Ticker) bool {
+	select {
+	case <-sub.quit:
+		return false
+	case event := <-sub.inbox:
+		return pending.dispatchInboxEvent(sub, event)
+	case <-ticker.C:
+		return pending.flush(sub)
+	}
+}
+
 // dispatch coalesces peer and log bursts and forwards messages immediately.
 func (b *Broker) dispatch(sub *subscriber) {
 	defer b.wg.Done()
@@ -233,20 +270,8 @@ func (b *Broker) dispatch(sub *subscriber) {
 
 	pending := newPendingEvents()
 	for {
-		select {
-		case <-sub.quit:
+		if !b.dispatchStep(sub, pending, ticker) {
 			return
-		case event := <-sub.inbox:
-			if !pending.handle(sub, event) {
-				return
-			}
-			if len(sub.inbox) == 0 && !pending.flush(sub) {
-				return
-			}
-		case <-ticker.C:
-			if !pending.flush(sub) {
-				return
-			}
 		}
 	}
 }

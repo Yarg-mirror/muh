@@ -22,6 +22,21 @@ func sameEndpoint(first, second *net.UDPAddr) bool {
 	return first != nil && second != nil && first.IP.Equal(second.IP) && first.Port == second.Port
 }
 
+// routedSourceFor returns the local address the routing table selects
+// to reach remote, or nil when it cannot be determined.
+func routedSourceFor(remote *net.UDPAddr) *net.UDPAddr {
+	conn, err := net.DialUDP("udp", nil, remote)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	source, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return nil
+	}
+	return source
+}
+
 // localAddressFor returns the local address used to reach remote. When the
 // listener is bound to a wildcard address, it asks the routing table.
 func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
@@ -32,13 +47,8 @@ func (s *Server) localAddressFor(remote *net.UDPAddr) *net.UDPAddr {
 	if local.IP != nil && !local.IP.IsUnspecified() {
 		return local
 	}
-	conn, err := net.DialUDP("udp", nil, remote)
-	if err != nil {
-		return local
-	}
-	defer conn.Close()
-	source, ok := conn.LocalAddr().(*net.UDPAddr)
-	if !ok {
+	source := routedSourceFor(remote)
+	if source == nil {
 		return local
 	}
 	return &net.UDPAddr{

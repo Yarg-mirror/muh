@@ -45,10 +45,10 @@ var docsHTMLRaw []byte
 //go:embed static/peers.html
 var peersHTMLRaw []byte
 
-// inject fills {{...}} placeholders from the shared Go constants (single
-// source for numbers also shown in docs.html), and {{NODE_NAME}} last.
-func inject(raw []byte, name string) []byte {
-	replacements := [][2]string{
+// placeholderReplacements maps inject placeholders to the shared Go
+// constants (single source for numbers also shown in docs.html).
+func placeholderReplacements() [][2]string {
+	return [][2]string{
 		{"{{MAX_MESSAGE_SIZE}}", strconv.Itoa(server.MaxMessageSize)},
 		{"{{BINARY_HEADER_SIZE}}", strconv.Itoa(envelope.BinaryHeaderSize)},
 		{"{{BINARY_MAX_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxPayload)},
@@ -63,8 +63,13 @@ func inject(raw []byte, name string) []byte {
 		{"{{MAX_BODY_MIB}}", strconv.Itoa(maxBodySize / bytesPerMiB)},
 		{"{{REPLAY_BUFFER_SIZE}}", strconv.Itoa(replayBufferSize)},
 	}
+}
+
+// inject fills {{...}} placeholders from the shared Go constants (single
+// source for numbers also shown in docs.html), and {{NODE_NAME}} last.
+func inject(raw []byte, name string) []byte {
 	out := raw
-	for _, replacement := range replacements {
+	for _, replacement := range placeholderReplacements() {
 		out = bytes.ReplaceAll(out, []byte(replacement[0]), []byte(replacement[1]))
 	}
 	if name == "" {
