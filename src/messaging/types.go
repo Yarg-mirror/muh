@@ -42,7 +42,7 @@ type Store interface {
 	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
 	Deliver(checksum string) error
 	Fail(checksum string) (bool, error)
-	Pending(sender, recipient, address string) ([]store.Message, error)
+	Pending(recipientID string) ([]store.Message, error)
 }
 
 // ContactStore is the contact persistence used by the offer exchange.
@@ -123,7 +123,7 @@ func (s *Service) nextSeq(recipientKey string) uint64 {
 // peerLearned replays pending messages for a freshly verified peer and
 // starts any pending contact offer. PeerLost is intentionally not wired:
 // per-fingerprint state survives an endpoint change.
-func (s *Service) peerLearned(remote *net.UDPAddr, name string) {
-	s.resendPending(remote, name)
+func (s *Service) peerLearned(remote *net.UDPAddr, name, fingerprint string) {
+	s.resendPending(remote, name, fingerprint)
 	s.maybeOfferContact(remote)
 }

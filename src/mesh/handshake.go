@@ -1,6 +1,7 @@
 package mesh
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"net"
 	"time"
@@ -27,7 +28,7 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 // the peer's RTT, shared by HELLO and HELLO_ACK handling.
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	if s.hooks.OnPeerLearned != nil {
-		s.hooks.OnPeerLearned(remote, info.name)
+		s.hooks.OnPeerLearned(remote, info.name, info.fingerprint)
 	}
 	s.sendPing(remote)
 }
@@ -84,11 +85,12 @@ func (s *Server) claimReconnect(remote *net.UDPAddr, now time.Time) (known, thro
 
 // helloInfo is the identity carried by a HELLO or HELLO_ACK.
 type helloInfo struct {
-	name      string
-	mode      string
-	peerCount int
-	observed  string
-	accepted  bool
+	name        string
+	mode        string
+	peerCount   int
+	observed    string
+	fingerprint string
+	accepted    bool
 }
 
 func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) helloInfo {
@@ -101,12 +103,17 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope) hel
 	if helloName != "" {
 		name = helloName
 	}
+	fingerprint := ""
+	if len(pubKey) == ed25519.PublicKeySize {
+		fingerprint = FingerprintHex(ed25519.PublicKey(pubKey))
+	}
 	return helloInfo{
-		name:      name,
-		mode:      helloMode,
-		peerCount: peerCount,
-		observed:  observed,
-		accepted:  s.learnPeer(remote, name, helloMode, peerCount, pubKey),
+		name:        name,
+		mode:        helloMode,
+		peerCount:   peerCount,
+		observed:    observed,
+		fingerprint: fingerprint,
+		accepted:    s.learnPeer(remote, name, helloMode, peerCount, pubKey),
 	}
 }
 

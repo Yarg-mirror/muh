@@ -116,7 +116,7 @@ func TestResendPendingBranches(t *testing.T) {
 	t.Run("store error writes nothing", func(t *testing.T) {
 		fc := newFakeConn()
 		service := bareService(fc, &fakeStore{pendingErr: errors.New("db boom")}, &fakeSink{})
-		service.resendPending(remote, "bob")
+		service.resendPending(remote, "bob", "fp-bob")
 		if writes := fc.writtenEnvelopes(t); len(writes) != 0 {
 			t.Fatalf("writes = %v, want none", envelopeTypes(writes))
 		}
@@ -125,7 +125,7 @@ func TestResendPendingBranches(t *testing.T) {
 		fc := newFakeConn()
 		st := &fakeStore{pending: []store.Message{{Checksum: "c1", RawEnvelope: []byte("garbage")}}}
 		service := bareService(fc, st, &fakeSink{})
-		service.resendPending(remote, "bob")
+		service.resendPending(remote, "bob", "fp-bob")
 		if writes := fc.writtenEnvelopes(t); len(writes) != 0 {
 			t.Fatalf("writes = %v, want none for invalid envelope", envelopeTypes(writes))
 		}
@@ -134,7 +134,7 @@ func TestResendPendingBranches(t *testing.T) {
 		fc := newFakeConn()
 		st := &fakeStore{pending: []store.Message{validPendingMessage(t)}}
 		service := bareService(fc, st, &fakeSink{})
-		service.resendPending(remote, "bob")
+		service.resendPending(remote, "bob", "fp-bob")
 		if writes := fc.writtenEnvelopes(t); len(writes) != 1 || writes[0].Type != envelope.MSG {
 			t.Fatalf("writes = %v, want [MSG]", envelopeTypes(writes))
 		}
@@ -150,7 +150,7 @@ func TestResendPendingBranches(t *testing.T) {
 		fc.writeErr = errors.New("write boom")
 		st := &fakeStore{pending: []store.Message{validPendingMessage(t)}}
 		service := bareService(fc, st, &fakeSink{})
-		service.resendPending(remote, "bob")
+		service.resendPending(remote, "bob", "fp-bob")
 		service.retryMu.Lock()
 		tracked := len(service.retries)
 		service.retryMu.Unlock()

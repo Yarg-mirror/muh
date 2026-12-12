@@ -93,6 +93,7 @@ func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
 	addr, present := s.mesh.RemoteByFingerprint(text)
 	if !present {
 		s.mesh.SearchFingerprint(text)
+		s.recordFailedSend(text, fingerprint, msg)
 		return mesh.ErrPeerNotFound
 	}
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(addr.String()), msg, s.nextSeq(text))
@@ -103,6 +104,27 @@ func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
 		return fmt.Errorf("marshal message: %w", err)
 	}
 	return s.sendPreparedMessage(addr, env, data)
+}
+
+// recordFailedSend stores an undeliverable message as failed so the UI
+// shows it immediately instead of a pending row that can never resolve.
+func (s *Service) recordFailedSend(text string, fingerprint [16]byte, msg string) {
+	env := s.buildMessageEnvelope(text, msg, s.nextSeq(text))
+	env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+	env.RecipientID = fingerprint
+	raw, err := env.MarshalBinary()
+	if err != nil {
+		log.Error("failed to marshal undeliverable message", "error", err)
+		return
+	}
+	stored, err := mesh.DecodeEnvelope(raw)
+	if err != nil {
+		log.Error("failed to decode undeliverable message", "error", err)
+		return
+	}
+	s.recordIfChat(s.mesh.Name(), text, msg, stored.Checksum,
+		env.Timestamp.Format(time.RFC3339Nano), raw)
+	s.markFailed(stored.Checksum)
 }
 
 // parseFingerprint decodes a 32-hex-character key fingerprint.
@@ -180,15 +202,11 @@ func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt stri
 }
 
 // resendPending replays undelivered outgoing messages after a handshake.
-func (s *Service) resendPending(remote *net.UDPAddr, name string) {
-	if s.store == nil {
+func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
+	if s.store == nil || fingerprint == "" {
 		return
 	}
-	recipient := name
-	if recipient == "" {
-		recipient = remote.String()
-	}
-	pending, err := s.store.Pending(s.mesh.Name(), recipient, remote.String())
+	pending, err := s.store.Pending(fingerprint)
 	if err != nil {
 		log.Error("failed to list pending messages", "remote", remote.String(),
 			"error", err)

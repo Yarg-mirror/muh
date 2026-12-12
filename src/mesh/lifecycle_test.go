@@ -17,7 +17,7 @@ type peerEventSpy struct {
 
 func (s *peerEventSpy) hooks() Hooks {
 	return Hooks{
-		OnPeerLearned: func(_ *net.UDPAddr, _ string) { s.learned++ },
+		OnPeerLearned: func(_ *net.UDPAddr, _, _ string) { s.learned++ },
 		OnPeerLost:    func(_ *net.UDPAddr) { s.lost++ },
 	}
 }

@@ -210,7 +210,7 @@ func (f *fakeStore) Fail(string) (bool, error) {
 	return f.failChanged, f.failErr
 }
 
-func (f *fakeStore) Pending(_, _, _ string) ([]store.Message, error) {
+func (f *fakeStore) Pending(_ string) ([]store.Message, error) {
 	return f.pending, f.pendingErr
 }
 
@@ -244,7 +244,7 @@ func (r *recordingStore) Deliver(string) error { return nil }
 
 func (r *recordingStore) Fail(string) (bool, error) { return true, nil }
 
-func (r *recordingStore) Pending(_, _, _ string) ([]store.Message, error) {
+func (r *recordingStore) Pending(_ string) ([]store.Message, error) {
 	return nil, nil
 }
 

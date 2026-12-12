@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"encoding/hex"
 	"net"
 	"path/filepath"
 	"strconv"
@@ -78,10 +79,16 @@ func TestHandshakeResendsPendingMessage(t *testing.T) {
 	bravoAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 
 	const text = "resend me"
+	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	fingerprintBytes, err := hex.DecodeString(bravoFingerprint)
+	if err != nil {
+		t.Fatalf("decode bravo fingerprint: %v", err)
+	}
 	env := envelope.New(envelope.MSG)
 	env.Payload = []byte(text)
 	env.Sender = "alpha"
 	env.Recipient = "bravo"
+	copy(env.RecipientID[:], fingerprintBytes)
 	parsed, err := net.ResolveUDPAddr("udp", bravoAddr)
 	if err != nil {
 		t.Fatalf("resolve bravo: %v", err)

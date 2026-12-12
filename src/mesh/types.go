@@ -87,7 +87,7 @@ type Hooks struct {
 	// OnPeerLearned runs once a HELLO handshake is accepted, before the
 	// initial PING. Messaging replays pending messages and starts offer
 	// work here instead of being called from finishHandshake.
-	OnPeerLearned func(remote *net.UDPAddr, name string)
+	OnPeerLearned func(remote *net.UDPAddr, name, fingerprint string)
 	// OnPeerLost runs when a connected peer is removed (GOODBYE or
 	// liveness expiry). Messaging keeps its per-fingerprint state.
 	OnPeerLost func(remote *net.UDPAddr)

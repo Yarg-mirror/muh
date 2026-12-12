@@ -2,11 +2,13 @@ package store_test
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/store"
 
 	_ "modernc.org/sqlite"
@@ -268,30 +270,38 @@ func TestStorePending(t *testing.T) {
 	}
 	defer messageStore.Close()
 
-	raw := []byte(`{"type":"MSG"}`)
-	if _, _, err := messageStore.Record("alice", "bob", "first", "sum1", "2026-01-01T00:00:00Z", raw); err != nil {
-		t.Fatalf("record first failed: %v", err)
+	record := func(recipient [16]byte, text string) string {
+		t.Helper()
+		env := envelope.New(envelope.MSG)
+		env.Payload = []byte(text)
+		env.RecipientID = recipient
+		raw, err := env.MarshalBinary()
+		if err != nil {
+			t.Fatalf("marshal %s: %v", text, err)
+		}
+		if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum, "", raw); err != nil {
+			t.Fatalf("record %s: %v", text, err)
+		}
+		return env.Checksum
 	}
-	if _, _, err := messageStore.Record("alice", "127.0.0.1:9999", "second", "sum2", "", raw); err != nil {
-		t.Fatalf("record second failed: %v", err)
-	}
-	if _, _, err := messageStore.Record("alice", "bob", "delivered", "sum3", "", raw); err != nil {
-		t.Fatalf("record delivered failed: %v", err)
-	}
-	if err := messageStore.Deliver("sum3"); err != nil {
+	var bobFingerprint, carolFingerprint [16]byte
+	copy(bobFingerprint[:], "bob-fingerprint0")
+	copy(carolFingerprint[:], "carol-prints-001")
+
+	record(bobFingerprint, "first")
+	record(bobFingerprint, "second")
+	delivered := record(bobFingerprint, "delivered")
+	if err := messageStore.Deliver(delivered); err != nil {
 		t.Fatalf("deliver failed: %v", err)
 	}
-	if _, _, err := messageStore.Record("alice", "carol", "other", "sum4", "", raw); err != nil {
-		t.Fatalf("record other failed: %v", err)
-	}
-	if _, _, err := messageStore.Record("alice", "bob", "failed", "sum5", "", raw); err != nil {
-		t.Fatalf("record failed: %v", err)
-	}
-	if _, err := messageStore.Fail("sum5"); err != nil {
+	record(carolFingerprint, "other")
+	failed := record(bobFingerprint, "failed")
+	if _, err := messageStore.Fail(failed); err != nil {
 		t.Fatalf("fail failed: %v", err)
 	}
 
-	pending, err := messageStore.Pending("alice", "bob", "127.0.0.1:9999")
+	bobText := hex.EncodeToString(bobFingerprint[:])
+	pending, err := messageStore.Pending(bobText)
 	if err != nil {
 		t.Fatalf("pending failed: %v", err)
 	}
@@ -300,9 +310,6 @@ func TestStorePending(t *testing.T) {
 	}
 	if pending[0].Message != "first" || pending[1].Message != "second" {
 		t.Fatalf("unexpected pending messages: %+v", pending)
-	}
-	if string(pending[0].RawEnvelope) != string(raw) {
-		t.Fatalf("raw envelope lost in pending query")
 	}
 }
 

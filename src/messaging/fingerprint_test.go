@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"errors"
 	"net"
 	"path/filepath"
 	"strconv"
@@ -58,5 +59,26 @@ func TestSendByFingerprintStoresKeyIDs(t *testing.T) {
 			t.Fatal("message not stored")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSendToUnknownFingerprintStoresFailedRow(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "unknown.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer messageStore.Close()
+	_, service := newServiceNode(t, "alpha", messageStore)
+
+	const unknown = "00112233445566778899aabbccddeeff"
+	if err := service.SendMsg(unknown, "nowhere"); !errors.Is(err, mesh.ErrPeerNotFound) {
+		t.Fatalf("SendMsg unknown = %v, want ErrPeerNotFound", err)
+	}
+	msgs, err := messageStore.Messages(0, 0)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("messages = %v err=%v, want one failed row", msgs, err)
+	}
+	if !msgs[0].Failed || msgs[0].RecipientID != unknown {
+		t.Fatalf("failed row = %+v, want failed with recipient_id %s", msgs[0], unknown)
 	}
 }
