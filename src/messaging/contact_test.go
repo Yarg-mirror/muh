@@ -108,7 +108,7 @@ func seedCandidate(t *testing.T, srvStore *store.Store, publicKey ed25519.Public
 	}
 }
 
-func waitContactState(t *testing.T, srvStore *store.Store, contactID string, wantState string) {
+func waitContactState(t *testing.T, srvStore *store.Store, contactID string, wantState store.ContactState) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

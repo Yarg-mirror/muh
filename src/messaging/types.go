@@ -4,6 +4,7 @@
 package messaging
 
 import (
+	"encoding/hex"
 	"errors"
 	"net"
 	"sync"
@@ -63,6 +64,21 @@ type ackPayload struct {
 	Delivered bool   `json:"delivered"`
 }
 
+// OfferNonce is a contact-offer nonce in wire form, as carried by
+// CONTACT_OFFER and CONTACT_OFFER_ACK payloads.
+type OfferNonce [envelope.OfferNonceSize]byte
+
+// Hex returns the stored hex form of the nonce.
+func (nonce OfferNonce) Hex() string {
+	return hex.EncodeToString(nonce[:])
+}
+
+// refusedOfferKey identifies a refused offer by contact and nonce.
+type refusedOfferKey struct {
+	contactID string
+	nonce     OfferNonce
+}
+
 // Service drives messages and contacts over a mesh server.
 type Service struct {
 	mesh          *mesh.Server
@@ -70,7 +86,7 @@ type Service struct {
 	contacts      ContactStore
 	contactMu     sync.Mutex
 	offerSentAt   map[string]time.Time
-	refusedOffers map[string]struct{}
+	refusedOffers map[refusedOfferKey]struct{}
 	retryMu       sync.Mutex
 	retries       map[string]*retryEntry
 	seqMu         sync.Mutex
@@ -89,7 +105,7 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		store:         messages,
 		contacts:      contacts,
 		offerSentAt:   make(map[string]time.Time),
-		refusedOffers: make(map[string]struct{}),
+		refusedOffers: make(map[refusedOfferKey]struct{}),
 		retries:       make(map[string]*retryEntry),
 		seqs:          make(map[string]uint64),
 	}

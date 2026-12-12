@@ -99,7 +99,7 @@ func bareService(fc *fakeConn, st Store, sink mesh.EventSink) *Service {
 		mesh:          meshSrv,
 		store:         st,
 		offerSentAt:   make(map[string]time.Time),
-		refusedOffers: make(map[string]struct{}),
+		refusedOffers: make(map[refusedOfferKey]struct{}),
 		retries:       make(map[string]*retryEntry),
 	}
 }
@@ -120,7 +120,7 @@ func newServiceNode(t *testing.T, name string, st Store) (*mesh.Server, *Service
 
 // seedContact inserts a contact row in the given state, for tests that
 // exercise the emission gate.
-func seedContact(t *testing.T, contacts ContactStore, contactID, state string) {
+func seedContact(t *testing.T, contacts ContactStore, contactID string, state store.ContactState) {
 	t.Helper()
 	contact := store.Contact{ID: contactID, Name: contactID, State: state}
 	if _, err := contacts.UpsertContact(contact); err != nil {

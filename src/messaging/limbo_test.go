@@ -35,7 +35,7 @@ func openMessageStore(t *testing.T, name string) (*store.Store, string) {
 }
 
 func seedMessageContact(t *testing.T, messageStore *store.Store,
-	publicKey ed25519.PublicKey, state string,
+	publicKey ed25519.PublicKey, state store.ContactState,
 ) string {
 	t.Helper()
 	contactID := mesh.FingerprintHex(publicKey)

@@ -57,14 +57,14 @@ func (s *Service) AcceptContact(contactID string) error {
 	if err != nil {
 		return err
 	}
-	offerNonce, decodeErr := hex.DecodeString(contact.OfferNonce)
+	offerNonce, nonceOK := contactOfferNonce(contact)
 	updated, err := s.acceptContactRow(contact)
 	if err != nil {
 		return err
 	}
 	s.revealLimbo(contactID)
 	s.publishContact(updated)
-	return s.ackAcceptedOffer(contactID, offerNonce, decodeErr)
+	return s.ackAcceptedOffer(contactID, offerNonce, nonceOK)
 }
 
 // incomingContact returns the contact if it is waiting for a decision.
@@ -88,12 +88,12 @@ func (s *Service) acceptContactRow(contact store.Contact) (store.Contact, error)
 	return s.contacts.UpdateContact(contact)
 }
 
-func (s *Service) ackAcceptedOffer(contactID string, offerNonce []byte, decodeErr error) error {
-	if decodeErr != nil || len(offerNonce) != envelope.OfferNonceSize {
+func (s *Service) ackAcceptedOffer(contactID string, offerNonce OfferNonce, nonceOK bool) error {
+	if !nonceOK {
 		return nil
 	}
 	if remote, present := s.mesh.RemoteByFingerprint(contactID); present {
-		return s.writeOfferAck(remote, offerNonce)
+		return s.writeOfferAck(remote, offerNonce[:])
 	}
 	return nil
 }
@@ -166,7 +166,7 @@ func (s *Service) settleUndeliverableOffer(contact store.Contact, remote *net.UD
 }
 
 // pendingOfferState reports whether a contact is in an offer-pending state.
-func pendingOfferState(state string) bool {
+func pendingOfferState(state store.ContactState) bool {
 	return state == store.ContactStateCandidate ||
 		state == store.ContactStateOutgoing
 }
@@ -232,7 +232,7 @@ func (s *Service) startOfferLocked(contact store.Contact, remote *net.UDPAddr) e
 		return err
 	}
 	contact.State = store.ContactStateOutgoing
-	contact.OfferNonce = hex.EncodeToString(offerNonce[:])
+	contact.OfferNonce = offerNonce.Hex()
 	if _, err := s.contacts.UpdateContact(contact); err != nil {
 		return err
 	}
@@ -244,11 +244,11 @@ func (s *Service) startOfferLocked(contact store.Contact, remote *net.UDPAddr) e
 }
 
 func (s *Service) resendOfferLocked(contact store.Contact, remote *net.UDPAddr) error {
-	offerNonce, err := hex.DecodeString(contact.OfferNonce)
-	if err != nil || len(offerNonce) != envelope.OfferNonceSize {
+	storedNonce, ok := contactOfferNonce(contact)
+	if !ok {
 		return s.startOfferLocked(contact, remote)
 	}
-	if err := s.writeOffer(remote, offerNonce); err != nil {
+	if err := s.writeOffer(remote, storedNonce[:]); err != nil {
 		return err
 	}
 	s.markOfferSent(contact.ID)
@@ -365,7 +365,9 @@ func (s *Service) acceptConfirmedOffer(contact store.Contact, stored bool, offer
 	if !stored || contact.State != store.ContactStateOutgoing {
 		return
 	}
-	if hex.EncodeToString(offerNonce) != contact.OfferNonce {
+	storedNonce, storedOK := contactOfferNonce(contact)
+	offeredNonce, offeredOK := offerNonceFromBytes(offerNonce)
+	if !storedOK || !offeredOK || storedNonce != offeredNonce {
 		log.Debug("CONTACT_OFFER_ACK nonce mismatch", "id", contact.ID)
 		return
 	}
@@ -381,7 +383,7 @@ func (s *Service) insertIncomingContact(contactID string, publicKey []byte, anno
 		Pubkey:     base64.StdEncoding.EncodeToString(publicKey),
 		LastSeen:   contactTimestamp(),
 		State:      store.ContactStateIncoming,
-		OfferNonce: hex.EncodeToString(offerNonce),
+		OfferNonce: offerNonceHex(offerNonce),
 	}
 	stored, err := s.contacts.UpsertContact(incoming)
 	if err != nil {
@@ -400,10 +402,12 @@ func (s *Service) acceptCrossedOffer(remote *net.UDPAddr, contact store.Contact,
 }
 
 func (s *Service) refreshIncomingOffer(contact store.Contact, announcedName string, offerNonce []byte) {
-	if hex.EncodeToString(offerNonce) == contact.OfferNonce {
+	storedNonce, storedOK := contactOfferNonce(contact)
+	offeredNonce, offeredOK := offerNonceFromBytes(offerNonce)
+	if storedOK && offeredOK && storedNonce == offeredNonce {
 		return
 	}
-	contact.OfferNonce = hex.EncodeToString(offerNonce)
+	contact.OfferNonce = offerNonceHex(offerNonce)
 	if announcedName != "" {
 		contact.Name = announcedName
 	}
@@ -413,7 +417,7 @@ func (s *Service) refreshIncomingOffer(contact store.Contact, announcedName stri
 
 func (s *Service) markCandidateIncoming(contact store.Contact, publicKey []byte, announcedName string, offerNonce []byte) {
 	contact.State = store.ContactStateIncoming
-	contact.OfferNonce = hex.EncodeToString(offerNonce)
+	contact.OfferNonce = offerNonceHex(offerNonce)
 	contact.Pubkey = base64.StdEncoding.EncodeToString(publicKey)
 	contact.LastSeen = contactTimestamp()
 	if contact.Name == "" {
@@ -483,26 +487,60 @@ func (s *Service) refusedOffer(contactID string, offerNonce []byte) bool {
 	if s.refusedOffers == nil {
 		return false
 	}
-	_, refused := s.refusedOffers[contactID+":"+hex.EncodeToString(offerNonce)]
+	nonce, ok := offerNonceFromBytes(offerNonce)
+	if !ok {
+		return false
+	}
+	_, refused := s.refusedOffers[refusedOfferKey{contactID: contactID, nonce: nonce}]
 	return refused
 }
 
 func (s *Service) rememberRefused(contact store.Contact) {
-	if contact.OfferNonce == "" {
+	nonce, ok := contactOfferNonce(contact)
+	if !ok {
 		return
 	}
 	if s.refusedOffers == nil {
-		s.refusedOffers = make(map[string]struct{})
+		s.refusedOffers = make(map[refusedOfferKey]struct{})
 	}
-	s.refusedOffers[contact.ID+":"+contact.OfferNonce] = struct{}{}
+	s.refusedOffers[refusedOfferKey{contactID: contact.ID, nonce: nonce}] = struct{}{}
 }
 
-func randomOfferNonce() ([envelope.OfferNonceSize]byte, error) {
-	var offerNonce [envelope.OfferNonceSize]byte
+func randomOfferNonce() (OfferNonce, error) {
+	var offerNonce OfferNonce
 	if _, err := rand.Read(offerNonce[:]); err != nil {
 		return offerNonce, fmt.Errorf("generate offer nonce: %w", err)
 	}
 	return offerNonce, nil
+}
+
+// contactOfferNonce decodes the stored hex nonce; ok is false when
+// the nonce is absent or not a full wire nonce.
+func contactOfferNonce(contact store.Contact) (OfferNonce, bool) {
+	raw, err := hex.DecodeString(contact.OfferNonce)
+	if err != nil {
+		return OfferNonce{}, false
+	}
+	return offerNonceFromBytes(raw)
+}
+
+// offerNonceFromBytes converts a wire nonce part to OfferNonce.
+func offerNonceFromBytes(raw []byte) (OfferNonce, bool) {
+	if len(raw) != envelope.OfferNonceSize {
+		return OfferNonce{}, false
+	}
+	var nonce OfferNonce
+	copy(nonce[:], raw)
+	return nonce, true
+}
+
+// offerNonceHex returns the canonical stored hex form of a wire nonce.
+func offerNonceHex(raw []byte) string {
+	nonce, ok := offerNonceFromBytes(raw)
+	if !ok {
+		return hex.EncodeToString(raw)
+	}
+	return nonce.Hex()
 }
 
 func contactTimestamp() string {

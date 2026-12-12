@@ -2,26 +2,75 @@ package store
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 )
 
+// ContactState is a closed contact state for the mutual-acceptation
+// exchange (CONTACT_OFFER). The zero value is not a valid state.
+type ContactState string
+
 // Contact states for the mutual-acceptation exchange (CONTACT_OFFER).
 const (
-	ContactStateCandidate = "candidate"
-	ContactStateOutgoing  = "outgoing"
-	ContactStateIncoming  = "incoming"
-	ContactStateAccepted  = "accepted"
+	ContactStateCandidate ContactState = "candidate"
+	ContactStateOutgoing  ContactState = "outgoing"
+	ContactStateIncoming  ContactState = "incoming"
+	ContactStateAccepted  ContactState = "accepted"
 )
+
+// Valid reports whether state is one of the four exchange states.
+func (state ContactState) Valid() bool {
+	switch state {
+	case ContactStateCandidate, ContactStateOutgoing,
+		ContactStateIncoming, ContactStateAccepted:
+		return true
+	default:
+		return false
+	}
+}
 
 // Contact is a manually added node identity, seen or not yet seen.
 type Contact struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Nickname   string `json:"nickname"`
-	Pubkey     string `json:"pubkey"`
-	LastSeen   string `json:"lastseen"`
-	State      string `json:"state"`
-	OfferNonce string `json:"offer_nonce"`
+	ID         string       `json:"id"`
+	Name       string       `json:"name"`
+	Nickname   string       `json:"nickname"`
+	Pubkey     string       `json:"pubkey"`
+	LastSeen   string       `json:"lastseen"`
+	State      ContactState `json:"state"`
+	OfferNonce string       `json:"offer_nonce"`
+}
+
+// validateContactFields checks the state/nonce coupling before a
+// write: candidate and accepted never carry a nonce, outgoing
+// always carries a hex nonce, incoming carries one only when the
+// contact was created by an offer (a first message leaves it empty).
+func validateContactFields(contact Contact) error {
+	if !contact.State.Valid() {
+		return fmt.Errorf("invalid contact state %q", contact.State)
+	}
+	switch contact.State {
+	case ContactStateCandidate, ContactStateAccepted:
+		if contact.OfferNonce != "" {
+			return fmt.Errorf("contact state %s must not carry an offer nonce", contact.State)
+		}
+	case ContactStateOutgoing:
+		if !validOfferNonceHex(contact.OfferNonce) {
+			return fmt.Errorf("outgoing contact requires a hex offer nonce")
+		}
+	case ContactStateIncoming:
+		if contact.OfferNonce != "" && !validOfferNonceHex(contact.OfferNonce) {
+			return fmt.Errorf("incoming contact offer nonce must be hex")
+		}
+	}
+	return nil
+}
+
+func validOfferNonceHex(nonce string) bool {
+	if nonce == "" {
+		return false
+	}
+	_, err := hex.DecodeString(nonce)
+	return err == nil
 }
 
 const contactColumns = "id, name, nickname, pubkey, lastseen, state, offer_nonce"
@@ -35,6 +84,9 @@ func (s *Store) UpsertContact(contact Contact) (Contact, error) {
 
 	if contact.State == "" {
 		contact.State = ContactStateCandidate
+	}
+	if err := validateContactFields(contact); err != nil {
+		return Contact{}, fmt.Errorf("upsert contact: %w", err)
 	}
 	const query = `INSERT INTO contact (id, name, nickname, pubkey, lastseen, state, offer_nonce)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -51,9 +103,14 @@ func (s *Store) UpsertContact(contact Contact) (Contact, error) {
 
 func scanContact(row interface{ Scan(dest ...any) error }) (Contact, error) {
 	var contact Contact
-	err := row.Scan(&contact.ID, &contact.Name, &contact.Nickname, &contact.Pubkey,
-		&contact.LastSeen, &contact.State, &contact.OfferNonce)
-	return contact, err
+	if err := row.Scan(&contact.ID, &contact.Name, &contact.Nickname, &contact.Pubkey,
+		&contact.LastSeen, &contact.State, &contact.OfferNonce); err != nil {
+		return Contact{}, err
+	}
+	if !contact.State.Valid() {
+		return Contact{}, fmt.Errorf("invalid contact state %q", contact.State)
+	}
+	return contact, nil
 }
 
 // GetContact returns the contact with the given id, if stored.
@@ -73,6 +130,10 @@ func (s *Store) GetContact(id string) (Contact, bool, error) {
 func (s *Store) UpdateContact(contact Contact) (Contact, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+
+	if err := validateContactFields(contact); err != nil {
+		return Contact{}, fmt.Errorf("update contact: %w", err)
+	}
 
 	const query = `UPDATE contact SET name = ?, nickname = ?, pubkey = ?,
 		lastseen = ?, state = ?, offer_nonce = ? WHERE id = ?
@@ -106,9 +167,8 @@ func (s *Store) Contacts() ([]Contact, error) {
 	defer rows.Close()
 	contacts := []Contact{}
 	for rows.Next() {
-		var contact Contact
-		if err := rows.Scan(&contact.ID, &contact.Name, &contact.Nickname,
-			&contact.Pubkey, &contact.LastSeen, &contact.State, &contact.OfferNonce); err != nil {
+		contact, err := scanContact(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan contact: %w", err)
 		}
 		contacts = append(contacts, contact)
