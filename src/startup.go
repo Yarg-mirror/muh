@@ -94,6 +94,9 @@ func validateConfig(cfg config) error {
 	if err := mesh.ValidateName(cfg.name); err != nil {
 		return fmt.Errorf("invalid node name: %w", err)
 	}
+	if !log.ValidLevelName(cfg.logLevel) {
+		return fmt.Errorf("invalid log level %q", cfg.logLevel)
+	}
 	return nil
 }
 

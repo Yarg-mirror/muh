@@ -190,7 +190,7 @@ func TestValidateConfigUPnPPortBounds(t *testing.T) {
 			t.Fatalf("port %d: validateConfig = nil, want error", port)
 		}
 	}
-	if err := validateConfig(config{name: "alice", upnpExternalPort: 65535}); err != nil {
+	if err := validateConfig(config{name: "alice", upnpExternalPort: 65535, logLevel: "info"}); err != nil {
 		t.Fatalf("port 65535: validateConfig = %v, want nil", err)
 	}
 }
@@ -306,7 +306,7 @@ func TestRunSubprocessLifecycle(t *testing.T) {
 		dbPath := os.Getenv("GO_RUN_DB")
 		logStore := log.NewStore(log.HistorySize)
 		log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "info"))
-		cfg := config{port: 0, name: "runchild", mode: webModeHeadless, dbPath: dbPath}
+		cfg := config{port: 0, name: "runchild", mode: webModeHeadless, dbPath: dbPath, logLevel: "info"}
 		go func() {
 			if err := run(cfg, logStore); err != nil {
 				os.Exit(2)

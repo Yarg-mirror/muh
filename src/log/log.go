@@ -57,6 +57,17 @@ func New(handler slog.Handler) *Logger {
 	return &Logger{slog.New(handler)}
 }
 
+// ValidLevelName reports whether name is a recognized log level
+// (case-insensitive), mirroring parseLevel's known names.
+func ValidLevelName(name string) bool {
+	switch strings.ToLower(name) {
+	case "debug", "info", "warn", "error", "grave", "fatal":
+		return true
+	default:
+		return false
+	}
+}
+
 func parseLevel(level string) slog.Level {
 	switch strings.ToLower(level) {
 	case "debug":

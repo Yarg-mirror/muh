@@ -41,7 +41,7 @@ func TestValidateConfigRejectsOutOfRangePorts(t *testing.T) {
 			t.Fatalf("validateConfig(%+v) must fail", cfg)
 		}
 	}
-	if err := validateConfig(config{port: 0, webPort: 0, name: "ok"}); err != nil {
+	if err := validateConfig(config{port: 0, webPort: 0, name: "ok", logLevel: "info"}); err != nil {
 		t.Fatalf("validateConfig(ephemeral ports) = %v, want nil", err)
 	}
 }
