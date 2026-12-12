@@ -739,6 +739,154 @@ async function testLogsPageUnsupported() {
   assert.strictEqual(env.callsTo('/api/v1/logs').length, 2);
   assert.strictEqual(listEl.children[0].children[2].children[0].textContent, 'polled');
 }
+function buildChatEnv() {
+  const env = makeEnv();
+  const doc = env.document;
+  const els = {};
+  els.sendForm = env.add('send-form', 'form');
+  env.add('peer-form', 'form');
+  els.peerAddress = env.add('peer-address', 'input');
+  els.peerStatus = env.add('peer-status', 'span');
+  env.add('contact-form', 'form');
+  env.add('contact-pubkey', 'input');
+  env.add('contact-pubkey-file', 'input');
+  els.contactStatus = env.add('contact-status', 'span');
+  els.status = env.add('status', 'span');
+  els.messageInput = env.add('message', 'textarea');
+  els.counter = env.add('counter', 'span');
+  els.composeTarget = env.add('compose-target', 'p');
+  els.chatTitle = env.add('chat-title', 'h2');
+  env.add('chat-subtitle', 'p');
+  els.refreshButton = env.add('refresh', 'button');
+  els.sendButton = env.add('send-button', 'button');
+  els.peerList = env.add('peer-list', 'div');
+  els.peerCount = env.add('peer-count', 'span');
+  els.messages = env.add('messages', 'ul');
+  els.streamStatus = env.add('stream-status', 'span');
+  const nodeName = env.add('node-name-value', 'span');
+  nodeName.textContent = 'alice';
+  env.addClass('div', 'chat-feed');
+  env.route('/api/v1/peers', { body: [
+    { id: 'fp-bob', address: '127.0.0.1:3456', name: 'bob', mode: 'person', peer_count: 1, latency: '3 ms' },
+    { id: 'fp-carol', address: '127.0.0.1:3457', name: 'carol', mode: 'person', peer_count: 0, latency: '' },
+  ] });
+  env.route('/api/v1/contacts', { body: [
+    { id: 'fp-bob', name: 'bob', nickname: '', state: 'accepted' },
+    { id: 'fp-carol', name: 'carol', nickname: '', state: 'incoming' },
+  ] });
+  env.route('/api/v1/messages?limit=200&offset=0', { body: [
+    { id: 1, sender: 'alice', recipient: 'bob', message: 'yo bob', checksum: 'sum-out', delivered: true, failed: false, received_at: '2026-01-02T03:04:06', sent_at: '2026-01-02T03:04:05', sender_id: 'fp-alice', recipient_id: 'fp-bob', seq: 1 },
+    { id: 2, sender: 'bob', recipient: 'alice', message: 'hi alice', checksum: 'sum-in', delivered: false, failed: false, received_at: '2026-01-02T03:04:07', sent_at: '2026-01-02T03:04:06', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 1 },
+  ] });
+  els.doc = doc;
+  return { env, els };
+}
+function peerButton(els, fingerprint) {
+  return els.peerList.children.find((child) => child.title === fingerprint) || null;
+}
+async function testChatPage() {
+  const built = buildChatEnv();
+  const env = built.env;
+  const els = built.els;
+  loadPage(env, 'chat.js', []);
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/messages?limit=200&offset=0').length, 1);
+  assert.strictEqual(env.callsTo('/api/v1/peers').length, 1);
+  assert.strictEqual(env.callsTo('/api/v1/contacts').length, 1);
+  assert.strictEqual(els.peerCount.textContent, '2');
+  assert.strictEqual(els.peerList.children.length, 3);
+  assert.strictEqual(els.messages.children.length, 2);
+  const outgoingItem = els.messages.children[0];
+  assert.strictEqual(outgoingItem.className, 'msg outgoing');
+  assert.strictEqual(outgoingItem.children[2].textContent, 'yo bob');
+  const deliverySpan = outgoingItem.children[0].children[1].children[0];
+  assert.strictEqual(deliverySpan.className, 'delivery delivered');
+  const incomingItem = els.messages.children[1];
+  assert.strictEqual(incomingItem.className, 'msg');
+  assert.strictEqual(incomingItem.children[2].textContent, 'hi alice');
+  assert.strictEqual(incomingItem.children[0].children[0].textContent, 'bob');
+  const bobButton = peerButton(els, 'fp-bob');
+  assert.ok(bobButton);
+  await bobButton.click();
+  assert.strictEqual(els.messageInput.focused, true);
+  assert.strictEqual(els.composeTarget.textContent, 'Message to bob');
+  assert.strictEqual(els.chatTitle.textContent, 'bob');
+  assert.strictEqual(els.sendButton.disabled, true);
+  els.messageInput.value = 'hello';
+  await els.messageInput.dispatch('input');
+  assert.strictEqual(els.counter.textContent, '107 / 1252 envelope bytes');
+  assert.strictEqual(els.sendButton.disabled, false);
+  env.route('/api/v1/message', { body: {} });
+  await els.sendForm.dispatch('submit');
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/message').length, 1);
+  const sendCall = env.callsTo('/api/v1/message')[0];
+  assert.strictEqual(sendCall.options.method, 'POST');
+  assert.deepStrictEqual(JSON.parse(sendCall.options.body), { address: '127.0.0.1:3456', message: 'hello' });
+  assert.strictEqual(els.messageInput.value, '');
+  assert.strictEqual(els.status.textContent, 'Message sent to bob.');
+  assert.strictEqual(els.status.className, 'status ok');
+  const hugeText = 'x'.repeat(1151);
+  els.messageInput.value = hugeText;
+  await els.messageInput.dispatch('input');
+  assert.strictEqual(els.sendButton.disabled, true);
+  await els.sendForm.dispatch('submit');
+  assert.ok(els.status.textContent.includes('Envelope too large: 1253 bytes (max 1252).'));
+  assert.strictEqual(els.status.className, 'status error');
+  assert.strictEqual(env.callsTo('/api/v1/message').length, 1);
+  els.messageInput.value = '';
+  const source = env.eventSources[0];
+  assert.ok(source);
+  source.open();
+  assert.strictEqual(els.streamStatus.className, 'status-dot ok');
+  assert.strictEqual(els.streamStatus.title, 'Live updates connected.');
+  assert.strictEqual(env.notificationRequests, 1);
+  source.emit('message_failed', { checksum: 'sum-out' });
+  assert.strictEqual(deliverySpan.className, 'delivery delivered');
+  source.emit('message', { id: 3, sender: 'bob', recipient: 'alice', message: 'live one', checksum: 'sum-live', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 2, received_at: '2026-01-02T03:05:00', sent_at: '2026-01-02T03:04:59' });
+  assert.strictEqual(els.messages.children.length, 3);
+  assert.strictEqual(els.messages.children[2].children[2].textContent, 'live one');
+  assert.strictEqual(env.notifications.length, 0);
+  env.notificationClass.permission = 'granted';
+  env.document.hidden = true;
+  source.emit('message', { id: 4, sender: 'bob', recipient: 'alice', message: 'hidden one', checksum: 'sum-hidden', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 3, received_at: '2026-01-02T03:06:00', sent_at: '2026-01-02T03:05:59' });
+  assert.strictEqual(env.notifications.length, 1);
+  assert.strictEqual(env.notifications[0].title, 'bob');
+  assert.strictEqual(env.notifications[0].body, 'hidden one');
+  env.document.hidden = false;
+  const carolButton = peerButton(els, 'fp-carol');
+  assert.ok(carolButton);
+  await carolButton.click();
+  const actionsEl = els.doc.getElementById('contact-actions');
+  assert.ok(actionsEl);
+  assert.strictEqual(actionsEl.hidden, false);
+  const actionTexts = actionsEl.children.map((child) => child.textContent);
+  assert.ok(actionTexts.includes('Accept'));
+  assert.ok(actionTexts.includes('Refuse'));
+  env.route('/api/v1/contacts', { body: [
+    { id: 'fp-bob', name: 'bob', nickname: '', state: 'accepted' },
+    { id: 'fp-carol', name: 'carol', nickname: '', state: 'accepted' },
+  ] });
+  env.route('/api/v1/contact/fp-carol/accept', { body: {} });
+  const acceptButton = actionsEl.children.find((child) => child.textContent === 'Accept');
+  await acceptButton.click();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-carol/accept').length, 1);
+  assert.strictEqual(actionsEl.hidden, true);
+  source.fail();
+  assert.strictEqual(els.streamStatus.className, 'status-dot error');
+  assert.strictEqual(els.streamStatus.title, 'Live updates unavailable; reconnecting…');
+  assert.strictEqual(els.refreshButton.hidden, false);
+  assert.ok(env.intervals.length >= 1);
+  assert.ok(env.intervals.some((record) => record.delay === 60000));
+}
+async function testChatPageGuard() {
+  const env = makeEnv();
+  loadPage(env, 'chat.js', []);
+  await flush();
+  assert.strictEqual(env.fetchCalls.length, 0);
+  assert.strictEqual(env.eventSources.length, 0);
+}
 (async function runAll() {
   await testChatHelpers();
   testLogsHelpers();
@@ -750,5 +898,7 @@ async function testLogsPageUnsupported() {
   await testLogsPage();
   await testLogsPageErrors();
   await testLogsPageUnsupported();
-  console.log('pages.test.js: helpers + peers/contacts/logs pages (0a+0b+0c) passed');
+  await testChatPage();
+  await testChatPageGuard();
+  console.log('pages.test.js: all page suites (0a+0b+0c+0d) passed');
 })();
