@@ -1,10 +1,14 @@
 package store_test
 
 import (
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/store"
 
 	_ "modernc.org/sqlite"
@@ -53,6 +57,28 @@ func TestContactWriteAcceptsLegalStateNonceCouples(t *testing.T) {
 		if _, err := messageStore.UpsertContact(tc); err != nil {
 			t.Fatalf("UpsertContact(%+v) must succeed: %v", tc, err)
 		}
+	}
+}
+
+func TestContactWriteRejectsIDPubkeyMismatch(t *testing.T) {
+	messageStore := openStateStore(t)
+	rawPubkey := make([]byte, ed25519.PublicKeySize)
+	for i := range rawPubkey {
+		rawPubkey[i] = byte(i + 1)
+	}
+	pubkeyText := base64.StdEncoding.EncodeToString(rawPubkey)
+	publicKey := ed25519.PublicKey(rawPubkey)
+	mismatched := store.Contact{
+		ID:     strings.Repeat("00", 16),
+		Pubkey: pubkeyText, State: store.ContactStateCandidate,
+	}
+	if _, err := messageStore.UpsertContact(mismatched); err == nil {
+		t.Fatal("UpsertContact with ID not matching pubkey fingerprint must fail")
+	}
+	matched := mismatched
+	matched.ID = identity.Fingerprint(publicKey).Hex()
+	if _, err := messageStore.UpsertContact(matched); err != nil {
+		t.Fatalf("UpsertContact with matching ID/pubkey must succeed: %v", err)
 	}
 }
 
