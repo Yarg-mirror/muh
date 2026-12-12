@@ -19,7 +19,7 @@ modification du cycle de vie du flux (`connectEvents` dans
 | 3 | Onglet jeté par Firefox, puis restauré | `pageshow` recrée le flux fermé ; les listes se rechargent |
 | 4 | Restauration bfcache (précédent/suivant) | `pageshow` reprend ou recrée ; aucune erreur console |
 | 5 | Serveur arrêté en pleine session, puis redémarré | La page bascule en polling (chat/logs), statut « perdu » ; au redémarrage, le flux se reconnecte |
-| 6 | Ouverture d’un 5ᵉ onglet (plafond serveur : 4 flux) | `503` géré proprement : statut « indisponible », polling de secours chat/logs, pas de boucle de crash |
+| 6 | Ouverture d’un 9ᵉ onglet (plafond serveur : 8 flux) | `503` géré proprement : statut « indisponible », polling de secours chat/logs, pas de boucle de crash |
 | 7 | Navigateur sans `EventSource` (override devtools) | Message « non supporté » affiché ; chat/logs en polling ; page pairs : point déconnecté |
 | 8 | Permission de notification refusée | Aucun crash, aucune boucle de demande ; les messages arrivent toujours en direct |
 | 9 | Permission accordée, onglet masqué, message reçu | Une notification bureau ; le clic restaure l’onglet |

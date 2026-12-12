@@ -13,7 +13,7 @@ import (
 type Event = mesh.Event
 
 const (
-	maxEventClients    = 4
+	maxEventClients    = 8
 	eventBufferSize    = 64
 	eventInboxSize     = 512
 	maxPendingLogs     = 80

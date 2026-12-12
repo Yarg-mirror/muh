@@ -147,7 +147,7 @@ rejoue les événements manqués ; au-delà, snapshot `peers` complet.
 
 Rafales `peer`/`log` coalescées côté serveur ; navigateur : pairs
 regroupés à 250 ms, logs à la cadence de rendu ; `message*` immédiats.
-Maximum **4 flux** simultanés, sinon `503`. Le flux ne remplace pas
+Maximum **8 flux** simultanés, sinon `503`. Le flux ne remplace pas
 REST (source de vérité) : si `EventSource` échoue, la page propose un
 rafraîchissement manuel, avec polling de secours de 60 secondes.
 
