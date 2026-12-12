@@ -17,6 +17,7 @@ func TestUpsertContactInsertsAndUpdatesPubkeyPreservingNameLastSeen(t *testing.T
 	first := store.Contact{
 		ID:       "00112233445566778899aabbccddeeff",
 		Name:     "bob",
+		Nickname: "bobby",
 		Pubkey:   "cHViLWtleS1vbmU=",
 		LastSeen: "2026-12-12T10:00:00Z",
 	}
@@ -31,6 +32,7 @@ func TestUpsertContactInsertsAndUpdatesPubkeyPreservingNameLastSeen(t *testing.T
 	second := store.Contact{
 		ID:       first.ID,
 		Name:     "robert",
+		Nickname: "robertjr",
 		Pubkey:   "cHViLWtleS10d28=",
 		LastSeen: "2026-12-12T11:00:00Z",
 	}
@@ -43,6 +45,9 @@ func TestUpsertContactInsertsAndUpdatesPubkeyPreservingNameLastSeen(t *testing.T
 	}
 	if updated.Name != first.Name {
 		t.Fatalf("updated name = %q, want preserved %q", updated.Name, first.Name)
+	}
+	if updated.Nickname != first.Nickname {
+		t.Fatalf("updated nickname = %q, want preserved %q", updated.Nickname, first.Nickname)
 	}
 	if updated.LastSeen != first.LastSeen {
 		t.Fatalf("updated lastseen = %q, want preserved %q", updated.LastSeen, first.LastSeen)

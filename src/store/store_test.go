@@ -43,7 +43,7 @@ func contactColumns(t *testing.T, dbPath string) []string {
 
 func assertContactColumns(t *testing.T, dbPath string) {
 	t.Helper()
-	want := []string{"id", "name", "pubkey", "lastseen"}
+	want := []string{"id", "name", "nickname", "pubkey", "lastseen"}
 	got := contactColumns(t, dbPath)
 	if len(got) != len(want) {
 		t.Fatalf("contact columns = %v, want %v", got, want)
@@ -74,14 +74,15 @@ func TestStoreCreatesContactTable(t *testing.T) {
 	if _, err := db.Exec(insert, "00112233445566778899aabbccddeeff", "pubkey-hex"); err != nil {
 		t.Fatalf("insert minimal contact: %v", err)
 	}
-	var contactName, contactLastSeen string
-	const selectRow = "SELECT name, lastseen FROM contact WHERE id = ?"
+	var contactName, contactNickname, contactLastSeen string
+	const selectRow = "SELECT name, nickname, lastseen FROM contact WHERE id = ?"
 	row := db.QueryRow(selectRow, "00112233445566778899aabbccddeeff")
-	if err := row.Scan(&contactName, &contactLastSeen); err != nil {
+	if err := row.Scan(&contactName, &contactNickname, &contactLastSeen); err != nil {
 		t.Fatalf("select minimal contact: %v", err)
 	}
-	if contactName != "" || contactLastSeen != "" {
-		t.Fatalf("defaults name=%q lastseen=%q, want empty", contactName, contactLastSeen)
+	if contactName != "" || contactNickname != "" || contactLastSeen != "" {
+		t.Fatalf("defaults name=%q nickname=%q lastseen=%q, want empty",
+			contactName, contactNickname, contactLastSeen)
 	}
 }
 
