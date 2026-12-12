@@ -573,3 +573,63 @@ func TestWebAPIMessageMethodRejected(t *testing.T) {
 		t.Fatalf("message method status: got %d, want 405", rec.Code)
 	}
 }
+
+func recordLimboRow(t *testing.T, messageStore *store.Store, senderID, text string, seq uint64, limbo bool) {
+	t.Helper()
+	env := envelope.New(envelope.MSG)
+	env.Seq = seq
+	env.Payload = []byte(text)
+	raw, err := env.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal row envelope: %v", err)
+	}
+	_, _, err = messageStore.RecordIncoming(store.IncomingMessage{
+		SenderID: senderID, Sender: "alice", Recipient: "bob", Message: text,
+		Checksum: "sum-" + senderID + "-" + text, RawEnvelope: raw, Limbo: limbo,
+	})
+	if err != nil {
+		t.Fatalf("record incoming %q: %v", text, err)
+	}
+}
+
+func TestWebAPILimboMessagesByContact(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	const senderID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	recordLimboRow(t, messageStore, senderID, "second", 2, true)
+	recordLimboRow(t, messageStore, senderID, "first", 1, true)
+	recordLimboRow(t, messageStore, senderID, "visible", 3, false)
+	recordLimboRow(t, messageStore, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "stranger", 1, true)
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/contact/"+senderID+"/limbo-messages", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("limbo-messages status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var messages []store.Message
+	if err := json.Unmarshal(rec.Body.Bytes(), &messages); err != nil {
+		t.Fatalf("limbo-messages body: %v", err)
+	}
+	if len(messages) != 2 || messages[0].Message != "first" || messages[1].Message != "second" {
+		t.Fatalf("limbo messages = %+v, want first then second by seq", messages)
+	}
+	for _, message := range messages {
+		if !message.Limbo {
+			t.Fatalf("limbo messages = %+v, want limbo rows only", messages)
+		}
+	}
+
+	req = httptest.NewRequest(http.MethodGet,
+		"/api/v1/contact/cccccccccccccccccccccccccccccccc/limbo-messages", nil)
+	rec = httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unknown limbo-messages status: got %d, want 200", rec.Code)
+	}
+	if strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("unknown limbo-messages body = %q, want []", rec.Body.String())
+	}
+}

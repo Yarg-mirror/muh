@@ -64,9 +64,9 @@ const fakeClearTimeout = () => {};
 
 const factory = new Function(
   'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
-  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
 );
-const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName } =
+const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName } =
   factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
 
 // --- streamAction decision table ------------------------------------------
@@ -173,6 +173,37 @@ assert.strictEqual(deliveryState({}), 'retrying');
 assert.ok(compareMessages({ received_at: '2026-01-01', id: 2 }, { received_at: '2026-01-02', id: 1 }) < 0, 'earlier received_at first');
 assert.ok(compareMessages({ received_at: '2026-01-01', id: 3 }, { received_at: '2026-01-01', id: 1 }) > 0, 'same time falls back to id');
 assert.strictEqual(compareMessages({ received_at: 'x', id: 1 }, { received_at: 'x', id: 1 }), 0);
+
+function chatMsg(id, receivedAt, senderID, seq) {
+  return { id, received_at: receivedAt, sender_id: senderID, seq };
+}
+const shuffled = [
+  chatMsg(3, '2026-01-03', 'bbb', 1),
+  chatMsg(1, '2026-01-01', 'aaa', 2),
+  chatMsg(2, '2026-01-02', 'aaa', 1),
+  chatMsg(4, '2026-01-04', 'aaa', 3),
+];
+const sorted = sortChatMessages(shuffled);
+assert.deepStrictEqual(sorted.map(m => m.id), [2, 1, 4, 3],
+  'chat order: sender_id groups, seq order inside each sender');
+assert.deepStrictEqual(shuffled.map(m => m.id), [3, 1, 2, 4],
+  'sortChatMessages does not mutate its input');
+
+const afterReset = sortChatMessages([
+  chatMsg(1, '2026-01-01', 'aaa', 1),
+  chatMsg(2, '2026-01-02', 'aaa', 2),
+  chatMsg(3, '2026-01-03', 'aaa', 1),
+  chatMsg(4, '2026-01-04', 'aaa', 2),
+]);
+assert.deepStrictEqual(afterReset.map(m => m.id), [1, 2, 3, 4],
+  'seq below last seen starts a new epoch for that sender');
+
+const legacy = sortChatMessages([
+  chatMsg(2, '2026-01-02', '', 0),
+  chatMsg(1, '2026-01-01', '', 0),
+]);
+assert.deepStrictEqual(legacy.map(m => m.id), [1, 2],
+  'seq-less legacy rows keep received_at order');
 
 const bob = { name: 'bob', address: '1.2.3.4:5' };
 assert.strictEqual(messageMatchesPeer({ sender: 'anyone' }, null), true, 'null peer matches all');
