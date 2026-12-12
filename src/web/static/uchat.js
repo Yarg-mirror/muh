@@ -146,7 +146,29 @@ function createStreamState(options) {
     eventSource: null,
     reconnectTimer: 0,
     lastHeartbeatAt: 0,
+    fallbackTimer: 0,
+    openedOnce: false,
   };
+}
+
+// startFallbackPolling runs the page poll on an interval until the
+// stream reopens, immediately first only when the page opts in via
+// immediateFallbackPoll (chat refreshes at once, logs waits for the
+// interval). onFallbackStart/Stop carry page-specific chrome (e.g.
+// the chat refresh button) and run on every transition.
+function startFallbackPolling(state) {
+  if (state.options.onFallbackStart) state.options.onFallbackStart();
+  if (!state.options.pollFallback || state.fallbackTimer) return;
+  if (state.options.immediateFallbackPoll) state.options.pollFallback();
+  state.fallbackTimer = setInterval(state.options.pollFallback, FALLBACK_REFRESH_MS);
+}
+
+function stopFallbackPolling(state) {
+  if (state.options.onFallbackStop) state.options.onFallbackStop();
+  if (state.fallbackTimer) {
+    clearInterval(state.fallbackTimer);
+    state.fallbackTimer = 0;
+  }
 }
 
 function streamIsOpen(state) {
@@ -156,10 +178,14 @@ function streamIsOpen(state) {
 function bindStreamHandlers(state, source) {
   source.onopen = function () {
     state.lastHeartbeatAt = Date.now();
-    if (state.options.onOpen) state.options.onOpen();
+    stopFallbackPolling(state);
+    const reopened = state.openedOnce;
+    state.openedOnce = true;
+    if (state.options.onOpen) state.options.onOpen(reopened);
   };
   source.onerror = function () {
     if (state.options.onError) state.options.onError();
+    startFallbackPolling(state);
     if (source.readyState === STREAM_CLOSED) scheduleReconnect(state, source);
   };
   source.addEventListener('heartbeat', function () {
@@ -180,6 +206,7 @@ function bindNamedHandlers(state, source) {
 function startStream(state) {
   if (typeof EventSource === 'undefined') {
     if (state.options.onUnsupported) state.options.onUnsupported();
+    startFallbackPolling(state);
     return;
   }
   state.eventSource = new EventSource('/api/v1/events');

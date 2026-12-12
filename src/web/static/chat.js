@@ -113,8 +113,6 @@ function createChatState() {
     peerRenderTimer: 0,
     allMessages: [],
     messageIndex: new Map(),
-    fallbackTimer: 0,
-    openedOnce: false,
     notificationAsked: false,
     stream: null,
     elements: {},
@@ -703,24 +701,9 @@ function setStreamStatus(text, className) {
   statusElement.setAttribute('aria-label', text);
 }
 
-function startFallback(state) {
+function setRefreshVisible(visible) {
   const refreshButton = document.getElementById('refresh');
-  if (refreshButton) refreshButton.hidden = false;
-  if (!state.fallbackTimer) {
-    refreshAll(state);
-    state.fallbackTimer = setInterval(function () {
-      refreshAll(state);
-    }, FALLBACK_REFRESH_MS);
-  }
-}
-
-function stopFallback(state) {
-  const refreshButton = document.getElementById('refresh');
-  if (refreshButton) refreshButton.hidden = true;
-  if (state.fallbackTimer) {
-    clearInterval(state.fallbackTimer);
-    state.fallbackTimer = 0;
-  }
+  if (refreshButton) refreshButton.hidden = !visible;
 }
 
 function askNotificationPermission(state) {
@@ -736,17 +719,14 @@ function onChatUnsupported(state) {
     t('chat.stream_unsupported', 'Live updates are not supported by this browser.'),
     'error'
   );
-  startFallback(state);
 }
 
-function onChatOpen(state) {
+function onChatOpen(state, reopened) {
   askNotificationPermission(state);
-  stopFallback(state);
   setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
-  if (state.openedOnce) {
+  if (reopened) {
     loadMessages(state, true);
   }
-  state.openedOnce = true;
 }
 
 function onChatError(state) {
@@ -754,7 +734,6 @@ function onChatError(state) {
     t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
     'error'
   );
-  startFallback(state);
 }
 
 function chatEventHandlers(state) {
@@ -780,11 +759,21 @@ function connectChatEvents(state) {
     onUnsupported: function () {
       onChatUnsupported(state);
     },
-    onOpen: function () {
-      onChatOpen(state);
+    onOpen: function (reopened) {
+      onChatOpen(state, reopened);
     },
     onError: function () {
       onChatError(state);
+    },
+    pollFallback: function () {
+      refreshAll(state);
+    },
+    immediateFallbackPoll: true,
+    onFallbackStart: function () {
+      setRefreshVisible(true);
+    },
+    onFallbackStop: function () {
+      setRefreshVisible(false);
     },
     handlers: chatEventHandlers(state),
   });

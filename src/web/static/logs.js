@@ -28,8 +28,6 @@ function createLogsState() {
     paused: false,
     renderTimer: 0,
     lastRender: 0,
-    fallbackTimer: 0,
-    openedOnce: false,
   };
 }
 
@@ -146,21 +144,6 @@ async function loadLogs(state) {
   }
 }
 
-function startFallback(state) {
-  if (!state.fallbackTimer) {
-    state.fallbackTimer = setInterval(function () {
-      loadLogs(state);
-    }, FALLBACK_REFRESH_MS);
-  }
-}
-
-function stopFallback(state) {
-  if (state.fallbackTimer) {
-    clearInterval(state.fallbackTimer);
-    state.fallbackTimer = 0;
-  }
-}
-
 function bindRefreshChange(state) {
   document.getElementById('refresh').addEventListener('change', function () {
     state.paused = selectedSeconds() === 0;
@@ -181,21 +164,17 @@ function onLogsUnsupported(state) {
     t('logs.stream_unsupported', 'Live updates are not supported by this browser.'),
     'error'
   );
-  startFallback(state);
 }
 
-function onLogsOpen(state) {
-  stopFallback(state);
+function onLogsOpen(state, reopened) {
   setStatus(t('logs.live', 'Live updates connected.'), 'ok');
-  if (state.openedOnce) {
+  if (reopened) {
     loadLogs(state);
   }
-  state.openedOnce = true;
 }
 
 function onLogsError(state) {
   setStatus(t('logs.stream_lost', 'Live updates unavailable; reconnecting…'), 'error');
-  startFallback(state);
 }
 
 function connectLogsEvents(state) {
@@ -203,11 +182,14 @@ function connectLogsEvents(state) {
     onUnsupported: function () {
       onLogsUnsupported(state);
     },
-    onOpen: function () {
-      onLogsOpen(state);
+    onOpen: function (reopened) {
+      onLogsOpen(state, reopened);
     },
     onError: function () {
       onLogsError(state);
+    },
+    pollFallback: function () {
+      loadLogs(state);
     },
     handlers: {
       log: function (entry) {
