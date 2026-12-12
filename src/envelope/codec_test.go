@@ -250,8 +250,9 @@ func TestAckPayloadErrors(t *testing.T) {
 
 func TestRejectPayloadRoundTrip(t *testing.T) {
 	cases := map[uint8]string{
-		RejectUnknownPeer: "unknown_peer",
-		RejectFull:        "full",
+		RejectUnknownPeer:   "unknown_peer",
+		RejectFull:          "full",
+		RejectUnknownSender: "unknown_sender",
 	}
 	for want, name := range cases {
 		payload, err := EncodeReject(want)
@@ -270,7 +271,7 @@ func TestRejectPayloadRoundTrip(t *testing.T) {
 }
 
 func TestRejectPayloadErrors(t *testing.T) {
-	if _, err := EncodeReject(RejectFull + 1); err == nil {
+	if _, err := EncodeReject(RejectUnknownSender + 1); err == nil {
 		t.Fatal("unknown reject reason must not encode")
 	}
 	if _, err := DecodeReject(nil); err == nil {

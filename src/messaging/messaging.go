@@ -290,6 +290,12 @@ func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum string) error {
 }
 
 func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+	if s.store == nil {
+		// No storage: the message cannot be kept, so it is refused
+		// explicitly instead of being acknowledged and lost.
+		s.mesh.SendReject(remote, envelope.RejectUnknownSender)
+		return
+	}
 	s.storeIncomingMessage(remote, env, data)
 	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
 		return

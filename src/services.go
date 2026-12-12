@@ -38,7 +38,9 @@ func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store
 // headless node keeps no contacts: the untyped nil disables offers.
 func newMessagingService(cfg config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
 	if cfg.headless {
-		return messaging.New(udpServer, messageStore, nil)
+		// A headless node keeps no messages: it answers REJECT
+		// unknown_sender instead of acknowledging what it cannot store.
+		return messaging.New(udpServer, nil, nil)
 	}
 	return messaging.New(udpServer, messageStore, messageStore)
 }

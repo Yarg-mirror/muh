@@ -148,6 +148,12 @@ func (s *Server) sendReject(remote *net.UDPAddr, reason uint8) {
 	s.sendPayload(remote, envelope.REJECT, payload)
 }
 
+// SendReject tells a peer why an envelope was refused. It is exported
+// for the messaging layer (unknown sender without storage).
+func (s *Server) SendReject(remote *net.UDPAddr, reason uint8) {
+	s.sendReject(remote, reason)
+}
+
 // sendHello sends a HELLO or HELLO_ACK envelope to a remote peer.
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
 	var pubKey []byte
