@@ -1,6 +1,10 @@
 package web_test
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/server"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -41,7 +46,7 @@ func TestWebAPIRequiresJSON(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
 
-	for _, path := range []string{"/api/v1/peer", "/api/v1/message"} {
+	for _, path := range []string{"/api/v1/peer", "/api/v1/message", "/api/v1/contact"} {
 		for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
 			if contentType != "" {
@@ -78,6 +83,57 @@ func TestWebAPIPeerJSON(t *testing.T) {
 	webServer.Handler.ServeHTTP(rec, req)
 	if strings.Contains(rec.Body.String(), "127.0.0.1:59999") {
 		t.Fatalf("pending peer must not be listed: %q", rec.Body.String())
+	}
+}
+
+func TestWebAPIContactAddsByBase64Pubkey(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	encodedPubkey := base64.StdEncoding.EncodeToString(publicKey)
+	fingerprint := identity.Fingerprint(publicKey)
+	wantID := hex.EncodeToString(fingerprint[:])
+	for attempt := 0; attempt != 2; attempt++ {
+		body := fmt.Sprintf("{\"pubkey\":%q}", encodedPubkey)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/contact",
+			strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("contact add status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"status":"added"`) {
+			t.Fatalf("contact add response: %q", rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"id":"`+wantID+`"`) {
+			t.Fatalf("contact add id: got %q, want id %q", rec.Body.String(), wantID)
+		}
+	}
+}
+
+func TestWebAPIContactRejectsInvalidPubkey(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	bodies := []string{
+		`{"pubkey":"!!!not-base64"}`,
+		`{"pubkey":"c2hvcnQ="}`,
+		`{"pubkey":""}`,
+	}
+	for _, body := range bodies {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/contact",
+			strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		webServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("contact %s: status = %d, want 400", body, rec.Code)
+		}
 	}
 }
 
@@ -271,8 +327,10 @@ func TestWebAPIInternalErrorsAreGeneric(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/messages", ""},
 		{http.MethodPost, "/api/v1/peer", `{"address":"127.0.0.1:59999"}`},
-		{http.MethodPost, "/api/v1/message",
-			`{"address":"127.0.0.1:59999","message":"hello"}`},
+		{
+			http.MethodPost, "/api/v1/message",
+			`{"address":"127.0.0.1:59999","message":"hello"}`,
+		},
 	}
 	for _, tc := range requests {
 		req := httptest.NewRequest(tc.method, tc.path,

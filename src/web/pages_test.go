@@ -38,6 +38,8 @@ func TestWebHomepage(t *testing.T) {
 		`class="chat-app"`,
 		`id="peer-list"`,
 		`id="peer-form"`,
+		`id="contact-form"`,
+		`id="contact-pubkey"`,
 		`id="chat-title"`,
 		`id="node-name-value"`,
 		`data-i18n="chat.all_messages"`,
@@ -51,6 +53,13 @@ func TestWebHomepage(t *testing.T) {
 	}
 	if strings.Index(body, `id="peer-form"`) > strings.Index(body, `id="peer-list"`) {
 		t.Fatalf("add-peer form must precede the peer list")
+	}
+	contactIndex := strings.Index(body, `id="contact-form"`)
+	if strings.Index(body, `id="peer-form"`) > contactIndex {
+		t.Fatalf("contact form must follow the add-peer form")
+	}
+	if contactIndex > strings.Index(body, `id="peer-list"`) {
+		t.Fatalf("contact form must precede the peer list")
 	}
 	if strings.Index(body, `src="/i18n.js"`) > strings.Index(body, `src="/uchat.js"`) {
 		t.Fatalf("i18n script must load before uchat.js")
