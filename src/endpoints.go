@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
@@ -95,4 +96,70 @@ func trySTUN(udpServer *server.Server, cfg config) {
 	if err := udpServer.DiscoverEndpoint(cfg.stun); err != nil {
 		log.Warn("endpoint discovery failed", "observer", cfg.stun, "error", err)
 	}
+}
+
+// endpointRefreshInterval is the UPnP mapping refresh cadence: a
+// gateway reboot or dropped mapping is healed within one interval,
+// and an external address change is logged within one interval.
+const endpointRefreshInterval = 10 * time.Minute
+
+// endpointWatchdog refreshes a UPnP mapping on a timer until stopped.
+type endpointWatchdog struct {
+	stopRequested chan struct{}
+	stopped       chan struct{}
+}
+
+// startEndpointWatchdog starts refreshing mapping every
+// endpointRefreshInterval. Stop must be called before closing the
+// mapping so no refresh races the close.
+func startEndpointWatchdog(mapping *upnp.Mapping) *endpointWatchdog {
+	watchdog := &endpointWatchdog{
+		stopRequested: make(chan struct{}),
+		stopped:       make(chan struct{}),
+	}
+	go watchdog.loop(mapping)
+	return watchdog
+}
+
+func (watchdog *endpointWatchdog) loop(mapping *upnp.Mapping) {
+	defer close(watchdog.stopped)
+	ticker := time.NewTicker(endpointRefreshInterval)
+	defer ticker.Stop()
+	previousEndpoint := mapping.ExternalEndpoint()
+	for {
+		select {
+		case <-watchdog.stopRequested:
+			return
+		case <-ticker.C:
+			previousEndpoint = endpointRefreshTick(previousEndpoint, mapping.Refresh)
+		}
+	}
+}
+
+// stop signals the loop to exit and waits for it.
+func (watchdog *endpointWatchdog) stop() {
+	close(watchdog.stopRequested)
+	<-watchdog.stopped
+}
+
+// endpointRefreshTick runs one refresh cycle: it calls refresh, logs
+// failures and endpoint changes, and returns the endpoint to track
+// next — the refreshed one on success, previous on failure. The
+// advertised endpoint is never changed here: on divergence the
+// operator must restart with -advertise, since a hot-swap would
+// break the fingerprints of live peers.
+func endpointRefreshTick(previous string, refresh func() (string, error)) string {
+	current, err := refresh()
+	if err != nil {
+		log.Warn("UPnP mapping refresh failed", "error", err,
+			"endpoint", previous)
+		return previous
+	}
+	if current != previous {
+		log.Warn("UPnP endpoint changed, restart with -advertise",
+			"previous", previous, "current", current)
+	} else {
+		log.Debug("UPnP mapping refreshed", "endpoint", current)
+	}
+	return current
 }

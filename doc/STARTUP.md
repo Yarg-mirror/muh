@@ -100,9 +100,12 @@ sequenceDiagram
 - `-stun` est une découverte native uchat (`ENDPOINT_QUERY`/`REPLY`),
   pas le protocole STUN standard ; le VPS répond avec l’adresse source
   observée, sans flag particulier.
-- Découverte une seule fois au démarrage, jamais rafraîchie si le
-  mapping NAT change en cours d’exécution. UPnP : bail permanent,
-  supprimé à l’arrêt.
+- UPnP : le mapping est rafraîchi toutes les 10 minutes (recréé si
+  la box a redémarré) ; si l’IP externe change, un WARN dit de
+  redémarrer avec `-advertise` sur la nouvelle IP — pas de bascule
+  à chaud, les fingerprints des pairs en cours casseraient. Bail
+  permanent, supprimé à l’arrêt. `-stun` reste une découverte au
+  démarrage seulement, jamais rafraîchie.
 - VPS en conteneur sans `--network host` : `-advertise` (ou découverte
   compatible DNAT) indispensable. `--network host` avec l’IP publique
   sur l’interface est le cas le plus simple.

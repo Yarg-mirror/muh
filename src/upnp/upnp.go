@@ -48,6 +48,28 @@ func (m *Mapping) Close() error {
 	return err
 }
 
+// Refresh re-creates the port mapping (AddPortMapping is idempotent
+// on the gateway) and re-reads the external address, returning the
+// current external endpoint. A non-public address is rejected and
+// the previous endpoint is kept.
+func (m *Mapping) Refresh() (string, error) {
+	if m.closed {
+		return "", fmt.Errorf("refresh closed UPnP mapping")
+	}
+	if err := m.addMapping(); err != nil {
+		return "", err
+	}
+	externalIP, err := m.externalAddress()
+	if err != nil {
+		return "", err
+	}
+	if !publicIP(net.ParseIP(externalIP)) {
+		return "", fmt.Errorf("UPnP external address %q is not public", externalIP)
+	}
+	m.externalIP = externalIP
+	return m.ExternalEndpoint(), nil
+}
+
 // MapUDP discovers an Internet Gateway Device and maps a public UDP port to
 // localPort. An externalPort of 0 uses localPort.
 func MapUDP(localPort, externalPort int, timeout time.Duration) (*Mapping, error) {

@@ -27,6 +27,10 @@ func run(cfg config, logStore *log.Store) error {
 		return err
 	}
 	defer closeUPnPMapping(mapping)
+	if mapping != nil {
+		watchdog := startEndpointWatchdog(mapping)
+		defer watchdog.stop() // LIFO: stops before the mapping closes
+	}
 	waitForShutdown(webServer, udpServer)
 	return nil
 }
