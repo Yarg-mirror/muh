@@ -17,8 +17,9 @@ latérale (adresse `ip:port`, bouton « Ajouter » — ou `POST
 /api/v1/peer`, voir le `README`), sélectionnez-le et écrivez dans le
 composer. Sans `-bootstrap`, le nœud démarre seul et l’ajout à chaud
 par la sidebar suffit. Le second formulaire de la barre latérale
-enregistre un contact par clé publique base64 (stocké en base ;
-aucune admission n’en dépend encore).
+enregistre un contact par clé publique base64, saisie à la main
+ou importée depuis un fichier `.pub` avec le bouton ↑ (stocké en
+base ; aucune admission n’en dépend encore).
 
 Plusieurs clients sur la même machine : un port UDP **et** un port web
 distincts par instance — exemple complet (trois nœuds locaux) dans le
