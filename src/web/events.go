@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
@@ -16,7 +17,7 @@ const (
 	maxEventClients    = 8
 	eventBufferSize    = 64
 	eventInboxSize     = 512
-	maxPendingLogs     = 80
+	maxPendingLogs     = log.HistorySize
 	eventCoalesceDelay = 250 * time.Millisecond
 	eventHeartbeat     = 15 * time.Second
 	eventWriteTimeout  = 4 * time.Second
