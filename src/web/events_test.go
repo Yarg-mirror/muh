@@ -589,11 +589,13 @@ func TestBrokerReplayReturnsMissedEventsAtomically(t *testing.T) {
 	defer broker.Close()
 	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"n":1}`)})
 	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"n":2}`)})
-	ch, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
-	if !ok || !replayOK || snapshotID != 0 {
-		t.Fatalf("subscribeReplay ok=%v replayOK=%v snapshotID=%d, want true,true,0", ok, replayOK, snapshotID)
+	sub, ok := broker.subscribeReplay(1)
+	if !ok || !sub.initial.resumed() || sub.initial.snapshotID != 0 {
+		t.Fatalf("subscribeReplay ok=%v initial=%+v, want resume with snapshotID 0", ok, sub.initial)
 	}
-	defer unsubscribe()
+	defer sub.unsubscribe()
+	ch := sub.events
+	replay := sub.initial.replay
 	if len(replay) != 1 || replay[0].ID != 2 || string(replay[0].Data) != `{"n":2}` {
 		t.Fatalf("replay = %+v, want [event 2]", replay)
 	}
@@ -614,18 +616,19 @@ func TestBrokerReplayGapFallsBackToSnapshot(t *testing.T) {
 	for range replayBufferSize + 10 {
 		broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)})
 	}
-	_, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
-	defer unsubscribe()
-	if !ok || replayOK || replay != nil {
-		t.Fatalf("gap subscribe ok=%v replayOK=%v replay=%v, want snapshot fallback", ok, replayOK, replay)
+	sub, ok := broker.subscribeReplay(1)
+	defer sub.unsubscribe()
+	if !ok || sub.initial.resumed() || sub.initial.replay != nil {
+		t.Fatalf("gap subscribe ok=%v initial=%+v, want snapshot fallback", ok, sub.initial)
 	}
+	snapshotID := sub.initial.snapshotID
 	if want := uint64(replayBufferSize + 11); snapshotID != want {
 		t.Fatalf("snapshotID = %d, want next ID %d", snapshotID, want)
 	}
-	_, _, futureSnapshot, replayOK, unsubscribe2, _ := broker.subscribeReplay(999999, true)
-	defer unsubscribe2()
-	if replayOK || futureSnapshot <= snapshotID {
-		t.Fatalf("future ID replayOK=%v snapshot=%d, want fallback with larger snapshot ID", replayOK, futureSnapshot)
+	future, _ := broker.subscribeReplay(999999)
+	defer future.unsubscribe()
+	if future.initial.resumed() || snapshotID >= future.initial.snapshotID {
+		t.Fatalf("future ID initial=%+v, want fallback with larger snapshot ID", future.initial)
 	}
 }
 
