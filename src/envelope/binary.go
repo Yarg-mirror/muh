@@ -34,8 +34,6 @@ const (
 	offChecksum    = 70
 )
 
-const checksumHexLen = 2 * sha256.Size
-
 // signatureSize est la taille du trailer Ed25519 présent quand FlagsSigned
 // est positionné : jamais compté dans payload_len du header.
 const signatureSize = 64
