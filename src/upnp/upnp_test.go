@@ -101,8 +101,9 @@ func TestMapUDPRejectsInvalidPorts(t *testing.T) {
 }
 
 type fakeGateway struct {
-	mu     sync.Mutex
-	counts map[string]int
+	mu         sync.Mutex
+	counts     map[string]int
+	externalIP string
 }
 
 func (g *fakeGateway) handler() http.Handler {
@@ -139,6 +140,61 @@ func (g *fakeGateway) count(action string) int {
 	return g.counts[action]
 }
 
+func (g *fakeGateway) setExternalIP(ip string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.externalIP = ip
+}
+
+func (g *fakeGateway) currentExternalIP() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.externalIP == "" {
+		return "203.0.113.10"
+	}
+	return g.externalIP
+}
+
+func upnpSOAPResponse(externalIP string) string {
+	return "\x3cs:Envelope xmlns:s=" +
+		"\"http://schemas.xmlsoap.org/soap/envelope/\">\x3cs:Body>" +
+		"\x3cu:Response xmlns:u=\"urn:x\">" +
+		"\x3cNewExternalIPAddress>" + externalIP +
+		"\x3c/NewExternalIPAddress>\x3c/u:Response>" +
+		"\x3c/s:Body>\x3c/s:Envelope>"
+}
+
+func (g *fakeGateway) countSOAPActions(request *http.Request) {
+	body, _ := io.ReadAll(request.Body)
+	g.mu.Lock()
+	if g.counts == nil {
+		g.counts = make(map[string]int)
+	}
+	actions := []string{
+		"GetExternalIPAddress", "AddPortMapping", "DeletePortMapping",
+	}
+	for _, action := range actions {
+		if strings.Contains(string(body), "\x3cu:"+action) {
+			g.counts[action]++
+		}
+	}
+	g.mu.Unlock()
+}
+
+// handlerWithIP is handler with a mutable external IP, for Refresh
+// tests that change the gateway address between calls. Non-/ctl
+// paths delegate to handler (descriptor served unchanged).
+func (g *fakeGateway) handlerWithIP() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ctl" {
+			g.handler().ServeHTTP(w, r)
+			return
+		}
+		g.countSOAPActions(r)
+		_, _ = io.WriteString(w, upnpSOAPResponse(g.currentExternalIP()))
+	})
+}
+
 func TestMapCandidateEndToEnd(t *testing.T) {
 	gateway := &fakeGateway{}
 	server := httptest.NewServer(gateway.handler())
@@ -168,6 +224,64 @@ func TestMapCandidateEndToEnd(t *testing.T) {
 	}
 	if got := gateway.count("DeletePortMapping"); got != 1 {
 		t.Fatalf("delete count = %d, want exactly 1 after double Close", got)
+	}
+}
+
+func mappedFakeGateway(t *testing.T) (*fakeGateway, *Mapping) {
+	t.Helper()
+	gateway := &fakeGateway{}
+	gatewayServer := httptest.NewServer(gateway.handlerWithIP())
+	t.Cleanup(gatewayServer.Close)
+	candidate := gatewayCandidate{
+		location: gatewayServer.URL + "/desc.xml",
+		gateway:  net.IPv4(127, 0, 0, 1),
+	}
+	mapping, err := mapCandidate(34568, 34568, 2*time.Second, candidate)
+	if err != nil {
+		t.Fatalf("mapCandidate: %v", err)
+	}
+	return gateway, mapping
+}
+
+func TestMappingRefreshReaddsAndReportsNewEndpoint(t *testing.T) {
+	gateway, mapping := mappedFakeGateway(t)
+	gateway.setExternalIP("203.0.113.99")
+	endpoint, err := mapping.Refresh()
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if endpoint != "203.0.113.99:34568" {
+		t.Fatalf("endpoint = %q, want 203.0.113.99:34568", endpoint)
+	}
+	if got := mapping.ExternalEndpoint(); got != endpoint {
+		t.Fatalf("ExternalEndpoint = %q, want %q", got, endpoint)
+	}
+	if gateway.count("GetExternalIPAddress") != 2 {
+		t.Fatalf("GetExternalIPAddress count = %d, want 2", gateway.count("GetExternalIPAddress"))
+	}
+	if gateway.count("AddPortMapping") != 2 {
+		t.Fatalf("AddPortMapping count = %d, want 2", gateway.count("AddPortMapping"))
+	}
+}
+
+func TestMappingRefreshRejectsNonPublicAddress(t *testing.T) {
+	gateway, mapping := mappedFakeGateway(t)
+	gateway.setExternalIP("192.168.1.50")
+	if _, err := mapping.Refresh(); err == nil {
+		t.Fatal("refresh with private external address must fail")
+	}
+	if got := mapping.ExternalEndpoint(); got != "203.0.113.10:34568" {
+		t.Fatalf("endpoint = %q, want unchanged 203.0.113.10:34568", got)
+	}
+}
+
+func TestMappingRefreshOnClosedMappingFails(t *testing.T) {
+	_, mapping := mappedFakeGateway(t)
+	if err := mapping.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, err := mapping.Refresh(); err == nil {
+		t.Fatal("refresh on closed mapping must fail")
 	}
 }
 
