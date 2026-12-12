@@ -475,55 +475,6 @@ func TestFakeConnWriteFailureUntracksRetry(t *testing.T) {
 	}
 }
 
-func TestFakeConnDiscoverEndpointSkipsForeignAndBadNonce(t *testing.T) {
-	fc := newFakeConn()
-	srv := fakeServer(fc)
-	observer := mustUDPAddr(t, "127.0.0.1:9999")
-	foreign := mustUDPAddr(t, "127.0.0.1:8888")
-	const observed = "203.0.113.7:34568"
-	replied := false
-	fc.onWrite = func(data []byte, _ *net.UDPAddr) {
-		if replied {
-			return
-		}
-		query := &envelope.Envelope{}
-		if err := query.UnmarshalBinary(data); err != nil || query.Type != envelope.ENDPOINT_QUERY {
-			return
-		}
-		replied = true
-		nonce, err := envelope.DecodeEndpointQuery(query.Payload)
-		if err != nil {
-			t.Fatalf("decode query nonce: %v", err)
-		}
-		// Foreign PING first: processed via handleDatagram, loop continues.
-		fc.enqueue(buildPacket(t, envelope.PING, nil, foreign), foreign)
-		wrong := nonce
-		wrong[0] ^= 0xFF
-		reply := func(n [envelope.EndpointNonceSize]byte) []byte {
-			env := envelope.New(envelope.ENDPOINT_REPLY)
-			env.Payload, err = envelope.EncodeEndpointReply(n, observed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			env.SenderID = envelope.Fingerprint(observer.String())
-			raw, err := env.MarshalBinary()
-			if err != nil {
-				t.Fatal(err)
-			}
-			return raw
-		}
-		fc.enqueue(reply(wrong), observer)
-		fc.enqueue(reply(nonce), observer)
-	}
-	if err := srv.DiscoverEndpoint(observer.String()); err != nil {
-		t.Fatalf("DiscoverEndpoint: %v", err)
-	}
-	advertised := srv.advertised.Load()
-	if advertised == nil || advertised.String() != observed {
-		t.Fatalf("advertised = %v, want %s", advertised, observed)
-	}
-}
-
 // TestConcurrentHammerKeepsInvariants hammers shared peer state from many
 // goroutines. It asserts structural invariants only (exact state is
 // nondeterministic by design); the race detector, enabled by `make

@@ -281,21 +281,3 @@ func TestIsSelfBranches(t *testing.T) {
 		t.Fatal("wildcard + loopback: isSelf = false, want true")
 	}
 }
-
-func TestHandleEndpointQueryBranches(t *testing.T) {
-	fc := newFakeConn()
-	srv := fakeServer(fc)
-	remote := mustUDPAddr(t, "127.0.0.1:9401")
-	var nonce [envelope.EndpointNonceSize]byte
-	copy(nonce[:], "0123456789abcdef")
-	payload := envelope.EncodeEndpointQuery(nonce)
-	srv.handleEndpointQuery(remote, &envelope.Envelope{Type: envelope.ENDPOINT_QUERY, Payload: payload})
-	writes := fc.writtenEnvelopes(t)
-	if len(writes) != 1 || writes[0].Type != envelope.ENDPOINT_REPLY {
-		t.Fatalf("writes = %v, want [ENDPOINT_REPLY]", envelopeTypes(writes))
-	}
-	gotNonce, observed, err := envelope.DecodeEndpointReply(writes[0].Payload)
-	if err != nil || gotNonce != nonce || observed != remote.String() {
-		t.Fatalf("reply nonce/observed = %v %q err=%v, want nonce + %s", gotNonce, observed, err, remote)
-	}
-}

@@ -50,17 +50,19 @@ func TestRunRejectsInvalidName(t *testing.T) {
 	}
 }
 
-func TestSetupEndpointRejectsInvalidAdvertise(t *testing.T) {
+func TestSetupEndpointWithoutUPnPReturnsNil(t *testing.T) {
 	srv, err := server.New(0, nil, "test", server.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
 	defer srv.Close()
 
-	mapping, err := setupEndpoint(srv,
-		config{advertise: "not-an-address", upnpEnabled: false})
-	if err == nil || !strings.Contains(err.Error(), "advertise") {
-		t.Fatalf("setupEndpoint = %v, %v; want advertise error", mapping, err)
+	mapping, err := setupEndpoint(srv, config{upnpEnabled: false})
+	if err != nil || mapping != nil {
+		t.Fatalf("setupEndpoint = %v, %v; want nil,nil without UPnP", mapping, err)
+	}
+	if got := srv.AdvertisedEndpoint(); got != "" {
+		t.Fatalf("advertised = %q, want empty (no manual endpoint left)", got)
 	}
 }
 
@@ -94,7 +96,7 @@ func TestConnectBootstrap(t *testing.T) {
 	if env.Type != envelope.HELLO {
 		t.Fatalf("bootstrap datagram type = %s, want HELLO", env.Type.String())
 	}
-	mode, name, peerCount, _, err := envelope.DecodeHello(env.Payload)
+	mode, name, peerCount, _, _, err := envelope.DecodeHello(env.Payload)
 	if err != nil {
 		t.Fatalf("decode HELLO payload: %v", err)
 	}
@@ -199,18 +201,6 @@ func TestValidateConfigUPnPPortBounds(t *testing.T) {
 	}
 	if err := validateConfig(config{name: "alice", upnpExternalPort: 65535}); err != nil {
 		t.Fatalf("port 65535: validateConfig = %v, want nil", err)
-	}
-}
-
-func TestSetupEndpointAcceptsValidAdvertise(t *testing.T) {
-	srv, err := server.New(0, nil, "test", server.ModeNode)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer srv.Close()
-	mapping, err := setupEndpoint(srv, config{advertise: "127.0.0.1:34568", upnpEnabled: false})
-	if err != nil || mapping != nil {
-		t.Fatalf("setupEndpoint = %v, %v; want nil,nil for valid advertise", mapping, err)
 	}
 }
 

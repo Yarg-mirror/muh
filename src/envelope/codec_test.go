@@ -21,7 +21,7 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 			t.Fatalf("EncodeHello(%q, %q, %d): %v",
 				tc.mode, tc.name, tc.peerCount, err)
 		}
-		mode, name, peerCount, pub, err := DecodeHello(payload)
+		mode, name, peerCount, pub, observed, err := DecodeHello(payload)
 		if err != nil {
 			t.Fatalf("DecodeHello: %v", err)
 		}
@@ -31,6 +31,9 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 		}
 		if pub != nil {
 			t.Fatalf("legacy HELLO pub = %x, want nil", pub)
+		}
+		if observed != "" {
+			t.Fatalf("legacy HELLO observed = %q, want empty", observed)
 		}
 	}
 }
@@ -65,7 +68,7 @@ func TestHelloPayloadErrors(t *testing.T) {
 		"invalid utf8":  {0, 1, 0, 0, 0xff},
 	}
 	for name, payload := range cases {
-		if _, _, _, _, err := DecodeHello(payload); err == nil {
+		if _, _, _, _, _, err := DecodeHello(payload); err == nil {
 			t.Fatalf("%s: DecodeHello should fail", name)
 		}
 	}
@@ -80,7 +83,7 @@ func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeHello with pub: %v", err)
 	}
-	mode, name, count, gotPub, err := DecodeHello(payload)
+	mode, name, count, gotPub, gotObserved, err := DecodeHello(payload)
 	if err != nil {
 		t.Fatalf("DecodeHello: %v", err)
 	}
@@ -89,6 +92,49 @@ func TestHelloPayloadWithPubKeyRoundTrip(t *testing.T) {
 	}
 	if string(gotPub) != string(pub) {
 		t.Fatalf("pub = %x, want %x", gotPub, pub)
+	}
+	if gotObserved != "" {
+		t.Fatalf("observed = %q, want empty without suffix", gotObserved)
+	}
+}
+
+func TestHelloAckObservedRoundTrip(t *testing.T) {
+	pub := make([]byte, 32)
+	for i := range pub {
+		pub[i] = byte(i + 1)
+	}
+	const observed = "203.0.113.9:54321"
+	payload, err := EncodeHelloObserved(ModeNode, "alice", 3, pub, observed)
+	if err != nil {
+		t.Fatalf("EncodeHelloObserved: %v", err)
+	}
+	mode, name, count, gotPub, gotObserved, err := DecodeHello(payload)
+	if err != nil {
+		t.Fatalf("DecodeHello: %v", err)
+	}
+	if mode != ModeNode || name != "alice" || count != 3 {
+		t.Fatalf("decoded = (%q, %q, %d)", mode, name, count)
+	}
+	if string(gotPub) != string(pub) {
+		t.Fatalf("pub = %x, want %x", gotPub, pub)
+	}
+	if gotObserved != observed {
+		t.Fatalf("observed = %q, want %q", gotObserved, observed)
+	}
+	if _, err := EncodeHelloObserved(ModeNode, "alice", 0, nil, observed); err == nil {
+		t.Fatal("observed without pubkey must not encode")
+	}
+	if _, err := EncodeHelloObserved(ModeNode, "alice", 0, pub,
+		strings.Repeat("a", MaxObservedSize+1)); err == nil {
+		t.Fatal("observed above MaxObservedSize must not encode")
+	}
+	oversized := append(append([]byte{}, payload...),
+		strings.Repeat("a", MaxObservedSize)...)
+	if _, _, _, gotPub, gotObserved, err := DecodeHello(oversized); err != nil {
+		t.Fatalf("oversized suffix must decode, got %v", err)
+	} else if gotObserved != "" || string(gotPub) != string(pub) {
+		t.Fatalf("oversized suffix = (%q, pub %x), want empty observed + pub",
+			gotObserved, gotPub)
 	}
 }
 
@@ -126,18 +172,49 @@ func TestPongPayloadRoundTrip(t *testing.T) {
 	if len(payload) != 10 {
 		t.Fatalf("pong payload = %d bytes, want 10", len(payload))
 	}
-	got, count, err := DecodePong(payload)
+	got, count, gotObserved, err := DecodePong(payload)
 	if err != nil {
 		t.Fatalf("DecodePong: %v", err)
 	}
 	if !got.Equal(want) || count != 42 {
 		t.Fatalf("round trip = (%v, %d), want (%v, 42)", got, count, want)
 	}
-	if _, _, err := DecodePong(nil); err == nil {
+	if gotObserved != "" {
+		t.Fatalf("observed = %q, want empty for 10-byte payload", gotObserved)
+	}
+	if _, _, _, err := DecodePong(nil); err == nil {
 		t.Fatal("empty PONG payload must not decode")
 	}
-	if _, _, err := DecodePong(make([]byte, 9)); err == nil {
+	if _, _, _, err := DecodePong(make([]byte, 9)); err == nil {
 		t.Fatal("short PONG payload must not decode")
+	}
+}
+
+func TestPongObservedRoundTrip(t *testing.T) {
+	want := time.Date(2026, 12, 5, 20, 40, 49, 431350210, time.UTC)
+	const observed = "203.0.113.9:54321"
+	payload, err := EncodePongObserved(want, 7, observed)
+	if err != nil {
+		t.Fatalf("EncodePongObserved: %v", err)
+	}
+	got, count, gotObserved, err := DecodePong(payload)
+	if err != nil {
+		t.Fatalf("DecodePong: %v", err)
+	}
+	if !got.Equal(want) || count != 7 || gotObserved != observed {
+		t.Fatalf("round trip = (%v, %d, %q), want (%v, 7, %q)",
+			got, count, gotObserved, want, observed)
+	}
+	if _, err := EncodePongObserved(want, 0,
+		strings.Repeat("a", MaxObservedSize+1)); err == nil {
+		t.Fatal("observed above MaxObservedSize must not encode")
+	}
+	oversized := append(append([]byte{}, payload...),
+		strings.Repeat("a", MaxObservedSize)...)
+	if _, _, gotObserved, err := DecodePong(oversized); err != nil {
+		t.Fatalf("oversized suffix must decode, got %v", err)
+	} else if gotObserved != "" {
+		t.Fatalf("oversized observed = %q, want empty (ignored)", gotObserved)
 	}
 }
 
@@ -201,37 +278,6 @@ func TestRejectPayloadErrors(t *testing.T) {
 	}
 	if _, err := DecodeReject([]byte{9}); err == nil {
 		t.Fatal("unknown reject reason must not decode")
-	}
-}
-
-func TestEndpointDiscoveryPayloads(t *testing.T) {
-	nonce := [EndpointNonceSize]byte{1, 2, 3}
-	query := EncodeEndpointQuery(nonce)
-	gotNonce, err := DecodeEndpointQuery(query)
-	if err != nil || gotNonce != nonce {
-		t.Fatalf("query round trip = %v, %v", gotNonce, err)
-	}
-	if _, err := DecodeEndpointQuery(query[:len(query)-1]); err == nil {
-		t.Fatal("short query must not decode")
-	}
-
-	reply, err := EncodeEndpointReply(nonce, "203.0.113.10:34900")
-	if err != nil {
-		t.Fatalf("encode reply: %v", err)
-	}
-	gotNonce, endpoint, err := DecodeEndpointReply(reply)
-	if err != nil || gotNonce != nonce || endpoint != "203.0.113.10:34900" {
-		t.Fatalf("reply round trip = %v %q %v", gotNonce, endpoint, err)
-	}
-	if _, err := EncodeEndpointReply(nonce, ""); err == nil {
-		t.Fatal("empty endpoint must not encode")
-	}
-	if _, err := EncodeEndpointReply(nonce,
-		string(make([]byte, MaxEndpointSize+1))); err == nil {
-		t.Fatal("oversized endpoint must not encode")
-	}
-	if _, _, err := DecodeEndpointReply(nonce[:]); err == nil {
-		t.Fatal("reply without endpoint must not decode")
 	}
 }
 
