@@ -177,6 +177,7 @@ func (handler apiHandler) offerAddedContact(contact store.Contact) {
 	}
 	log.Warn("contact offer on add failed", "id", contact.ID, "error", err)
 }
+
 func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(pubkeyText))
 	if err != nil {

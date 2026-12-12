@@ -37,6 +37,7 @@ func (sender *recordingSender) OfferContact(contactID string) error {
 	sender.offeredIDs = append(sender.offeredIDs, contactID)
 	return sender.offerErr
 }
+
 type failingBackend struct{}
 
 func (failingBackend) SendMsg(string, string) error {
@@ -217,6 +218,7 @@ func TestWebAPIContactProposeEndpointRemoved(t *testing.T) {
 		t.Fatalf("propose endpoint status: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
 }
+
 func TestWebAPIContactRejectsInvalidPubkey(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
