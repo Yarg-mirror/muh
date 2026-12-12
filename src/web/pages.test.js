@@ -633,6 +633,112 @@ async function testContactsPage() {
   assert.ok(errStatus.textContent.includes('Failed to load requests: boom'));
   assert.strictEqual(errStatus.className, 'status error');
 }
+async function testLogsPage() {
+  const env = makeEnv();
+  const listEl = env.add('logs', 'ul');
+  const counterEl = env.add('count', 'span');
+  const statusEl = env.add('status', 'span');
+  const refreshEl = env.add('refresh', 'select');
+  refreshEl.value = '5';
+  env.route('/api/v1/logs', { body: [
+    { time: '2026-01-02T03:04:05', level: 'INFO', msg: 'hello', extra: 1 },
+  ] });
+  loadPage(env, 'logs.js', []);
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/logs').length, 1);
+  assert.strictEqual(counterEl.textContent, '1 / 80 events');
+  assert.strictEqual(listEl.children.length, 1);
+  const firstItem = listEl.children[0];
+  assert.strictEqual(firstItem.className, 'log-entry');
+  assert.strictEqual(firstItem.children[0].className, 'log-time');
+  assert.strictEqual(firstItem.children[0].dateTime, '2026-01-02T03:04:05');
+  assert.ok(firstItem.children[0].textContent.length > 0);
+  assert.strictEqual(firstItem.children[1].className, 'log-level info');
+  assert.strictEqual(firstItem.children[1].textContent, 'INFO');
+  assert.strictEqual(firstItem.children[2].children[0].textContent, 'hello');
+  assert.strictEqual(firstItem.children[2].children[1].className, 'log-attrs');
+  assert.strictEqual(firstItem.children[2].children[1].textContent, 'extra=1');
+  const source = env.eventSources[0];
+  source.open();
+  assert.strictEqual(statusEl.textContent, 'Live updates connected.');
+  assert.strictEqual(statusEl.className, 'status ok');
+  source.emit('log', { time: '', level: 'WARN', msg: 'second' });
+  assert.strictEqual(listEl.children.length, 1);
+  const pending = env.timeouts.filter((record) => !record.cleared && !record.fired);
+  assert.strictEqual(pending.length, 1);
+  assert.ok(pending[0].delay > 4900 && pending[0].delay <= 5000);
+  env.runTimeouts();
+  assert.strictEqual(listEl.children.length, 2);
+  assert.strictEqual(counterEl.textContent, '2 / 80 events');
+  source.open();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/logs').length, 2);
+  for (let index = 0; index !== 85; index++) {
+    source.emit('log', { time: '', level: 'INFO', msg: 'm' + index });
+  }
+  env.runTimeouts();
+  assert.strictEqual(listEl.children.length, 80);
+  assert.strictEqual(counterEl.textContent, '80 / 80 events');
+  const lastItem = listEl.children[listEl.children.length - 1];
+  assert.strictEqual(lastItem.children[2].children[0].textContent, 'm84');
+  env.route('/api/v1/logs', { body: [{ time: '', level: 'INFO', msg: 'after pause' }] });
+  refreshEl.value = '0';
+  await refreshEl.dispatch('change');
+  await flush();
+  assert.strictEqual(listEl.children.length, 80);
+  refreshEl.value = '5';
+  await refreshEl.dispatch('change');
+  await flush();
+  assert.strictEqual(listEl.children.length, 1);
+  assert.strictEqual(listEl.children[0].children[2].children[0].textContent, 'after pause');
+}
+async function testLogsPageErrors() {
+  const emptyEnv = makeEnv();
+  const emptyList = emptyEnv.add('logs', 'ul');
+  const emptyCounter = emptyEnv.add('count', 'span');
+  emptyEnv.add('refresh', 'select');
+  emptyEnv.route('/api/v1/logs', { body: [] });
+  loadPage(emptyEnv, 'logs.js', []);
+  await flush();
+  assert.strictEqual(emptyList.children[0].className, 'empty');
+  assert.strictEqual(emptyList.children[0].textContent, 'No log events yet.');
+  assert.strictEqual(emptyCounter.textContent, '0 / 80 events');
+  const errEnv = makeEnv();
+  errEnv.add('logs', 'ul');
+  errEnv.add('count', 'span');
+  errEnv.add('refresh', 'select');
+  const errStatus = errEnv.add('status', 'span');
+  errEnv.route('/api/v1/logs', { status: 503, text: 'down' });
+  loadPage(errEnv, 'logs.js', []);
+  await flush();
+  assert.strictEqual(errStatus.textContent, 'Failed to load logs: HTTP 503');
+  assert.strictEqual(errStatus.className, 'status error');
+  const guardEnv = makeEnv();
+  loadPage(guardEnv, 'logs.js', []);
+  await flush();
+  assert.strictEqual(guardEnv.fetchCalls.length, 0);
+  assert.strictEqual(guardEnv.eventSources.length, 0);
+}
+async function testLogsPageUnsupported() {
+  const env = makeEnv({ eventSource: false });
+  const listEl = env.add('logs', 'ul');
+  env.add('count', 'span');
+  env.add('refresh', 'select');
+  const statusEl = env.add('status', 'span');
+  env.route('/api/v1/logs', { body: [{ time: '', level: 'INFO', msg: 'polled' }] });
+  loadPage(env, 'logs.js', []);
+  await flush();
+  assert.strictEqual(statusEl.textContent, '');
+  assert.strictEqual(statusEl.className, 'status');
+  assert.strictEqual(env.eventSources.length, 0);
+  assert.strictEqual(env.intervals.length, 1);
+  assert.strictEqual(env.intervals[0].delay, 60000);
+  assert.strictEqual(env.callsTo('/api/v1/logs').length, 1);
+  env.runIntervals();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/logs').length, 2);
+  assert.strictEqual(listEl.children[0].children[2].children[0].textContent, 'polled');
+}
 (async function runAll() {
   await testChatHelpers();
   testLogsHelpers();
@@ -641,5 +747,8 @@ async function testContactsPage() {
   await testPeersPage();
   await testPeersPageErrors();
   await testContactsPage();
-  console.log('pages.test.js: helpers + peers/contacts pages (0a+0b) passed');
+  await testLogsPage();
+  await testLogsPageErrors();
+  await testLogsPageUnsupported();
+  console.log('pages.test.js: helpers + peers/contacts/logs pages (0a+0b+0c) passed');
 })();
