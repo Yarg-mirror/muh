@@ -176,14 +176,20 @@ func publicIP(addr netip.Addr) bool {
 		addr.IsLinkLocalUnicast() {
 		return false
 	}
-	// RFC 6598 carrier-grade NAT: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
-	const cgnatFirstOctet = 100
-	const cgnatSecondOctetMin = 64
-	if addr.Is4() {
-		ip4 := addr.As4()
-		if ip4[0] == cgnatFirstOctet && ip4[1] >= cgnatSecondOctetMin && 127 >= ip4[1] {
-			return false
-		}
+	if isCGNAT(addr) {
+		return false
 	}
 	return true
+}
+
+// isCGNAT reports whether addr is in the RFC 6598 carrier-grade
+// NAT shared range 100.64.0.0/10.
+func isCGNAT(addr netip.Addr) bool {
+	const cgnatFirstOctet = 100
+	const cgnatSecondOctetMin = 64
+	if !addr.Is4() {
+		return false
+	}
+	ip4 := addr.As4()
+	return ip4[0] == cgnatFirstOctet && ip4[1] >= cgnatSecondOctetMin && 127 >= ip4[1]
 }
