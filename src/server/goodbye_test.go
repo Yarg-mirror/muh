@@ -62,6 +62,29 @@ func TestHandleDatagramGoodbyeRemovesPeer(t *testing.T) {
 	}
 }
 
+func TestHandleDatagramOutOfWindowGoodbyeKeepsPeer(t *testing.T) {
+	cases := []struct {
+		name      string
+		goodbyeAt time.Time
+	}{
+		{"stale", time.Now().UTC().Add(-time.Hour)},
+		{"future", time.Now().UTC().Add(time.Hour)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			srv := fakeServer(newFakeConn())
+			remote := mustUDPAddr(t, "127.0.0.1:21004")
+			insertPeer(t, srv, remote.String(), &peer{connected: true, name: "bob"})
+			packet := buildPacket(t, envelope.GOODBYE,
+				envelope.EncodeGoodbye(testCase.goodbyeAt), remote)
+			srv.handleDatagram(remote, packet)
+			if !srv.hasPeer(remote) {
+				t.Errorf("%s GOODBYE removed the peer", testCase.name)
+			}
+		})
+	}
+}
+
 func TestHandleDatagramGoodbyeInvalidPayloadKeepsPeer(t *testing.T) {
 	srv := fakeServer(newFakeConn())
 	remote := mustUDPAddr(t, "127.0.0.1:21002")
