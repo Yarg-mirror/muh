@@ -273,61 +273,77 @@ func (s *Server) SetHooks(hooks Hooks) {
 	s.hooks = hooks
 }
 
-// dispatchEnvelope calls the handler for the envelope type.
-func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies) {
-	if s.dispatchLifecycleEnvelope(remote, env, bodies) {
-		return
-	}
-	if s.dispatchMessageEnvelope(remote, env, data) {
-		return
-	}
-	switch env.Type {
-	case envelope.PEERS:
-		s.handlePeerList(remote, env, false)
-	case envelope.PEERS_ACK:
-		s.handlePeerList(remote, env, true)
-	case envelope.REJECT:
-		s.handleRejectEnvelope(remote, env)
-	default:
-		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
+// envelopeHandler is the uniform dispatch signature: every handler
+// receives the raw datagram and the once-decoded bodies.
+type envelopeHandler func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies)
+
+func peerListHandler(ack bool) envelopeHandler {
+	return func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
+		s.handlePeerList(remote, env, ack)
 	}
 }
 
-func (s *Server) dispatchMessageEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte) bool {
-	switch env.Type {
-	case envelope.MSG, envelope.MSG_ACK,
-		envelope.CONTACT_OFFER, envelope.CONTACT_OFFER_ACK:
-		if s.hooks.OnMessage != nil {
-			s.hooks.OnMessage(remote, env, data)
-		}
-	case envelope.SEARCH_PEER:
-		s.handleSearchPeer(remote, env)
-	case envelope.SEARCH_PEER_ACK:
-		s.handleSearchPeerAck(remote, env)
-	default:
-		return false
+func messageHandler(s *Server, remote *net.UDPAddr, env *envelope.Envelope, data []byte, _ decodedBodies) {
+	if s.hooks.OnMessage != nil {
+		s.hooks.OnMessage(remote, env, data)
 	}
-	return true
 }
 
-// dispatchLifecycleEnvelope handles peer lifecycle types (HELLO,
-// HELLO_ACK, PING, PONG, GOODBYE). It reports whether the type was handled.
-func (s *Server) dispatchLifecycleEnvelope(remote *net.UDPAddr, env *envelope.Envelope, bodies decodedBodies) bool {
-	switch env.Type {
-	case envelope.HELLO:
+var envelopeHandlers = map[envelope.EnvelopeType]envelopeHandler{
+	envelope.HELLO: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, bodies decodedBodies) {
 		s.handleHello(remote, env, bodies.hello)
-	case envelope.HELLO_ACK:
+	},
+	envelope.HELLO_ACK: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, bodies decodedBodies) {
 		s.handleHelloAck(remote, env, bodies.hello)
-	case envelope.PING:
+	},
+	envelope.PING: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
 		s.handlePing(remote, env)
-	case envelope.PONG:
+	},
+	envelope.PONG: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
 		s.handlePong(remote, env)
-	case envelope.GOODBYE:
+	},
+	envelope.GOODBYE: func(s *Server, remote *net.UDPAddr, _ *envelope.Envelope, _ []byte, bodies decodedBodies) {
 		s.handleGoodbye(remote, bodies.goodbyeAt)
-	default:
-		return false
+	},
+	envelope.PEERS:     peerListHandler(false),
+	envelope.PEERS_ACK: peerListHandler(true),
+	envelope.REJECT: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
+		s.handleRejectEnvelope(remote, env)
+	},
+	envelope.MSG:               messageHandler,
+	envelope.MSG_ACK:           messageHandler,
+	envelope.CONTACT_OFFER:     messageHandler,
+	envelope.CONTACT_OFFER_ACK: messageHandler,
+	envelope.SEARCH_PEER: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
+		s.handleSearchPeer(remote, env)
+	},
+	envelope.SEARCH_PEER_ACK: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies) {
+		s.handleSearchPeerAck(remote, env)
+	},
+}
+
+var knownEnvelopeTypes = []envelope.EnvelopeType{
+	envelope.HELLO, envelope.PING, envelope.PONG, envelope.MSG, envelope.MSG_ACK,
+	envelope.PEERS, envelope.HELLO_ACK, envelope.REJECT, envelope.PEERS_ACK, envelope.GOODBYE,
+	envelope.CONTACT_OFFER, envelope.CONTACT_OFFER_ACK, envelope.SEARCH_PEER, envelope.SEARCH_PEER_ACK,
+}
+
+func init() {
+	for _, typ := range knownEnvelopeTypes {
+		if envelopeHandlers[typ] == nil {
+			panic("missing envelope handler for " + typ.String())
+		}
 	}
-	return true
+}
+
+// dispatchEnvelope calls the registered handler for the envelope type.
+func (s *Server) dispatchEnvelope(remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies) {
+	handler, ok := envelopeHandlers[env.Type]
+	if !ok {
+		log.Warn("unknown envelope type", "remote", remote.String(), "type", env.Type.String())
+		return
+	}
+	handler(s, remote, env, data, bodies)
 }
 
 func (s *Server) handleRejectEnvelope(remote *net.UDPAddr, env *envelope.Envelope) {
