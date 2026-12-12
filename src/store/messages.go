@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
@@ -11,7 +12,7 @@ import (
 
 // messageColumns is the column list selected by every message query.
 const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
-	"raw_envelope, checksum, delivered, failed, seq"
+	"raw_envelope, checksum, delivered, failed, seq, sender_id, recipient_id"
 
 // Messages returns stored messages in timestamp order, paginated by
 // limit/offset; a non-positive limit returns all remaining.
@@ -91,7 +92,8 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var msg Message
 	if err := row.Scan(&msg.ID, &msg.ReceivedAt, &msg.SentAt, &msg.Sender,
 		&msg.Recipient, &msg.Message, &msg.RawEnvelope, &msg.Checksum,
-		&msg.Delivered, &msg.Failed, &msg.Seq); err != nil {
+		&msg.Delivered, &msg.Failed, &msg.Seq,
+		&msg.SenderID, &msg.RecipientID); err != nil {
 		return Message{}, fmt.Errorf("scan message: %w", err)
 	}
 	return msg, nil
@@ -108,4 +110,17 @@ func envelopeSeq(raw []byte) int64 {
 		return 0
 	}
 	return int64(env.Seq)
+}
+
+// envelopeIDs returns the key fingerprints carried by a raw envelope
+// header, or empty strings when the bytes are unusable.
+func envelopeIDs(raw []byte) (string, string) {
+	if len(raw) == 0 {
+		return "", ""
+	}
+	env := &envelope.Envelope{}
+	if err := env.UnmarshalBinary(raw); err != nil {
+		return "", ""
+	}
+	return hex.EncodeToString(env.SenderID[:]), hex.EncodeToString(env.RecipientID[:])
 }

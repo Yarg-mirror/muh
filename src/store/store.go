@@ -40,6 +40,8 @@ type Message struct {
 	SentAt      string `json:"sent_at"`
 	Sender      string `json:"sender"`
 	Recipient   string `json:"recipient"`
+	SenderID    string `json:"sender_id"`
+	RecipientID string `json:"recipient_id"`
 	Message     string `json:"message"`
 	RawEnvelope []byte `json:"-"`
 	Checksum    string `json:"checksum"`

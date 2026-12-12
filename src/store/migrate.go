@@ -32,6 +32,8 @@ var columnMigrations = []struct{ column, ddl string }{
 	{"failed", "ALTER TABLE message ADD COLUMN failed INTEGER NOT NULL DEFAULT 0"},
 	{"recipient", "ALTER TABLE message ADD COLUMN recipient TEXT NOT NULL DEFAULT ''"},
 	{"seq", "ALTER TABLE message ADD COLUMN seq INTEGER NOT NULL DEFAULT 0"},
+	{"sender_id", "ALTER TABLE message ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''"},
+	{"recipient_id", "ALTER TABLE message ADD COLUMN recipient_id TEXT NOT NULL DEFAULT ''"},
 }
 
 var contactColumnMigrations = []struct{ column, ddl string }{

@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"crypto/ed25519"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/log"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
@@ -62,6 +64,9 @@ func (s *Service) SendMsg(server string, msg string) error {
 	if err := validateMessageContent(msg); err != nil {
 		return err
 	}
+	if fingerprint, isFingerprint := parseFingerprint(server); isFingerprint {
+		return s.sendByFingerprint(fingerprint, msg)
+	}
 
 	snapshot, key, err := s.mesh.ResolveKnownPeer(server, server)
 	if err != nil {
@@ -78,6 +83,49 @@ func (s *Service) SendMsg(server string, msg string) error {
 	}
 
 	return s.sendPreparedMessage(snapshot.Addr, env, data)
+}
+
+// sendByFingerprint delivers a message to a contact identified by its
+// key fingerprint: the directory gives the endpoint, the envelope carries
+// both key fingerprints. A miss starts a mesh search and fails the send.
+func (s *Service) sendByFingerprint(fingerprint [16]byte, msg string) error {
+	text := hex.EncodeToString(fingerprint[:])
+	addr, present := s.mesh.RemoteByFingerprint(text)
+	if !present {
+		s.mesh.SearchFingerprint(text)
+		return mesh.ErrPeerNotFound
+	}
+	env := s.buildMessageEnvelope(s.mesh.PeerLabel(addr.String()), msg, s.nextSeq(text))
+	env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
+	env.RecipientID = fingerprint
+	data, err := s.mesh.EncodeEnvelope(addr, env)
+	if err != nil {
+		return fmt.Errorf("marshal message: %w", err)
+	}
+	return s.sendPreparedMessage(addr, env, data)
+}
+
+// parseFingerprint decodes a 32-hex-character key fingerprint.
+func parseFingerprint(text string) ([16]byte, bool) {
+	var fingerprint [16]byte
+	if len(text) != 2*len(fingerprint) {
+		return fingerprint, false
+	}
+	raw, err := hex.DecodeString(text)
+	if err != nil {
+		return fingerprint, false
+	}
+	copy(fingerprint[:], raw)
+	return fingerprint, true
+}
+
+// ownFingerprintBytes returns this node's key fingerprint as header bytes.
+func ownFingerprintBytes(publicKey []byte) [16]byte {
+	var fingerprint [16]byte
+	if len(publicKey) != ed25519.PublicKeySize {
+		return fingerprint
+	}
+	return identity.Fingerprint(ed25519.PublicKey(publicKey))
 }
 
 // markDelivered flags the stored message identified by checksum as delivered.

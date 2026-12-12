@@ -32,8 +32,12 @@ func isHelloType(typ envelope.EnvelopeType) bool {
 // never zero. They describe the mesh hop and are not authenticated by the
 // signature; key pinning alone proves identity.
 func (s *Server) prepareSignedEnvelope(remote *net.UDPAddr, env *envelope.Envelope) bool {
-	env.SenderID = s.endpointID(remote)
-	env.RecipientID = envelope.Fingerprint(remote.String())
+	if env.SenderID == ([16]byte{}) {
+		env.SenderID = s.endpointID(remote)
+	}
+	if env.RecipientID == ([16]byte{}) {
+		env.RecipientID = envelope.Fingerprint(remote.String())
+	}
 	if s.identity == nil {
 		return false
 	}
