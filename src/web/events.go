@@ -5,12 +5,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
-// Event is shared with the UDP server. The alias keeps the web-facing name
+// Event is shared with the UDP mesh. The alias keeps the web-facing name
 // while avoiding a server -> web import cycle.
-type Event = server.Event
+type Event = mesh.Event
 
 const (
 	maxEventClients    = 4
@@ -272,9 +272,9 @@ func (b *Broker) dispatch(sub *subscriber) {
 // buffered. It returns false when the subscriber went away.
 func (p *pendingEvents) handle(sub *subscriber, event Event) bool {
 	switch event.Type {
-	case server.EventPeer:
+	case mesh.EventPeer:
 		p.addPeer(event)
-	case server.EventLog:
+	case mesh.EventLog:
 		p.addLog(event)
 	default:
 		// Messages, acks, failures and unknown types stay immediate.
@@ -293,7 +293,7 @@ func sendEvent(sub *subscriber, event Event) bool {
 }
 
 func peerEventKey(data json.RawMessage) string {
-	var peer server.PeerInfo
+	var peer mesh.PeerInfo
 	if json.Unmarshal(data, &peer) == nil {
 		return peer.Address
 	}

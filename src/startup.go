@@ -6,7 +6,7 @@ import (
 
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/upnp"
 	"github.com/Yarg-mirror/muh/src/web"
@@ -53,7 +53,7 @@ func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity
 
 // startNodeServices creates the UDP server, sets up its endpoint, and
 // starts services, closing any UPnP mapping already created on failure.
-func startNodeServices(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*server.Server, *upnp.Mapping, *http.Server, error) {
+func startNodeServices(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*mesh.Server, *upnp.Mapping, *http.Server, error) {
 	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
 		return nil, nil, nil, err
@@ -84,7 +84,7 @@ func validateConfig(cfg config) error {
 	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > maxUDPPort {
 		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
 	}
-	if err := server.ValidateName(cfg.name); err != nil {
+	if err := mesh.ValidateName(cfg.name); err != nil {
 		return fmt.Errorf("invalid node name: %w", err)
 	}
 	return nil

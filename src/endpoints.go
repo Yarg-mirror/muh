@@ -7,24 +7,21 @@ import (
 
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/upnp"
 )
 
-func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*server.Server, *upnp.Mapping, error) {
-	mode := server.ModeNode
+func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*mesh.Server, *upnp.Mapping, error) {
+	mode := mesh.ModeNode
 	if cfg.headless {
-		mode = server.ModeHeadless
+		mode = mesh.ModeHeadless
 	}
-	udpServer, err := server.New(cfg.port, messageStore, cfg.name, mode)
+	udpServer, err := mesh.New(cfg.port, cfg.name, mode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create server: %w", err)
 	}
 	udpServer.SetIdentity(nodeIdentity)
-	if !cfg.headless {
-		udpServer.SetContactStore(messageStore)
-	}
 	mapping, err := setupEndpoint(udpServer, cfg)
 	if err != nil {
 		udpServer.Close()
@@ -35,11 +32,11 @@ func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *ident
 
 // setupEndpoint configures the public endpoint: UPnP when enabled,
 // otherwise the endpoint is auto-learned from observed HELLO_ACK/PONG.
-func setupEndpoint(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
+func setupEndpoint(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
 	return tryUPnP(udpServer, cfg)
 }
 
-func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
+func tryUPnP(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
 	if !cfg.upnpEnabled {
 		return nil, nil
 	}
@@ -62,7 +59,7 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 
 // advertiseUPnPMapping publishes the mapping endpoint on the server,
 // closing it when rejected. Reports whether accepted.
-func advertiseUPnPMapping(udpServer *server.Server, mapping *upnp.Mapping) bool {
+func advertiseUPnPMapping(udpServer *mesh.Server, mapping *upnp.Mapping) bool {
 	if err := udpServer.SetLockedAdvertise(mapping.ExternalEndpoint()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)

@@ -7,11 +7,11 @@ import (
 	"syscall"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
 // waitForShutdown blocks until signal and then shuts down the web server.
-func waitForShutdown(webServer *http.Server, udpServer *server.Server) {
+func waitForShutdown(webServer *http.Server, udpServer *mesh.Server) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 

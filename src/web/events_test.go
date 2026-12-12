@@ -16,16 +16,17 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
 type fakePeers struct {
-	list []server.PeerInfo
+	list []mesh.PeerInfo
 }
 
-func (f *fakePeers) PeerInfos() []server.PeerInfo { return f.list }
-func (f *fakePeers) Connect(string) error         { return nil }
+func (f *fakePeers) PeerInfos() []mesh.PeerInfo { return f.list }
+func (f *fakePeers) Connect(string) error       { return nil }
 
 type fakeSender struct{}
 
@@ -78,11 +79,11 @@ func TestBrokerPublishSubscribe(t *testing.T) {
 	if !ok {
 		t.Fatal("first subscription refused")
 	}
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":1}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"id":1}`)})
 
 	select {
 	case event := <-events:
-		if event.ID != 1 || event.Type != server.EventMessage ||
+		if event.ID != 1 || event.Type != mesh.EventMessage ||
 			string(event.Data) != `{"id":1}` {
 			t.Fatalf("unexpected event: %+v", event)
 		}
@@ -108,12 +109,12 @@ func TestBrokerForwardsMessageFailed(t *testing.T) {
 	defer unsubscribe()
 
 	broker.Publish(Event{
-		Type: server.EventMessageFailed,
+		Type: mesh.EventMessageFailed,
 		Data: json.RawMessage(`{"checksum":"sum","delivered":false}`),
 	})
 	select {
 	case event := <-events:
-		if event.Type != server.EventMessageFailed {
+		if event.Type != mesh.EventMessageFailed {
 			t.Fatalf("event type = %q", event.Type)
 		}
 	case <-time.After(time.Second):
@@ -151,7 +152,7 @@ func TestBrokerClosesSlowSubscriber(t *testing.T) {
 	}
 	defer unsubscribe()
 	for range 2048 {
-		broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)})
+		broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)})
 	}
 
 	timeout := time.After(2 * time.Second)
@@ -177,7 +178,7 @@ func TestBrokerClose(t *testing.T) {
 	if _, open := <-events; open {
 		t.Fatal("channel still open after Close")
 	}
-	broker.Publish(Event{Type: server.EventLog, Data: json.RawMessage(`{}`)})
+	broker.Publish(Event{Type: mesh.EventLog, Data: json.RawMessage(`{}`)})
 	unsubscribe()
 	if _, _, ok := broker.Subscribe(); ok {
 		t.Fatal("subscription accepted after Close")
@@ -188,7 +189,7 @@ func TestWriteEventFrame(t *testing.T) {
 	rec := httptest.NewRecorder()
 	err := writeEvent(rec, rec, nil, Event{
 		ID:   7,
-		Type: server.EventMessage,
+		Type: mesh.EventMessage,
 		Data: json.RawMessage(`{"id":1}`),
 	})
 	if err != nil {
@@ -211,7 +212,7 @@ func TestWriteEventFrame(t *testing.T) {
 func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
-	peers := &fakePeers{list: []server.PeerInfo{
+	peers := &fakePeers{list: []mesh.PeerInfo{
 		{Address: "127.0.0.1:9999", Name: "bob"},
 	}}
 	webServer := newEventWeb(t, broker, peers, false)
@@ -250,7 +251,7 @@ func TestEventStreamInitialPeersAndMessage(t *testing.T) {
 	}
 
 	broker.Publish(Event{
-		Type: server.EventMessage,
+		Type: mesh.EventMessage,
 		Data: json.RawMessage(`{"id":2,"message":"hi"}`),
 	})
 	frame = readFrame(t, reader)
@@ -363,7 +364,7 @@ func TestBrokerHandlesPeerBurst(t *testing.T) {
 	for i := range peers {
 		data := json.RawMessage(fmt.Sprintf(
 			`{"address":"127.0.0.1:%d","status":"online"}`, 20000+i))
-		broker.Publish(Event{Type: server.EventPeer, Data: data})
+		broker.Publish(Event{Type: mesh.EventPeer, Data: data})
 	}
 
 	seen := make(map[string]bool, peers)
@@ -371,7 +372,7 @@ func TestBrokerHandlesPeerBurst(t *testing.T) {
 	for len(seen) < peers {
 		select {
 		case event := <-events:
-			if event.Type != server.EventPeer {
+			if event.Type != mesh.EventPeer {
 				continue
 			}
 			var info struct {
@@ -394,10 +395,11 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 	defer st.Close()
 
-	srv, err := server.New(0, st, "alice", server.ModeNode)
+	srv, err := mesh.New(0, "alice", mesh.ModeNode)
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}
+	service := messaging.New(srv, st, st)
 	defer srv.Close()
 
 	broker := NewBroker()
@@ -414,7 +416,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 	srv.SetEventSink(broker)
 
-	webServer := New("", srv, st, st, srv, fakeLogs{}, broker, "alice", false)
+	webServer := New("", service, st, st, srv, fakeLogs{}, broker, "alice", false)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
 		strings.NewReader(`{"address":"127.0.0.1:59999","message":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -426,7 +428,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 
 	select {
 	case event := <-events:
-		if event.Type != server.EventMessage {
+		if event.Type != mesh.EventMessage {
 			t.Fatalf("event type = %q, want message", event.Type)
 		}
 		var msg store.Message
@@ -457,14 +459,14 @@ func TestBrokerFlushesBufferedLogEvents(t *testing.T) {
 	defer unsubscribe()
 	for n := 1; n <= 3; n++ {
 		broker.Publish(Event{
-			Type: server.EventLog,
+			Type: mesh.EventLog,
 			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n)),
 		})
 	}
 	for n := 1; n <= 3; n++ {
 		select {
 		case event := <-events:
-			if event.Type != server.EventLog || string(event.Data) != fmt.Sprintf(`{"n":%d}`, n) {
+			if event.Type != mesh.EventLog || string(event.Data) != fmt.Sprintf(`{"n":%d}`, n) {
 				t.Fatalf("event %d = %+v, want log n=%d", n, event, n)
 			}
 		case <-time.After(2 * time.Second):
@@ -478,7 +480,7 @@ func TestPendingEventsLogOverflowKeepsNewest(t *testing.T) {
 	total := maxPendingLogs + 10
 	for n := range total {
 		pending.addLog(Event{
-			Type: server.EventLog,
+			Type: mesh.EventLog,
 			Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n)),
 		})
 	}
@@ -551,7 +553,7 @@ func TestEventLoopLogsWriteFailure(t *testing.T) {
 	buf := captureLog(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
 	events := make(chan Event, 1)
-	events <- Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)}
+	events <- Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)}
 	eventLoop(&errWriter{}, &errWriter{}, nil, events, req)
 	out := buf.String()
 	if !strings.Contains(out, "event stream write failed") || !strings.Contains(out, "write boom") {
@@ -581,8 +583,8 @@ func TestSubscriberCount(t *testing.T) {
 func TestBrokerReplayReturnsMissedEventsAtomically(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":1}`)})
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":2}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"n":1}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"n":2}`)})
 	ch, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
 	if !ok || !replayOK || snapshotID != 0 {
 		t.Fatalf("subscribeReplay ok=%v replayOK=%v snapshotID=%d, want true,true,0", ok, replayOK, snapshotID)
@@ -591,7 +593,7 @@ func TestBrokerReplayReturnsMissedEventsAtomically(t *testing.T) {
 	if len(replay) != 1 || replay[0].ID != 2 || string(replay[0].Data) != `{"n":2}` {
 		t.Fatalf("replay = %+v, want [event 2]", replay)
 	}
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"n":3}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"n":3}`)})
 	select {
 	case live := <-ch:
 		if live.ID != 3 {
@@ -606,7 +608,7 @@ func TestBrokerReplayGapFallsBackToSnapshot(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 	for range replayBufferSize + 10 {
-		broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)})
+		broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)})
 	}
 	_, replay, snapshotID, replayOK, unsubscribe, ok := broker.subscribeReplay(1, true)
 	defer unsubscribe()
@@ -634,8 +636,8 @@ func TestParseLastEventID(t *testing.T) {
 func TestEventStreamReplaysMissedEvents(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":1}`)})
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":2}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"id":1}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"id":2}`)})
 	webServer := newEventWeb(t, broker, &fakePeers{}, false)
 	testServer := httptest.NewServer(webServer.Handler)
 	defer testServer.Close()
@@ -660,7 +662,7 @@ func TestEventStreamReplaysMissedEvents(t *testing.T) {
 		frame[2] != `data: {"id":2}` {
 		t.Fatalf("replayed frame = %q, want id2 message (no snapshot frame)", frame)
 	}
-	broker.Publish(Event{Type: server.EventMessage, Data: json.RawMessage(`{"id":3}`)})
+	broker.Publish(Event{Type: mesh.EventMessage, Data: json.RawMessage(`{"id":3}`)})
 	frame = readFrame(t, reader)
 	if len(frame) != 3 || frame[0] != "id: 3" || frame[2] != `data: {"id":3}` {
 		t.Fatalf("live frame after replay = %q, want id3", frame)
@@ -669,11 +671,11 @@ func TestEventStreamReplaysMissedEvents(t *testing.T) {
 
 func peerEventForTest(t *testing.T, address, name string) Event {
 	t.Helper()
-	data, err := json.Marshal(server.PeerInfo{Address: address, Name: name})
+	data, err := json.Marshal(mesh.PeerInfo{Address: address, Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Event{Type: server.EventPeer, Data: data}
+	return Event{Type: mesh.EventPeer, Data: data}
 }
 
 func TestPendingEventsCoalescesPeersByAddress(t *testing.T) {
@@ -689,7 +691,7 @@ func TestPendingEventsCoalescesPeersByAddress(t *testing.T) {
 	if len(pending.order) != 2 || pending.order[0] != keyFirst {
 		t.Fatalf("order = %v, want first-seen %q first", pending.order, keyFirst)
 	}
-	var latest server.PeerInfo
+	var latest mesh.PeerInfo
 	if err := json.Unmarshal(pending.peers[keyFirst].Data, &latest); err != nil {
 		t.Fatal(err)
 	}
@@ -700,9 +702,9 @@ func TestPendingEventsCoalescesPeersByAddress(t *testing.T) {
 
 func TestPendingEventsFlushPeersBeforeLogs(t *testing.T) {
 	pending := newPendingEvents()
-	pending.addLog(Event{Type: server.EventLog, Data: json.RawMessage(`{"n":1}`)})
+	pending.addLog(Event{Type: mesh.EventLog, Data: json.RawMessage(`{"n":1}`)})
 	pending.addPeer(peerEventForTest(t, "1.1.1.1:1", "a"))
-	pending.addLog(Event{Type: server.EventLog, Data: json.RawMessage(`{"n":2}`)})
+	pending.addLog(Event{Type: mesh.EventLog, Data: json.RawMessage(`{"n":2}`)})
 	sub := newSubscriber()
 	defer close(sub.quit)
 	if !pending.flush(sub) {
@@ -711,7 +713,7 @@ func TestPendingEventsFlushPeersBeforeLogs(t *testing.T) {
 	if len(pending.peers) != 0 || len(pending.order) != 0 || len(pending.logs) != 0 {
 		t.Fatalf("pending not drained after flush: %+v", pending)
 	}
-	wantTypes := []string{server.EventPeer, server.EventLog, server.EventLog}
+	wantTypes := []string{mesh.EventPeer, mesh.EventLog, mesh.EventLog}
 	for i, want := range wantTypes {
 		select {
 		case got := <-sub.events:
@@ -728,7 +730,7 @@ func TestPendingHandleRoutesImmediateVsBuffered(t *testing.T) {
 	pending := newPendingEvents()
 	sub := newSubscriber()
 	defer close(sub.quit)
-	if !pending.handle(sub, Event{Type: server.EventMessage, Data: json.RawMessage(`{}`)}) {
+	if !pending.handle(sub, Event{Type: mesh.EventMessage, Data: json.RawMessage(`{}`)}) {
 		t.Fatal("handle(message) = false")
 	}
 	if len(sub.events) != 1 {
@@ -737,7 +739,7 @@ func TestPendingHandleRoutesImmediateVsBuffered(t *testing.T) {
 	if !pending.handle(sub, peerEventForTest(t, "1.1.1.1:1", "a")) {
 		t.Fatal("handle(peer) = false")
 	}
-	if !pending.handle(sub, Event{Type: server.EventLog, Data: json.RawMessage(`{}`)}) {
+	if !pending.handle(sub, Event{Type: mesh.EventLog, Data: json.RawMessage(`{}`)}) {
 		t.Fatal("handle(log) = false")
 	}
 	if len(sub.events) != 1 {

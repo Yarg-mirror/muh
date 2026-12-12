@@ -1,0 +1,239 @@
+package messaging
+
+import (
+	"fmt"
+	"net"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Yarg-mirror/muh/src/log"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+// validateMessageContent checks that the message is non-empty, valid UTF-8,
+// and within the maximum payload size.
+func validateMessageContent(msg string) error {
+	if msg == "" {
+		return fmt.Errorf("message must not be empty")
+	}
+	if !utf8.ValidString(msg) {
+		return fmt.Errorf("message must be valid UTF-8")
+	}
+	if len(msg) > envelope.BinaryMaxPayload {
+		return fmt.Errorf("message exceeds max payload size %d",
+			envelope.BinaryMaxPayload)
+	}
+	return nil
+}
+
+// buildMessageEnvelope creates a MSG envelope for the given parameters.
+func (s *Service) buildMessageEnvelope(recipient, msg string) *envelope.Envelope {
+	return &envelope.Envelope{
+		Type:      envelope.MSG,
+		Payload:   []byte(msg),
+		Sender:    s.mesh.Name(),
+		Recipient: recipient,
+		Timestamp: time.Now().UTC(),
+		Seq:       0,
+	}
+}
+
+// sendPreparedMessage records the message, tracks it for retry, and sends it.
+func (s *Service) sendPreparedMessage(addr *net.UDPAddr, env *envelope.Envelope, data []byte) error {
+	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum,
+		env.Timestamp.Format(time.RFC3339Nano), data)
+
+	s.trackRetry(env.Checksum, addr, data)
+	if _, err := s.mesh.Conn.WriteToUDP(data, addr); err != nil {
+		s.retryAck(env.Checksum)
+		return log.Fail("send message", err, "remote", addr.String(), "peer", env.Recipient)
+	}
+	log.Info("message sent", "remote", addr.String(), "type", env.Type.String(), "peer", env.Recipient, "checksum", env.Checksum, "bytes", len(data))
+	return nil
+}
+
+// SendMsg sends a message to a known peer, pending or connected. A message
+// sent to a pending peer is stored and replayed after its handshake.
+func (s *Service) SendMsg(server string, msg string) error {
+	if err := validateMessageContent(msg); err != nil {
+		return err
+	}
+
+	snapshot, key, err := s.mesh.ResolveKnownPeer(server, server)
+	if err != nil {
+		return err
+	}
+
+	recipient := s.mesh.PeerLabel(key)
+	env := s.buildMessageEnvelope(recipient, msg)
+
+	data, err := s.mesh.EncodeEnvelope(snapshot.Addr, env)
+	if err != nil {
+		return fmt.Errorf("marshal message: %w", err)
+	}
+
+	return s.sendPreparedMessage(snapshot.Addr, env, data)
+}
+
+// markDelivered flags the stored message identified by checksum as delivered.
+func (s *Service) markDelivered(checksum string) {
+	if checksum == "" {
+		return
+	}
+	s.retryAck(checksum)
+	if s.store == nil {
+		return
+	}
+	if err := s.store.Deliver(checksum); err != nil {
+		log.Error("failed to mark message delivered", "checksum", checksum, "error", err)
+		return
+	}
+	log.Debug("message marked delivered", "checksum", checksum)
+	s.mesh.Publish(mesh.EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
+}
+
+func (s *Service) markFailed(checksum string) {
+	if checksum == "" {
+		return
+	}
+	s.retryAck(checksum)
+	if s.store != nil {
+		changed, err := s.store.Fail(checksum)
+		if err != nil {
+			log.Error("failed to mark message failed", "checksum", checksum,
+				"error", err)
+			return
+		}
+		if !changed {
+			return
+		}
+	}
+	log.Warn("message delivery failed", "checksum", checksum)
+	s.mesh.Publish(mesh.EventMessageFailed, ackPayload{Checksum: checksum, Delivered: false})
+}
+
+func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {
+	if s.store == nil {
+		return
+	}
+	stored, inserted, err := s.store.Record(
+		sender, recipient, message, checksum, sentAt, raw)
+	if err != nil {
+		return // store already logged the failure
+	}
+	if inserted {
+		s.mesh.Publish(mesh.EventMessage, stored)
+	}
+}
+
+// resendPending replays undelivered outgoing messages after a handshake.
+func (s *Service) resendPending(remote *net.UDPAddr, name string) {
+	if s.store == nil {
+		return
+	}
+	recipient := name
+	if recipient == "" {
+		recipient = remote.String()
+	}
+	pending, err := s.store.Pending(s.mesh.Name(), recipient, remote.String())
+	if err != nil {
+		log.Error("failed to list pending messages", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	for _, message := range pending {
+		s.resendOne(remote, message)
+	}
+}
+
+// validatePendingEnvelope checks that a stored raw envelope is
+// valid for resending.
+func (s *Service) validatePendingEnvelope(raw []byte, checksum string) error {
+	if len(raw) == 0 {
+		return fmt.Errorf("empty raw envelope")
+	}
+	env, err := mesh.DecodeEnvelope(raw)
+	if err != nil {
+		return fmt.Errorf("decode envelope: %w", err)
+	}
+	if env.Type != envelope.MSG || env.Checksum != checksum {
+		return fmt.Errorf("envelope type or checksum mismatch")
+	}
+	if err := env.ValidateBinary(); err != nil {
+		return fmt.Errorf("binary validation: %w", err)
+	}
+	if len(raw) > mesh.MaxMessageSize {
+		return fmt.Errorf("envelope exceeds max size: %d > %d", len(raw), mesh.MaxMessageSize)
+	}
+	return nil
+}
+
+// resendValidatedEnvelope tracks a validated envelope for retry and sends it.
+func (s *Service) resendValidatedEnvelope(remote *net.UDPAddr, checksum string, raw []byte) error {
+	s.trackRetry(checksum, remote, raw)
+	if _, err := s.mesh.Conn.WriteToUDP(raw, remote); err != nil {
+		s.retryAck(checksum)
+		log.Error("failed to resend pending message", "remote", remote.String(),
+			"checksum", checksum, "error", err)
+		return err
+	}
+	log.Info("message resent", "remote", remote.String(), "checksum", checksum, "reason", "handshake")
+	return nil
+}
+
+func (s *Service) resendOne(remote *net.UDPAddr, message store.Message) {
+	if err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum); err != nil {
+		log.Warn("pending message invalid", "remote", remote.String(),
+			"checksum", message.Checksum, "error", err)
+		return
+	}
+	if err := s.resendValidatedEnvelope(remote, message.Checksum, message.RawEnvelope); err != nil {
+		// error already logged
+		return
+	}
+}
+
+func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+	if env.Payload == nil || env.Sender == "" {
+		return
+	}
+	if !utf8.Valid(env.Payload) {
+		log.Warn("invalid UTF-8 MSG payload", "remote", remote.String())
+		return
+	}
+	recipient := env.Recipient
+	if recipient == "" {
+		recipient = s.mesh.Name()
+	}
+	raw := append([]byte(nil), data...)
+	s.recordIfChat(env.Sender, recipient, string(env.Payload),
+		env.Checksum, env.Timestamp.Format(time.RFC3339Nano), raw)
+}
+
+func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum string) error {
+	ackData, err := envelope.EncodeAck(checksum)
+	if err != nil {
+		return fmt.Errorf("encode MSG_ACK: %w", err)
+	}
+	return s.mesh.SendPayload(remote, envelope.MSG_ACK, ackData)
+}
+
+func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+	s.storeIncomingMessage(remote, env, data)
+	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
+		return
+	}
+	s.markDelivered(env.Checksum)
+}
+
+func (s *Service) handleMsgAck(env *envelope.Envelope) {
+	checksum, err := envelope.DecodeAck(env.Payload)
+	if err != nil {
+		log.Warn("invalid MSG_ACK payload", "error", err)
+		return
+	}
+	s.markDelivered(checksum)
+}

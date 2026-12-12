@@ -1,0 +1,107 @@
+// Package messaging implements user-to-user communication on top of the
+// mesh package: message send/retry/store, mutual contact acceptation.
+// It plugs into the mesh through mesh.Hooks.
+package messaging
+
+import (
+	"errors"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+// Error variables for the contact exchange.
+var (
+	// ErrContactNotFound marks an unknown contact id in the contact store.
+	ErrContactNotFound = errors.New("contact not found")
+	// ErrContactStoreUnavailable marks a service without a contact store.
+	ErrContactStoreUnavailable = errors.New("contact store unavailable")
+	// ErrInvalidContactState marks a contact action refused by its state.
+	ErrInvalidContactState = errors.New("invalid contact state")
+	// ErrIdentityUnavailable marks a node without an identity.
+	ErrIdentityUnavailable = errors.New("node identity unavailable")
+)
+
+// contactOfferResendInterval bounds outgoing offer resends on reconnect
+// to one per fingerprint and interval.
+const contactOfferResendInterval = time.Hour
+
+// retryBase is the delay before the first retry. Subsequent retries
+// double it: 2s, 4s, then 8s.
+const retryBase = 2 * time.Second
+
+// retryMaxAttempts is the number of retransmissions after the first send.
+const retryMaxAttempts = 3
+
+// Store is the message persistence used by the delivery exchange.
+type Store interface {
+	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
+	Deliver(checksum string) error
+	Fail(checksum string) (bool, error)
+	Pending(sender, recipient, address string) ([]store.Message, error)
+}
+
+// ContactStore is the contact persistence used by the offer exchange.
+// It is optional: a nil contact store disables offers entirely.
+type ContactStore interface {
+	GetContact(id string) (store.Contact, bool, error)
+	UpsertContact(contact store.Contact) (store.Contact, error)
+	UpdateContact(contact store.Contact) (store.Contact, error)
+	DeleteContact(id string) error
+}
+
+type ackPayload struct {
+	Checksum  string `json:"checksum"`
+	Delivered bool   `json:"delivered"`
+}
+
+// Service drives messages and contacts over a mesh server.
+type Service struct {
+	mesh          *mesh.Server
+	store         Store
+	contacts      ContactStore
+	contactMu     sync.Mutex
+	offerSentAt   map[string]time.Time
+	refusedOffers map[string]struct{}
+	retryMu       sync.Mutex
+	retries       map[string]*retryEntry
+}
+
+// New builds the messaging service on meshSrv and installs its hooks.
+// Either store may be nil: messages and offers then degrade to no-ops
+// exactly as a store-less server did before the split.
+func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
+	service := &Service{
+		mesh:          meshSrv,
+		store:         messages,
+		contacts:      contacts,
+		offerSentAt:   make(map[string]time.Time),
+		refusedOffers: make(map[string]struct{}),
+		retries:       make(map[string]*retryEntry),
+	}
+	meshSrv.SetHooks(mesh.Hooks{
+		OnHandshake:     service.resendPending,
+		OnHandshakeDone: service.maybeOfferContact,
+		OnTick:          service.retryDue,
+		OnMessage:       service.dispatch,
+	})
+	return service
+}
+
+// dispatch routes a messaging envelope delivered by the mesh.
+func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+	switch env.Type {
+	case envelope.MSG:
+		s.handleMsg(remote, env, data)
+	case envelope.MSG_ACK:
+		s.handleMsgAck(env)
+	case envelope.CONTACT_OFFER:
+		s.handleContactOffer(remote, env)
+	case envelope.CONTACT_OFFER_ACK:
+		s.handleContactOfferAck(remote, env)
+	}
+}

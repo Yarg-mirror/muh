@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/web"
 )
@@ -25,7 +26,7 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 		t.Fatalf("failed to open store: %v", err)
 	}
 
-	srv, err := server.New(0, messageStore, "test", server.ModeNode)
+	srv, err := mesh.New(0, "test", mesh.ModeNode)
 	if err != nil {
 		messageStore.Close()
 		t.Fatalf("failed to create server: %v", err)
@@ -35,12 +36,13 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
-	webServer := web.New("localhost:8080", srv, messageStore, messageStore, srv, logs, broker, "test", apiOnly)
+	service := messaging.New(srv, messageStore, messageStore)
+	webServer := web.New("localhost:8080", service, messageStore, messageStore, srv, logs, broker, "test", apiOnly)
 	return webServer, messageStore, logs
 }
 
 type fullPeers struct{}
 
-func (fullPeers) PeerInfos() []server.PeerInfo { return nil }
-func (fullPeers) Connect(string) error         { return server.ErrPeerLimitReached }
-func (fullPeers) SendMsg(string, string) error { return server.ErrPeerLimitReached }
+func (fullPeers) PeerInfos() []mesh.PeerInfo   { return nil }
+func (fullPeers) Connect(string) error         { return mesh.ErrPeerLimitReached }
+func (fullPeers) SendMsg(string, string) error { return mesh.ErrPeerLimitReached }

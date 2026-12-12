@@ -1,0 +1,492 @@
+package mesh
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"sort"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/identity"
+	"github.com/Yarg-mirror/muh/src/log"
+)
+
+func clampPeerCount(count int) int {
+	if count < 0 {
+		return 0
+	}
+	if count > maxPeers {
+		return maxPeers
+	}
+	return count
+}
+
+// peerInfo builds the published PeerInfo. includeLatency=false omits
+// Latency (empty), for callers that never measured RTT.
+func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
+	info := PeerInfo{
+		Address:   address,
+		Name:      peer.name,
+		Mode:      peer.mode,
+		PeerCount: peer.peerCount,
+	}
+	if peer.hasPubKey {
+		info.ID = fmt.Sprintf("%x", identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:])))
+	}
+	if includeLatency {
+		info.Latency = formatDuration(peer.rtt)
+	}
+	return info
+}
+
+// peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu
+// (read or write); keys are addr.String() but equality is IP+port.
+func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (string, *peer) {
+	for key, candidate := range s.peers {
+		if sameEndpoint(candidate.addr, addr) {
+			return key, candidate
+		}
+	}
+	return "", nil
+}
+
+// setPeerCount stores the peer count advertised by remote and publishes the
+// change when it differs.
+func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
+	count = clampPeerCount(count)
+	var changed PeerInfo
+	s.mu.Lock()
+	if peer, ok := s.peers[remote.String()]; ok && peer.peerCount != count {
+		peer.peerCount = count
+		changed = peerInfo(remote.String(), peer, true)
+	}
+	s.mu.Unlock()
+	if changed.Address != "" {
+		s.publish(EventPeer, changed)
+	}
+}
+
+// hasPeer reports whether addr is already known, pending or connected.
+func (s *Server) hasPeer(addr *net.UDPAddr) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, peer := s.peerByAddrLocked(addr)
+	return peer != nil
+}
+
+func (s *Server) peerSlotsFull() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.peers) >= maxPeers
+}
+
+// peerUpdate is the result of upserting a peer.
+type peerUpdate struct {
+	key      string
+	found    bool
+	added    bool
+	changed  PeerInfo
+	rejected bool
+}
+
+func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) bool {
+	update := s.upsertPeer(addr, name, mode, peerCount, pubKey)
+	s.logPeerChange(update, name, mode, peerCount, addr)
+	s.publishPeerChange(update)
+	return update.found
+}
+
+func validatePeerUpdate(addr *net.UDPAddr, name, mode string) bool {
+	if name == "" && mode == "" {
+		return false
+	}
+	if name != "" {
+		if err := ValidateName(name); err != nil {
+			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) peerUpdate {
+	peerCount = clampPeerCount(peerCount)
+	if !validatePeerUpdate(addr, name, mode) {
+		return peerUpdate{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	update := s.updateExistingPeerLocked(addr, name, mode, peerCount, now, pubKey)
+	if update.found || update.rejected {
+		return update
+	}
+	return s.addNewPeerLocked(addr, name, mode, peerCount, now, pubKey)
+}
+
+// updateExistingPeerLocked updates a peer that already exists in the map.
+// Caller must hold s.mu.
+func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+	key, peer := s.peerByAddrLocked(addr)
+	if peer == nil {
+		return peerUpdate{}
+	}
+	return s.updatePeerFieldsLocked(key, peer, name, mode, peerCount, now, pubKey)
+}
+
+// applyPeerFieldUpdates updates the mutable fields of a peer.
+// Caller must hold s.mu.
+func applyPeerFieldUpdates(peer *peer, name, mode string, peerCount int, now time.Time, jitter time.Duration) {
+	if name != "" {
+		peer.name = name
+	}
+	if mode != "" {
+		peer.mode = mode
+	}
+	peer.peerCount = peerCount
+	peer.connected = true
+	peer.helloRetries = 0
+	peer.lastActivity = now
+	peer.missed = 0
+	peer.pingJitter = jitter
+}
+
+// computePeerInfoChange returns a PeerInfo if any relevant field changed
+// or the peer was newly connected. Returns nil if no change.
+func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount int, wasConnected bool, peer *peer) *PeerInfo {
+	if oldName != peer.name || oldMode != peer.mode ||
+		oldCount != peer.peerCount || !wasConnected {
+		info := peerInfo(peerAddr, peer, false)
+		return &info
+	}
+	return nil
+}
+
+// learnPeerPubKeyLocked learns or validates the peer public key under
+// TOFU: a differing key rejects the update entirely. Caller must hold s.mu.
+func learnPeerPubKeyLocked(peerAddr string, peer *peer, pubKey []byte) (pubLearned, rejected bool) {
+	if peer.hasPubKey {
+		if len(pubKey) == ed25519.PublicKeySize && !bytes.Equal(peer.pubKey[:], pubKey) {
+			log.Warn("HELLO rejected: peer public key changed", "remote", peerAddr)
+			return false, true
+		}
+		return false, false
+	}
+	if len(pubKey) == ed25519.PublicKeySize {
+		copy(peer.pubKey[:], pubKey)
+		peer.hasPubKey = true
+		return true, false
+	}
+	return false, false
+}
+
+// buildPeerUpdateAfterFields builds the peerUpdate once fields are
+// applied, and maintains the connected counter. Caller must hold s.mu.
+func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName, oldMode string, oldCount int, wasConnected, pubLearned bool) peerUpdate {
+	update := peerUpdate{
+		key:   peerAddr,
+		found: true,
+	}
+	if changed := computePeerInfoChange(peerAddr, oldName, oldMode, oldCount, wasConnected, peer); changed != nil {
+		update.changed = *changed
+	}
+	if pubLearned {
+		update.changed = peerInfo(peerAddr, peer, false)
+	}
+	if !wasConnected {
+		s.connectedCount++
+	}
+	return update
+}
+
+// updatePeerFieldsLocked updates an existing peer. Caller must hold s.mu.
+// A differing pubKey rejects the whole update (TOFU), untouched.
+func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+	pubLearned, rejected := learnPeerPubKeyLocked(peerAddr, peer, pubKey)
+	if rejected {
+		return peerUpdate{key: peerAddr, rejected: true}
+	}
+	oldName, oldMode, oldCount := peer.name, peer.mode, peer.peerCount
+	wasConnected := peer.connected
+	applyPeerFieldUpdates(peer, name, mode, peerCount, now, s.newPingJitter())
+	return s.buildPeerUpdateAfterFields(peerAddr, peer, oldName, oldMode, oldCount, wasConnected, pubLearned)
+}
+
+// createPeerLocked allocates and initializes a new peer struct.
+// Caller must hold s.mu.
+func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, jitter time.Duration, pubKey []byte) *peer {
+	copied := &net.UDPAddr{
+		IP:   append(net.IP(nil), addr.IP...),
+		Port: addr.Port,
+		Zone: addr.Zone,
+	}
+	created := &peer{
+		addr:         copied,
+		name:         name,
+		mode:         mode,
+		peerCount:    peerCount,
+		connected:    true,
+		lastActivity: now,
+		pingJitter:   jitter,
+	}
+	attachPeerPubKey(created, pubKey)
+	return created
+}
+
+func attachPeerPubKey(created *peer, pubKey []byte) {
+	if len(pubKey) == ed25519.PublicKeySize {
+		copy(created.pubKey[:], pubKey)
+		created.hasPubKey = true
+	}
+}
+
+// registerNewPeerLocked inserts a new peer and increments the counter.
+// Caller must hold s.mu.
+func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
+	s.peers[key] = peer
+	s.connectedCount++
+	return peerUpdate{
+		key:     key,
+		found:   true,
+		added:   true,
+		changed: peerInfo(key, peer, false),
+	}
+}
+
+// addNewPeerLocked adds a new peer to the map.
+// Caller must hold s.mu.
+func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+	if name == "" || len(s.peers) >= maxPeers {
+		return peerUpdate{}
+	}
+	key := addr.String()
+	jitter := s.newPingJitter()
+	peer := createPeerLocked(addr, name, mode, peerCount, now, jitter, pubKey)
+	return s.registerNewPeerLocked(key, peer)
+}
+
+func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount int, addr *net.UDPAddr) {
+	switch {
+	case update.added:
+		log.Info("peer discovered by HELLO", "remote", update.key, "name", name,
+			"mode", mode, "peers", peerCount)
+	case update.found:
+		log.Debug("peer identified", "remote", update.key, "name", name,
+			"mode", mode, "peers", peerCount)
+	default:
+		log.Warn("HELLO ignored", "remote", addr.String(), "name", name, "mode", mode,
+			"peers", peerCount)
+	}
+}
+
+func (s *Server) publishPeerChange(update peerUpdate) {
+	if update.found && (update.added || update.changed.Address != "") {
+		s.publish(EventPeer, update.changed)
+	}
+}
+
+// removePeerLocked removes a peer, returning its key and connected state.
+// Caller must hold s.mu.
+func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
+	key, peer := s.peerByAddrLocked(remote)
+	if peer == nil {
+		return "", false
+	}
+	delete(s.peers, key)
+	if peer.connected {
+		s.connectedCount--
+	}
+	return key, peer.connected
+}
+
+// dropPeer removes a peer and publishes the remaining list when it was
+// connected. Pending peers are invisible and only stop being retried.
+func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
+	s.mu.Lock()
+	key, connected := s.removePeerLocked(remote)
+	s.mu.Unlock()
+	if key == "" {
+		return
+	}
+	log.Info("peer dropped", "remote", key, "reason", reason)
+	if connected {
+		s.publish(EventPeers, s.PeerInfos())
+	}
+}
+
+// touchPeer refreshes liveness; allowPending lets pre-handshake peers talk.
+// Reports whether the peer exists and was accepted.
+func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepted bool) {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, peer := s.peerByAddrLocked(addr)
+	if peer == nil {
+		return false, false
+	}
+	if !peer.connected && !allowPending {
+		return true, false
+	}
+	peer.lastActivity = now
+	peer.missed = 0
+	peer.pingJitter = s.newPingJitter()
+	return true, true
+}
+
+func snapshotPeer(knownPeer *peer) PeerSnapshot {
+	return PeerSnapshot{
+		Addr:      knownPeer.addr,
+		Name:      knownPeer.name,
+		Mode:      knownPeer.mode,
+		PubKey:    knownPeer.pubKey,
+		HasPubKey: knownPeer.hasPubKey,
+	}
+}
+
+// PeerSnapshotByKey returns a copy of the peer stored under key.
+func (s *Server) PeerSnapshotByKey(key string) (PeerSnapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	knownPeer, found := s.peers[key]
+	if !found {
+		return PeerSnapshot{}, false
+	}
+	return snapshotPeer(knownPeer), true
+}
+
+// PeerSnapshotByAddr returns a copy of the peer at remote, if known.
+func (s *Server) PeerSnapshotByAddr(remote *net.UDPAddr) (PeerSnapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, knownPeer := s.peerByAddrLocked(remote)
+	if knownPeer == nil {
+		return PeerSnapshot{}, false
+	}
+	return snapshotPeer(knownPeer), true
+}
+
+// ResolveKnownPeer finds a peer by key, resolving server to an address
+// and retrying once by the resolved key when the direct lookup misses.
+func (s *Server) ResolveKnownPeer(key, server string) (PeerSnapshot, string, error) {
+	if snapshot, found := s.PeerSnapshotByKey(key); found {
+		return snapshot, key, nil
+	}
+	resolved, err := resolvePeerTarget(server)
+	if err != nil {
+		return PeerSnapshot{}, "", err
+	}
+	resolvedKey := resolved.String()
+	snapshot, found := s.PeerSnapshotByKey(resolvedKey)
+	if !found {
+		return PeerSnapshot{}, "", fmt.Errorf("%w: %s", ErrPeerNotFound, server)
+	}
+	return snapshot, resolvedKey, nil
+}
+
+// RemoteByFingerprint returns the address of the known peer whose learned
+// public key fingerprints to contactID, if any.
+func (s *Server) RemoteByFingerprint(contactID string) (*net.UDPAddr, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, knownPeer := range s.peers {
+		if !knownPeer.hasPubKey {
+			continue
+		}
+		peerKey := ed25519.PublicKey(knownPeer.pubKey[:])
+		if FingerprintHex(peerKey) == contactID {
+			return knownPeer.addr, true
+		}
+	}
+	return nil, false
+}
+
+// PubKeyByAddr returns the public key learned from remote, if any.
+func (s *Server) PubKeyByAddr(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
+	return s.learnedPubKey(remote)
+}
+
+// PeerLabel returns the known name for address, or address when unknown.
+func (s *Server) PeerLabel(address string) string {
+	return s.peerLabel(address)
+}
+
+// Name returns the advertised node name.
+func (s *Server) Name() string {
+	return s.name
+}
+
+// OwnPublicKey returns this node's public key, or nil without identity.
+func (s *Server) OwnPublicKey() []byte {
+	if s.identity == nil {
+		return nil
+	}
+	return s.identity.PublicKey()
+}
+
+// OwnFingerprint returns this node's hex fingerprint, or "" without identity.
+func (s *Server) OwnFingerprint() string {
+	publicKey := s.OwnPublicKey()
+	if publicKey == nil {
+		return ""
+	}
+	return FingerprintHex(ed25519.PublicKey(publicKey))
+}
+
+// FingerprintHex returns the hex fingerprint of a public key.
+func FingerprintHex(publicKey ed25519.PublicKey) string {
+	fingerprint := identity.Fingerprint(publicKey)
+	return hex.EncodeToString(fingerprint[:])
+}
+
+// peerLabel returns the known name for address, or address when unknown.
+// It is used for stored message authors, not for log labels.
+func (s *Server) peerLabel(address string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	// Map keys are addr.String() at every insert site, so lookup suffices.
+	if peer, ok := s.peers[address]; ok && peer.name != "" {
+		return peer.name
+	}
+	return address
+}
+
+// collectConnectedPeerAddrsLocked returns sorted addresses of connected peers.
+// Caller must hold s.mu.RLock.
+func (s *Server) collectConnectedPeerAddrsLocked() []string {
+	addrs := make([]string, 0, len(s.peers))
+	for addr, peer := range s.peers {
+		if peer.connected {
+			addrs = append(addrs, addr)
+		}
+	}
+	sort.Slice(addrs, func(i, j int) bool {
+		firstPeer, secondPeer := s.peers[addrs[i]], s.peers[addrs[j]]
+		if firstPeer.addr.Port != secondPeer.addr.Port {
+			return firstPeer.addr.Port < secondPeer.addr.Port
+		}
+		return addrs[i] < addrs[j]
+	})
+	return addrs
+}
+
+// buildPeerInfosLocked builds PeerInfo slice from sorted addresses.
+// Caller must hold s.mu.RLock.
+func (s *Server) buildPeerInfosLocked(addrs []string) []PeerInfo {
+	out := make([]PeerInfo, 0, len(addrs))
+	for _, addr := range addrs {
+		peer := s.peers[addr]
+		out = append(out, peerInfo(addr, peer, true))
+	}
+	return out
+}
+
+// PeerInfos returns peer addresses with the identity reported by HELLO.
+func (s *Server) PeerInfos() []PeerInfo {
+	s.mu.RLock()
+	addrs := s.collectConnectedPeerAddrsLocked()
+	out := s.buildPeerInfosLocked(addrs)
+	s.mu.RUnlock()
+	return out
+}

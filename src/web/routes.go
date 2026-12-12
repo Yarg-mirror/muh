@@ -13,7 +13,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -22,7 +23,7 @@ type apiHandler struct {
 	sender         Sender
 	messages       MessageLister
 	contacts       ContactStore
-	peers          PeerLister
+	peers          PeerManager
 	logs           LogSource
 	broker         *Broker
 	contactManager ContactManager
@@ -108,7 +109,7 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 	var request messageRequest
 	handleMutation(w, r, []string{http.MethodPost, http.MethodPut}, &request,
 		validatePeerRequest,
-		func() error { return handler.sender.Connect(request.Address) },
+		func() error { return handler.peers.Connect(request.Address) },
 		map[string]string{"status": "added"})
 }
 
@@ -172,7 +173,7 @@ func (handler apiHandler) offerAddedContact(contact store.Contact) {
 		return
 	}
 	err := handler.contactManager.OfferContact(contact.ID)
-	if err == nil || errors.Is(err, server.ErrPeerNotFound) || errors.Is(err, server.ErrInvalidContactState) {
+	if err == nil || errors.Is(err, mesh.ErrPeerNotFound) || errors.Is(err, messaging.ErrInvalidContactState) {
 		return
 	}
 	log.Warn("contact offer on add failed", "id", contact.ID, "error", err)
@@ -225,13 +226,13 @@ func contactAction(w http.ResponseWriter, r *http.Request, manager ContactManage
 
 func writeContactActionError(w http.ResponseWriter, contactID string, err error) {
 	switch {
-	case errors.Is(err, server.ErrContactNotFound):
+	case errors.Is(err, messaging.ErrContactNotFound):
 		http.Error(w, "contact not found", http.StatusNotFound)
-	case errors.Is(err, server.ErrPeerNotFound):
+	case errors.Is(err, mesh.ErrPeerNotFound):
 		http.Error(w, "peer not connected", http.StatusBadRequest)
-	case errors.Is(err, server.ErrInvalidContactState):
+	case errors.Is(err, messaging.ErrInvalidContactState):
 		http.Error(w, "invalid contact state", http.StatusConflict)
-	case errors.Is(err, server.ErrContactStoreUnavailable), errors.Is(err, server.ErrIdentityUnavailable):
+	case errors.Is(err, messaging.ErrContactStoreUnavailable), errors.Is(err, messaging.ErrIdentityUnavailable):
 		http.Error(w, "contact exchange unavailable", http.StatusServiceUnavailable)
 	default:
 		log.Error("contact action failed", "id", contactID, "error", err)
@@ -256,14 +257,14 @@ func validateMessageRequest(req *messageRequest) error {
 func executeSendMessage(sender Sender, address, message string) error {
 	if len(message) > envelope.BinaryMaxPayload {
 		log.Warn("web api message too large", "bytes", len(message), "max", envelope.BinaryMaxPayload)
-		return fmt.Errorf("message too large: %w", server.ErrMessageTooLarge)
+		return fmt.Errorf("message too large: %w", mesh.ErrMessageTooLarge)
 	}
 	err := sender.SendMsg(address, message)
 	if err != nil {
 		switch {
-		case errors.Is(err, server.ErrInvalidPeerAddress):
+		case errors.Is(err, mesh.ErrInvalidPeerAddress):
 			log.Warn("web api message invalid address", "address", address)
-		case errors.Is(err, server.ErrPeerNotFound):
+		case errors.Is(err, mesh.ErrPeerNotFound):
 			log.Warn("web api message unknown peer", "address", address)
 		default:
 			log.Error("web api message send error", "address", address, "error", err)

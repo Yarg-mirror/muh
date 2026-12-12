@@ -18,7 +18,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -40,7 +41,7 @@ func newListener() (net.Listener, error) {
 
 func TestRunRejectsInvalidName(t *testing.T) {
 	for _, name := range []string{
-		strings.Repeat("a", server.MaxNameSize+1),
+		strings.Repeat("a", mesh.MaxNameSize+1),
 		string([]byte{0xff}),
 	} {
 		err := run(config{name: name}, nil)
@@ -51,7 +52,7 @@ func TestRunRejectsInvalidName(t *testing.T) {
 }
 
 func TestSetupEndpointWithoutUPnPReturnsNil(t *testing.T) {
-	srv, err := server.New(0, nil, "test", server.ModeNode)
+	srv, err := mesh.New(0, "test", mesh.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestConnectBootstrap(t *testing.T) {
 	}
 	defer peer.Close()
 
-	srv, err := server.New(0, nil, "test", server.ModeNode)
+	srv, err := mesh.New(0, "test", mesh.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
@@ -135,7 +136,7 @@ func TestShutdownWeb(t *testing.T) {
 }
 
 func TestConnectBootstrapEmpty(t *testing.T) {
-	srv, err := server.New(0, nil, "test", server.ModeNode)
+	srv, err := mesh.New(0, "test", mesh.ModeNode)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
@@ -209,7 +210,7 @@ func TestValidateConfigUPnPPortBounds(t *testing.T) {
 // server (a second Close then fails on the closed conn).
 func TestWaitForShutdownClosesUDPServer(t *testing.T) {
 	if os.Getenv("GO_WANT_SHUTDOWN") == "1" {
-		srv, err := server.New(0, nil, "test", server.ModeNode)
+		srv, err := mesh.New(0, "test", mesh.ModeNode)
 		if err != nil {
 			os.Exit(2)
 		}
@@ -265,7 +266,7 @@ func TestWaitForShutdownClosesUDPServer(t *testing.T) {
 	}
 }
 
-func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store) *server.Server {
+func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store) *mesh.Server {
 	t.Helper()
 	nodeIdentity, err := identity.Generate()
 	if err != nil {
@@ -280,21 +281,24 @@ func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store
 	return udpServer
 }
 
-func TestInitUDPEndpointsHeadlessSkipsContactStore(t *testing.T) {
+func TestMessagingServiceHeadlessSkipsContactStore(t *testing.T) {
 	messageStore, err := store.Open(filepath.Join(t.TempDir(), "endpoints.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { messageStore.Close() })
 
+	headlessCfg := config{headless: true}
 	headlessServer := initEndpointsForMode(t, true, messageStore)
-	err = headlessServer.OfferContact("00112233445566778899aabbccddeeff")
-	if !errors.Is(err, server.ErrContactStoreUnavailable) {
+	headlessService := newMessagingService(headlessCfg, headlessServer, messageStore)
+	err = headlessService.OfferContact("00112233445566778899aabbccddeeff")
+	if !errors.Is(err, messaging.ErrContactStoreUnavailable) {
 		t.Fatalf("headless OfferContact error = %v, want ErrContactStoreUnavailable", err)
 	}
 	normalServer := initEndpointsForMode(t, false, messageStore)
-	err = normalServer.OfferContact("00112233445566778899aabbccddeeff")
-	if !errors.Is(err, server.ErrContactNotFound) {
+	normalService := newMessagingService(config{}, normalServer, messageStore)
+	err = normalService.OfferContact("00112233445566778899aabbccddeeff")
+	if !errors.Is(err, messaging.ErrContactNotFound) {
 		t.Fatalf("normal OfferContact error = %v, want ErrContactNotFound", err)
 	}
 }

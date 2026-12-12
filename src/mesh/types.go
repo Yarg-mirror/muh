@@ -1,0 +1,112 @@
+package mesh
+
+import (
+	"encoding/json"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
+)
+
+// PeerInfo is a live peer address with the identity reported by HELLO.
+type PeerInfo struct {
+	Address   string `json:"address"`
+	Name      string `json:"name,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	PeerCount int    `json:"peer_count"`
+	Latency   string `json:"latency,omitempty"`
+}
+
+// Event is a real-time UI event. It lives in the mesh package so the UDP
+// server can publish without importing web; web aliases it.
+type Event struct {
+	ID   uint64
+	Type string
+	Data json.RawMessage
+}
+
+// EventSink accepts server events. Publish must never block.
+type EventSink interface {
+	Publish(Event)
+}
+
+type peer struct {
+	// addr is immutable after the peer is inserted into Server.peers;
+	// *peer pointers may be used after unlocking s.mu on that basis.
+	addr         *net.UDPAddr
+	name         string
+	mode         string
+	pubKey       [32]byte
+	hasPubKey    bool
+	peerCount    int
+	connected    bool
+	lastActivity time.Time
+	lastHello    time.Time
+	helloRetries int
+	pingJitter   time.Duration
+	missed       int
+	rtt          time.Duration
+}
+
+type Server struct {
+	Port           int
+	Conn           udpSocket
+	peers          map[string]*peer
+	hooks          Hooks
+	mu             sync.RWMutex
+	sinkMu         sync.RWMutex
+	sink           EventSink
+	stopCh         chan struct{}
+	once           sync.Once
+	pingOnce       sync.Once
+	goodbyeOnce    sync.Once
+	pingWG         sync.WaitGroup
+	serveMu        sync.Mutex
+	serveDone      chan struct{}
+	closed         bool
+	serving        bool
+	name           string
+	mode           string
+	identity       *identity.Identity
+	jitterMax      time.Duration
+	advertised     atomic.Pointer[net.UDPAddr]
+	endpointLocked atomic.Bool
+	observedLogged atomic.Bool
+	connectedCount int
+}
+
+// Hooks are the mesh-to-messaging callbacks, installed once by the
+// messaging service at startup. Nil hooks drop the corresponding work.
+type Hooks struct {
+	// OnHandshake runs where pending messages were replayed, before
+	// the initial PING of a finished handshake.
+	OnHandshake func(remote *net.UDPAddr, name string)
+	// OnHandshakeDone runs after that initial PING.
+	OnHandshakeDone func(remote *net.UDPAddr)
+	// OnTick runs on every liveness tick.
+	OnTick func(now time.Time)
+	// OnMessage receives MSG, MSG_ACK, CONTACT_OFFER and
+	// CONTACT_OFFER_ACK envelopes with the verified sender admitted.
+	OnMessage func(remote *net.UDPAddr, env *envelope.Envelope, data []byte)
+}
+
+// PeerSnapshot is an immutable copy of one known peer, safe to use
+// after the mesh lock is released.
+type PeerSnapshot struct {
+	Addr      *net.UDPAddr
+	Name      string
+	Mode      string
+	PubKey    [32]byte
+	HasPubKey bool
+}
+
+type pingTarget struct {
+	key       string
+	addr      *net.UDPAddr
+	recipient string
+	missed    int
+}

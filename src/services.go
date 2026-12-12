@@ -10,12 +10,14 @@ import (
 	"unicode"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
-func startServices(cfg config, udpServer *server.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
+func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
+	service := newMessagingService(cfg, udpServer, messageStore)
 	udpServer.StartPing(cfg.pingInterval)
 	connectBootstrap(udpServer, cfg.bootstrap)
 
@@ -24,7 +26,7 @@ func startServices(cfg config, udpServer *server.Server, messageStore *store.Sto
 	var webServer *http.Server
 	if !cfg.headless {
 		var err error
-		webServer, err = startWebServer(cfg, udpServer, messageStore, logStore, broker)
+		webServer, err = startWebServer(cfg, udpServer, service, messageStore, logStore, broker)
 		if err != nil {
 			return nil, fmt.Errorf("start web server: %w", err)
 		}
@@ -32,19 +34,28 @@ func startServices(cfg config, udpServer *server.Server, messageStore *store.Sto
 	return webServer, nil
 }
 
-func startWebServer(cfg config, udpServer *server.Server, messageStore *store.Store,
-	logStore *log.Store, broker *web.Broker,
+// newMessagingService plugs messaging into the mesh before Serve. A
+// headless node keeps no contacts: the untyped nil disables offers.
+func newMessagingService(cfg config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
+	if cfg.headless {
+		return messaging.New(udpServer, messageStore, nil)
+	}
+	return messaging.New(udpServer, messageStore, messageStore)
+}
+
+func startWebServer(cfg config, udpServer *mesh.Server, service *messaging.Service,
+	messageStore *store.Store, logStore *log.Store, broker *web.Broker,
 ) (*http.Server, error) {
 	udpServer.SetEventSink(broker)
 	logStore.SetObserver(func(record json.RawMessage) {
-		broker.Publish(web.Event{Type: server.EventLog, Data: record})
+		broker.Publish(web.Event{Type: mesh.EventLog, Data: record})
 	})
 	addr := net.JoinHostPort(cfg.webAddr, strconv.Itoa(cfg.webPort))
-	return web.Start(addr, udpServer, messageStore, messageStore,
+	return web.Start(addr, service, messageStore, messageStore,
 		udpServer, logStore, broker, cfg.name, cfg.apiOnly)
 }
 
-func connectBootstrap(udpServer *server.Server, bootstrap string) {
+func connectBootstrap(udpServer *mesh.Server, bootstrap string) {
 	for _, bootstrapPeer := range strings.FieldsFunc(bootstrap, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if err := udpServer.Connect(bootstrapPeer); err != nil {
 			log.Error("failed to connect to peer", "remote", bootstrapPeer, "error", err)

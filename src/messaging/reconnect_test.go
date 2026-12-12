@@ -1,0 +1,106 @@
+package messaging
+
+import (
+	"net"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+func waitPeerName(t *testing.T, meshSrv *mesh.Server, name string) {
+	t.Helper()
+	waitPeerInfo(t, meshSrv, name)
+}
+
+func waitStoredMessage(t *testing.T, messageStore *store.Store, text string) store.Message {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		msgs, err := messageStore.Messages(0, 0)
+		if err != nil {
+			t.Fatalf("Messages failed: %v", err)
+		}
+		for _, msg := range msgs {
+			if msg.Message == text {
+				return msg
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("message %q not stored", text)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitDelivered(t *testing.T, messageStore *store.Store, checksum string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		msgs, err := messageStore.Messages(0, 0)
+		if err != nil {
+			t.Fatalf("Messages failed: %v", err)
+		}
+		for _, msg := range msgs {
+			if msg.Checksum == checksum && msg.Delivered {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("message %q not delivered", checksum)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestHandshakeResendsPendingMessage verifies the OnHandshake hook: an
+// undelivered message stored before the handshake is replayed once the
+// peer is known, then acknowledged.
+func TestHandshakeResendsPendingMessage(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+
+	alphaMesh, _ := newServiceNode(t, "alpha", alphaStore)
+	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
+	port := bravoMesh.Conn.LocalAddr().(*net.UDPAddr).Port
+	bravoAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+
+	const text = "resend me"
+	env := envelope.New(envelope.MSG)
+	env.Payload = []byte(text)
+	env.Sender = "alpha"
+	env.Recipient = "bravo"
+	parsed, err := net.ResolveUDPAddr("udp", bravoAddr)
+	if err != nil {
+		t.Fatalf("resolve bravo: %v", err)
+	}
+	raw, err := alphaMesh.EncodeEnvelope(parsed, env)
+	if err != nil {
+		t.Fatalf("encode pending message: %v", err)
+	}
+	if _, _, err := alphaStore.Record("alpha", "bravo", text, env.Checksum, "", raw); err != nil {
+		t.Fatalf("store pending message: %v", err)
+	}
+
+	go alphaMesh.Serve()
+	go bravoMesh.Serve()
+	if err := alphaMesh.Connect(bravoAddr); err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+
+	waitPeerName(t, bravoMesh, "alpha")
+	stored := waitStoredMessage(t, bravoStore, text)
+	waitDelivered(t, alphaStore, stored.Checksum)
+}

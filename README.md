@@ -245,7 +245,8 @@ et fiabilité :
 src/main.go        point d’entrée, démarrage et arrêt propre
 src/config.go      analyse des options en ligne de commande
 src/envelope/      format binaire et codecs d’enveloppes
-src/server/        serveur UDP (handshake, vivacité, pairs, messages, découverte)
+src/mesh/          maillage UDP : handshake, vivacité, pairs, endpoint
+src/messaging/     messages entre utilisateurs : envoi, retry, contacts
 src/store/         persistance SQLite
 src/log/           journalisation texte et JSON
 src/upnp/          découverte SSDP et appels SOAP

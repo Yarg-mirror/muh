@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -23,10 +23,9 @@ const (
 	httpWriteTimeout      = 45 * time.Second
 )
 
-// Sender is anything able to send a message to a peer address.
+// Sender is the messaging service able to send a message to a peer address.
 type Sender interface {
 	SendMsg(address, msg string) error
-	Connect(address string) error
 }
 
 // MessageLister lists stored messages with optional pagination.
@@ -48,9 +47,11 @@ type ContactManager interface {
 	RefuseContact(contactID string) error
 }
 
-// PeerLister lists known peer addresses.
-type PeerLister interface {
-	PeerInfos() []server.PeerInfo
+// PeerManager is the mesh surface used by the web: list connected peers
+// and add one manually.
+type PeerManager interface {
+	PeerInfos() []mesh.PeerInfo
+	Connect(address string) error
 }
 
 // LogSource returns the most recent JSON log records, oldest first.
@@ -67,7 +68,7 @@ type contactRequest struct {
 	Pubkey string `json:"pubkey"`
 }
 
-func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
+func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, peers PeerManager, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 	contactManager, _ := sender.(ContactManager)
 
@@ -91,7 +92,7 @@ func buildHandler(sender Sender, messages MessageLister, contacts ContactStore, 
 
 // New builds the HTTP server with static and /api/v1 routes.
 // apiOnly=true makes every path outside /api/ return 404.
-func New(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister,
+func New(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerManager,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) *http.Server {
 	handler := buildHandler(sender, messages, contacts, peers, logs, broker, name, apiOnly)
@@ -107,7 +108,7 @@ func New(addr string, sender Sender, messages MessageLister, contacts ContactSto
 
 // Start binds the web server, registers broker.Close on shutdown, and serves
 // in a goroutine. It returns the bind error so startup can fail cleanly.
-func Start(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerLister,
+func Start(addr string, sender Sender, messages MessageLister, contacts ContactStore, peers PeerManager,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) (*http.Server, error) {
 	listener, err := net.Listen("tcp", addr)

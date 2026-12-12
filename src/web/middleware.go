@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
 const contentSecurityPolicy = "default-src 'self'; " +
@@ -91,13 +91,13 @@ func writeJSON(w http.ResponseWriter, value any) {
 
 func mapErrorToStatus(err error) (int, string) {
 	switch {
-	case errors.Is(err, server.ErrInvalidPeerAddress):
+	case errors.Is(err, mesh.ErrInvalidPeerAddress):
 		return http.StatusBadRequest, "invalid peer address"
-	case errors.Is(err, server.ErrPeerNotFound):
+	case errors.Is(err, mesh.ErrPeerNotFound):
 		return http.StatusNotFound, "peer not found"
-	case errors.Is(err, server.ErrPeerLimitReached):
+	case errors.Is(err, mesh.ErrPeerLimitReached):
 		return http.StatusConflict, "peer limit reached"
-	case errors.Is(err, server.ErrMessageTooLarge):
+	case errors.Is(err, mesh.ErrMessageTooLarge):
 		return http.StatusRequestEntityTooLarge, "message too large"
 	default:
 		return http.StatusInternalServerError, "internal server error"

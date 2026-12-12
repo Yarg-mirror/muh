@@ -17,7 +17,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/web"
 )
@@ -52,7 +52,7 @@ func (failingBackend) MessagesDesc(int, int) ([]store.Message, error) {
 	return nil, errors.New("secret messages detail")
 }
 
-func (failingBackend) PeerInfos() []server.PeerInfo { return nil }
+func (failingBackend) PeerInfos() []mesh.PeerInfo { return nil }
 func (failingBackend) Connect(string) error {
 	return errors.New("secret peer detail")
 }
@@ -172,7 +172,7 @@ func TestWebAPIContactAddOffersWhenPeerPresent(t *testing.T) {
 }
 
 func TestWebAPIContactAddSucceedsWhenPeerAbsent(t *testing.T) {
-	sender := &recordingSender{offerErr: server.ErrPeerNotFound}
+	sender := &recordingSender{offerErr: mesh.ErrPeerNotFound}
 	webServer, messageStore := newOfferRecordingServer(t, sender)
 	defer messageStore.Close()
 

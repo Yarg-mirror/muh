@@ -9,7 +9,7 @@ import (
 
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
 // jsNumericConst extracts `const NAME = <int>;` from the raw uchat.js.
@@ -55,7 +55,7 @@ func TestInjectDocsLeavesNoPlaceholders(t *testing.T) {
 		strconv.Itoa(envelope.BinaryMaxPayload),
 		strconv.Itoa(envelope.BinaryMaxSize),
 		strconv.Itoa(envelope.MaxNameSize),
-		strconv.Itoa(server.MaxPeers),
+		strconv.Itoa(mesh.MaxPeers),
 		strconv.Itoa(maxMessagesLimit),
 		strconv.Itoa(defaultMessagesLimit),
 		strconv.Itoa(log.HistorySize),

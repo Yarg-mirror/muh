@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
 const sseRetryMillis = 3000
@@ -19,7 +19,7 @@ var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 
 // writeInitialEvents writes replayed events, or the initial-peers snapshot
 // when replay is unavailable. Reports false when the stream must end.
-func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, peers PeerLister, snapshotID uint64, replayOK bool, r *http.Request) bool {
+func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, peers PeerManager, snapshotID uint64, replayOK bool, r *http.Request) bool {
 	if replayOK {
 		return writeReplay(w, flusher, controller, replay, r)
 	}
@@ -32,7 +32,7 @@ func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller 
 
 // handleEvents serves GET /api/v1/events. It sends the full peer list first,
 // then server events, with a heartbeat to detect dead connections.
-func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerLister) {
+func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerManager) {
 	lastID := parseLastEventID(r.Header.Get("Last-Event-ID"))
 	events, replay, snapshotID, replayOK, unsubscribe, flusher, ok := b.subscribeSSE(w, r, lastID)
 	if !ok {
@@ -126,12 +126,12 @@ func writeRetryFrame(w http.ResponseWriter, flusher http.Flusher, controller *ht
 
 // sendInitialPeers sends the peer snapshot with the ID reserved at
 // subscribe time, so wire IDs on this connection never go backwards.
-func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerLister, peerID uint64) error {
+func sendInitialPeers(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, peers PeerManager, peerID uint64) error {
 	data, err := json.Marshal(peers.PeerInfos())
 	if err != nil {
 		return nil // don't fail if marshal fails
 	}
-	event := Event{ID: peerID, Type: server.EventPeers, Data: data}
+	event := Event{ID: peerID, Type: mesh.EventPeers, Data: data}
 	return writeEvent(w, flusher, controller, event)
 }
 

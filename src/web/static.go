@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
-	"github.com/Yarg-mirror/muh/src/server"
+	"github.com/Yarg-mirror/muh/src/mesh"
 
 	"github.com/Yarg-mirror/muh/src/log"
 )
@@ -49,12 +49,12 @@ var peersHTMLRaw []byte
 // constants (single source for numbers also shown in docs.html).
 func placeholderReplacements() [][2]string {
 	return [][2]string{
-		{"{{MAX_MESSAGE_SIZE}}", strconv.Itoa(server.MaxMessageSize)},
+		{"{{MAX_MESSAGE_SIZE}}", strconv.Itoa(mesh.MaxMessageSize)},
 		{"{{BINARY_HEADER_SIZE}}", strconv.Itoa(envelope.BinaryHeaderSize)},
 		{"{{BINARY_MAX_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxPayload)},
 		{"{{BINARY_MAX_SIGNED_PAYLOAD}}", strconv.Itoa(envelope.BinaryMaxSize - envelope.BinaryHeaderSize - ed25519.SignatureSize)},
 		{"{{MAX_NAME_SIZE}}", strconv.Itoa(envelope.MaxNameSize)},
-		{"{{MAX_PEERS}}", strconv.Itoa(server.MaxPeers)},
+		{"{{MAX_PEERS}}", strconv.Itoa(mesh.MaxPeers)},
 		{"{{MAX_MESSAGES_LIMIT}}", strconv.Itoa(maxMessagesLimit)},
 		{"{{DEFAULT_MESSAGES_LIMIT}}", strconv.Itoa(defaultMessagesLimit)},
 		{"{{LOG_HISTORY_SIZE}}", strconv.Itoa(log.HistorySize)},
