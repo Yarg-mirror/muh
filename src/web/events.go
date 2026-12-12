@@ -200,16 +200,9 @@ func (b *Broker) subscribeReplay(lastID uint64) (subscription, bool) {
 	return b.subscribe(lastID, true)
 }
 
-// subscribe registers a subscriber under lock. When
-// allocateSnapshot is set and replay is unavailable, a snapshot ID
-// is reserved under the same lock so wire IDs never go backwards.
-func (b *Broker) subscribe(lastID uint64, allocateSnapshot bool) (subscription, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.closed || len(b.conns) >= maxEventClients {
-		return subscription{}, false
-	}
-	registered := b.registerSubscriber()
+// initialForLocked selects the initial payload under lock: replay
+// when available, else a reserved snapshot ID when allocating.
+func (b *Broker) initialForLocked(lastID uint64, allocateSnapshot bool) subscriptionInitial {
 	initial := resumeInitial(nil)
 	var replay []Event
 	replayOK := false
@@ -223,6 +216,20 @@ func (b *Broker) subscribe(lastID uint64, allocateSnapshot bool) (subscription, 
 		b.nextID++
 		initial = snapshotInitial(b.nextID)
 	}
+	return initial
+}
+
+// subscribe registers a subscriber under lock. When
+// allocateSnapshot is set and replay is unavailable, a snapshot ID
+// is reserved under the same lock so wire IDs never go backwards.
+func (b *Broker) subscribe(lastID uint64, allocateSnapshot bool) (subscription, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || len(b.conns) >= maxEventClients {
+		return subscription{}, false
+	}
+	registered := b.registerSubscriber()
+	initial := b.initialForLocked(lastID, allocateSnapshot)
 	return subscription{
 		events:      registered.events,
 		unsubscribe: b.unsubscribeFunc(registered),
