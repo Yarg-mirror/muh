@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Yarg-mirror/muh/src/config"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/messaging"
@@ -16,15 +17,15 @@ import (
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
-func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
+func startServices(cfg config.Config, udpServer *mesh.Server, messageStore *store.Store, logStore *log.Store, broker *web.Broker) (*http.Server, error) {
 	service := newMessagingService(cfg, udpServer, messageStore)
-	udpServer.StartPing(cfg.pingInterval)
-	connectBootstrap(udpServer, cfg.bootstrap)
+	udpServer.StartPing(cfg.PingInterval)
+	connectBootstrap(udpServer, cfg.Bootstrap)
 
 	go udpServer.Serve()
 
 	var webServer *http.Server
-	if cfg.mode != webModeHeadless {
+	if cfg.Mode != config.WebModeHeadless {
 		var err error
 		webServer, err = startWebServer(cfg, udpServer, service, messageStore, logStore, broker)
 		if err != nil {
@@ -36,8 +37,8 @@ func startServices(cfg config, udpServer *mesh.Server, messageStore *store.Store
 
 // newMessagingService plugs messaging into the mesh before Serve. A
 // headless node keeps no contacts: the untyped nil disables offers.
-func newMessagingService(cfg config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
-	if cfg.mode == webModeHeadless {
+func newMessagingService(cfg config.Config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
+	if cfg.Mode == config.WebModeHeadless {
 		// A headless node keeps no messages: it answers REJECT
 		// unknown_sender instead of acknowledging what it cannot store.
 		return messaging.New(udpServer, nil, nil)
@@ -45,16 +46,16 @@ func newMessagingService(cfg config, udpServer *mesh.Server, messageStore *store
 	return messaging.New(udpServer, messageStore, messageStore)
 }
 
-func startWebServer(cfg config, udpServer *mesh.Server, service *messaging.Service,
+func startWebServer(cfg config.Config, udpServer *mesh.Server, service *messaging.Service,
 	messageStore *store.Store, logStore *log.Store, broker *web.Broker,
 ) (*http.Server, error) {
 	udpServer.SetEventSink(broker)
 	logStore.SetObserver(func(record json.RawMessage) {
 		broker.Publish(web.Event{Type: mesh.EventLog, Data: record})
 	})
-	addr := net.JoinHostPort(cfg.webAddr, strconv.Itoa(cfg.webPort))
+	addr := net.JoinHostPort(cfg.WebAddr, strconv.Itoa(cfg.WebPort))
 	return web.Start(addr, service, messageStore, messageStore,
-		udpServer, logStore, broker, cfg.name, cfg.mode == webModeAPIOnly)
+		udpServer, logStore, broker, cfg.Name, cfg.Mode == config.WebModeAPIOnly)
 }
 
 func connectBootstrap(udpServer *mesh.Server, bootstrap string) {

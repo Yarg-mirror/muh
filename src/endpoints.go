@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/config"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
@@ -13,12 +14,12 @@ import (
 	"github.com/Yarg-mirror/muh/src/upnp"
 )
 
-func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity) (*mesh.Server, *upnp.Mapping, error) {
+func initUDPEndpoints(cfg config.Config, messageStore *store.Store, nodeIdentity *identity.Identity) (*mesh.Server, *upnp.Mapping, error) {
 	mode := mesh.ModeNode
-	if cfg.mode == webModeHeadless {
+	if cfg.Mode == config.WebModeHeadless {
 		mode = mesh.ModeHeadless
 	}
-	udpServer, err := mesh.New(cfg.port, cfg.name, mode)
+	udpServer, err := mesh.New(cfg.Port, cfg.Name, mode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create server: %w", err)
 	}
@@ -33,12 +34,12 @@ func initUDPEndpoints(cfg config, messageStore *store.Store, nodeIdentity *ident
 
 // setupEndpoint configures the public endpoint: UPnP when enabled,
 // otherwise the endpoint is auto-learned from observed HELLO_ACK/PONG.
-func setupEndpoint(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
+func setupEndpoint(udpServer *mesh.Server, cfg config.Config) (*upnp.Mapping, error) {
 	return tryUPnP(udpServer, cfg)
 }
 
-func tryUPnP(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
-	if !cfg.upnpEnabled {
+func tryUPnP(udpServer *mesh.Server, cfg config.Config) (*upnp.Mapping, error) {
+	if !cfg.UPnPEnabled {
 		return nil, nil
 	}
 	localAddr, ok := udpServer.Conn.LocalAddr().(*net.UDPAddr)
@@ -46,7 +47,7 @@ func tryUPnP(udpServer *mesh.Server, cfg config) (*upnp.Mapping, error) {
 		log.Warn("UPnP mapping unavailable", "error", fmt.Errorf("unexpected local address type %T", udpServer.Conn.LocalAddr()))
 		return nil, nil
 	}
-	mapping, err := upnp.MapUDP(localAddr.Port, cfg.upnpExternalPort, upnp.DefaultTimeout)
+	mapping, err := upnp.MapUDP(localAddr.Port, cfg.UPnPExternalPort, upnp.DefaultTimeout)
 	if err != nil {
 		log.Warn("UPnP mapping unavailable", "error", err)
 		return nil, nil

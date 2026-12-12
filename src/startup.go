@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/Yarg-mirror/muh/src/config"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
@@ -12,9 +13,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
-func run(cfg config, logStore *log.Store) error {
-	exeDir, exeOK := executableDir()
-	finalized, err := finalizeConfig(cfg, exeDir, exeOK)
+func run(cfg config.Config, logStore *log.Store) error {
+	finalized, err := cfg.Finalize()
 	if err != nil {
 		return err
 	}
@@ -28,7 +28,7 @@ func run(cfg config, logStore *log.Store) error {
 	return serveNode(cfg, messageStore, nodeIdentity, logStore, broker)
 }
 
-func serveNode(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) error {
+func serveNode(cfg config.Config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) error {
 	udpServer, mapping, webServer, err := startNodeServices(cfg, messageStore, nodeIdentity, logStore, broker)
 	if err != nil {
 		return err
@@ -44,12 +44,12 @@ func serveNode(cfg config, messageStore *store.Store, nodeIdentity *identity.Ide
 
 // initNodeServices opens store/broker and loads the node identity.
 // On identity failure it closes both, mirroring run's defers.
-func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity, error) {
-	messageStore, broker, err := initStoreAndBroker(cfg.dbPath)
+func initNodeServices(cfg config.Config) (*store.Store, *web.Broker, *identity.Identity, error) {
+	messageStore, broker, err := initStoreAndBroker(cfg.DBPath)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	nodeIdentity, err := loadNodeIdentity(cfg.dbPath)
+	nodeIdentity, err := loadNodeIdentity(cfg.DBPath)
 	if err != nil {
 		broker.Close()
 		messageStore.Close()
@@ -60,7 +60,7 @@ func initNodeServices(cfg config) (*store.Store, *web.Broker, *identity.Identity
 
 // startNodeServices creates the UDP server, sets up its endpoint, and
 // starts services, closing any UPnP mapping already created on failure.
-func startNodeServices(cfg config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*mesh.Server, *upnp.Mapping, *http.Server, error) {
+func startNodeServices(cfg config.Config, messageStore *store.Store, nodeIdentity *identity.Identity, logStore *log.Store, broker *web.Broker) (*mesh.Server, *upnp.Mapping, *http.Server, error) {
 	udpServer, mapping, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
 		return nil, nil, nil, err
@@ -82,25 +82,6 @@ func closeUPnPMapping(mapping *upnp.Mapping) {
 	if err := mapping.Close(); err != nil {
 		log.Warn("UPnP mapping cleanup failed", "error", err)
 	}
-}
-
-func validateConfig(cfg config) error {
-	if portOutOfRange(cfg.port) {
-		return fmt.Errorf("invalid UDP port %d", cfg.port)
-	}
-	if portOutOfRange(cfg.webPort) {
-		return fmt.Errorf("invalid web port %d", cfg.webPort)
-	}
-	if cfg.upnpExternalPort < 0 || cfg.upnpExternalPort > maxUDPPort {
-		return fmt.Errorf("invalid UPnP external port %d", cfg.upnpExternalPort)
-	}
-	if err := mesh.ValidateName(cfg.name); err != nil {
-		return fmt.Errorf("invalid node name: %w", err)
-	}
-	if !log.ValidLevelName(cfg.logLevel) {
-		return fmt.Errorf("invalid log level %q", cfg.logLevel)
-	}
-	return nil
 }
 
 func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {

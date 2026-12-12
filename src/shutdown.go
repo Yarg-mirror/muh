@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 )
+
+const webShutdownTimeout = 5 * time.Second
 
 // waitForShutdown blocks until signal and then shuts down the web server.
 func waitForShutdown(webServer *http.Server, udpServer *mesh.Server) {

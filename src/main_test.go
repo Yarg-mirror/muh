@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/config"
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
@@ -38,7 +39,7 @@ func TestRunRejectsInvalidName(t *testing.T) {
 		strings.Repeat("a", mesh.MaxNameSize+1),
 		string([]byte{0xff}),
 	} {
-		err := run(config{name: name}, nil)
+		err := run(config.Config{Name: name}, nil)
 		if err == nil || !strings.Contains(err.Error(), "name") {
 			t.Fatalf("run with invalid name %q: got %v, want name error", name, err)
 		}
@@ -52,7 +53,7 @@ func TestSetupEndpointWithoutUPnPReturnsNil(t *testing.T) {
 	}
 	defer srv.Close()
 
-	mapping, err := setupEndpoint(srv, config{upnpEnabled: false})
+	mapping, err := setupEndpoint(srv, config.Config{UPnPEnabled: false})
 	if err != nil || mapping != nil {
 		t.Fatalf("setupEndpoint = %v, %v; want nil,nil without UPnP", mapping, err)
 	}
@@ -142,60 +143,6 @@ func TestConnectBootstrapEmpty(t *testing.T) {
 	}
 }
 
-func TestWithDefaultsClampsAndFills(t *testing.T) {
-	cfg := withDefaults(config{port: 34568, pingInterval: time.Second}, "/some/dir", true)
-	if cfg.pingInterval != pingMinimalInterval {
-		t.Fatalf("ping = %v, want clamp to %v", cfg.pingInterval, pingMinimalInterval)
-	}
-	if want := filepath.Join("/some/dir", "uchat_34568.db"); cfg.dbPath != want {
-		t.Fatalf("dbPath = %q, want %q", cfg.dbPath, want)
-	}
-	if len(cfg.name) != nameLength {
-		t.Fatalf("generated name %q len %d, want %d", cfg.name, len(cfg.name), nameLength)
-	}
-}
-
-func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
-	in := config{port: 1, pingInterval: 30 * time.Second, dbPath: "custom.db", name: "alice"}
-	out := withDefaults(in, "/some/dir", true)
-	if out != in {
-		t.Fatalf("withDefaults(explicit) = %+v, want unchanged %+v", out, in)
-	}
-}
-
-func TestDefaultDBPathWithoutExecutableDir(t *testing.T) {
-	if got := defaultDBPath(1234, "/ignored", false); got != "uchat_1234.db" {
-		t.Fatalf("defaultDBPath no-exe = %q, want bare filename", got)
-	}
-}
-
-func TestGenerateRandomNameShape(t *testing.T) {
-	for range 50 {
-		name := generateRandomName()
-		if len(name) != nameLength {
-			t.Fatalf("name %q len %d, want %d", name, len(name), nameLength)
-		}
-		for _, r := range name {
-			isAlnum := (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
-			if !isAlnum {
-				t.Fatalf("name %q contains non-alphanumeric %q", name, r)
-			}
-		}
-	}
-}
-
-func TestValidateConfigUPnPPortBounds(t *testing.T) {
-	for _, port := range []int{-1, 65536} {
-		cfg := config{name: "alice", upnpExternalPort: port}
-		if err := validateConfig(cfg); err == nil {
-			t.Fatalf("port %d: validateConfig = nil, want error", port)
-		}
-	}
-	if err := validateConfig(config{name: "alice", upnpExternalPort: 65535, logLevel: "info"}); err != nil {
-		t.Fatalf("port 65535: validateConfig = %v, want nil", err)
-	}
-}
-
 // TestWaitForShutdownClosesUDPServer drives the real signal path in a child
 // process: SIGTERM must make waitForShutdown return after closing the UDP
 // server (a second Close then fails on the closed conn).
@@ -263,9 +210,9 @@ func initEndpointsForMode(t *testing.T, headless bool, messageStore *store.Store
 	if err != nil {
 		t.Fatalf("generate node identity: %v", err)
 	}
-	cfg := config{port: 0, name: "endpointtest"}
+	cfg := config.Config{Port: 0, Name: "endpointtest"}
 	if headless {
-		cfg.mode = webModeHeadless
+		cfg.Mode = config.WebModeHeadless
 	}
 	udpServer, _, err := initUDPEndpoints(cfg, messageStore, nodeIdentity)
 	if err != nil {
@@ -282,7 +229,7 @@ func TestMessagingServiceHeadlessSkipsContactStore(t *testing.T) {
 	}
 	t.Cleanup(func() { messageStore.Close() })
 
-	headlessCfg := config{mode: webModeHeadless}
+	headlessCfg := config.Config{Mode: config.WebModeHeadless}
 	headlessServer := initEndpointsForMode(t, true, messageStore)
 	headlessService := newMessagingService(headlessCfg, headlessServer, messageStore)
 	err = headlessService.OfferContact("00112233445566778899aabbccddeeff")
@@ -290,7 +237,7 @@ func TestMessagingServiceHeadlessSkipsContactStore(t *testing.T) {
 		t.Fatalf("headless OfferContact error = %v, want ErrContactStoreUnavailable", err)
 	}
 	normalServer := initEndpointsForMode(t, false, messageStore)
-	normalService := newMessagingService(config{}, normalServer, messageStore)
+	normalService := newMessagingService(config.Config{}, normalServer, messageStore)
 	err = normalService.OfferContact("00112233445566778899aabbccddeeff")
 	if !errors.Is(err, messaging.ErrContactNotFound) {
 		t.Fatalf("normal OfferContact error = %v, want ErrContactNotFound", err)
@@ -307,7 +254,7 @@ func TestRunSubprocessLifecycle(t *testing.T) {
 		dbPath := os.Getenv("GO_RUN_DB")
 		logStore := log.NewStore(log.HistorySize)
 		log.SetDefault(log.NewLoggerWithStore(io.Discard, logStore, "info"))
-		cfg := config{port: 0, name: "runchild", mode: webModeHeadless, dbPath: dbPath, logLevel: "info"}
+		cfg := config.Config{Port: 0, Name: "runchild", Mode: config.WebModeHeadless, DBPath: dbPath, LogLevel: "info"}
 		go func() {
 			if err := run(cfg, logStore); err != nil {
 				os.Exit(2)
