@@ -221,6 +221,8 @@ func (f *fakeStore) RecordIncoming(store.IncomingMessage) (store.Message, bool, 
 
 func (f *fakeStore) CountLimbo(string) (int, error) { return 0, nil }
 
+func (f *fakeStore) OutgoingSeqs(string) (map[string]uint64, error) { return nil, nil }
+
 func (f *fakeStore) DeleteMessagesBySender(string) error { return nil }
 
 func (f *fakeStore) RevealLimbo(string) error { return nil }
@@ -270,6 +272,8 @@ func (r *recordingStore) RecordIncoming(incoming store.IncomingMessage) (store.M
 }
 
 func (r *recordingStore) CountLimbo(string) (int, error) { return 0, nil }
+
+func (r *recordingStore) OutgoingSeqs(string) (map[string]uint64, error) { return nil, nil }
 
 func (r *recordingStore) DeleteMessagesBySender(string) error { return nil }
 

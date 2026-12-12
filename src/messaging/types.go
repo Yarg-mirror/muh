@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
@@ -43,6 +44,7 @@ type Store interface {
 	Record(sender, recipient, message, checksum, sentAt string, raw []byte) (store.Message, bool, error)
 	RecordIncoming(incoming store.IncomingMessage) (store.Message, bool, error)
 	CountLimbo(senderID string) (int, error)
+	OutgoingSeqs(senderID string) (map[string]uint64, error)
 	DeleteMessagesBySender(senderID string) error
 	RevealLimbo(senderID string) error
 	Deliver(checksum string) error
@@ -109,6 +111,7 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		retries:       make(map[string]*retryEntry),
 		seqs:          make(map[string]uint64),
 	}
+	service.seedSeqs(messages, meshSrv.OwnFingerprint())
 	meshSrv.SetHooks(mesh.Hooks{
 		OnPeerLearned: service.peerLearned,
 		OnTick:        service.retryDue,
@@ -132,8 +135,22 @@ func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []b
 	}
 }
 
-// nextSeq returns the next emission sequence for a recipient fingerprint
-// (or address when the key is not learned yet).
+// seedSeqs restores per-recipient emission counters from stored
+// outgoing rows, so seq stays monotonic across restarts. A nil
+// store or identity-less node starts every counter at zero.
+func (s *Service) seedSeqs(messages Store, ownFingerprint string) {
+	if messages == nil || ownFingerprint == "" {
+		return
+	}
+	seqs, err := messages.OutgoingSeqs(ownFingerprint)
+	if err != nil {
+		log.Error("seed emission seq counters failed", "error", err)
+		return
+	}
+	s.seqs = seqs
+}
+
+// nextSeq returns the next emission sequence for a recipient fingerprint.
 func (s *Service) nextSeq(recipientKey string) uint64 {
 	s.seqMu.Lock()
 	defer s.seqMu.Unlock()

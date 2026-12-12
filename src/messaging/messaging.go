@@ -90,7 +90,7 @@ func (s *Service) sendByAddress(server, msg string) error {
 // buildAddressMessage fills a MSG envelope for an address target with the
 // key fingerprints once the peer key is learned.
 func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
-	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.nextSeq(seqKey(snapshot)))
+	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.addressSeq(snapshot))
 	if snapshot.PubKey != nil {
 		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
 		env.RecipientID = identity.Fingerprint(snapshot.PubKey)
@@ -439,11 +439,12 @@ func (s *Service) handleMsgAck(env *envelope.Envelope) {
 	s.markDelivered(checksum)
 }
 
-// seqKey is the emission-sequence counter key: the recipient fingerprint
-// when the key is learned, its endpoint otherwise.
-func seqKey(snapshot mesh.PeerSnapshot) string {
-	if snapshot.PubKey != nil {
-		return mesh.FingerprintHex(snapshot.PubKey)
+// addressSeq returns the next emission seq for a peer whose key is
+// learned; until then the message carries no sequence (0) and
+// consumes nothing, so the fingerprint counter never duplicates.
+func (s *Service) addressSeq(snapshot mesh.PeerSnapshot) uint64 {
+	if snapshot.PubKey == nil {
+		return 0
 	}
-	return snapshot.Addr.String()
+	return s.nextSeq(mesh.FingerprintHex(snapshot.PubKey))
 }
