@@ -1,6 +1,33 @@
 package mesh
 
-import "net"
+import (
+	"net"
+	"net/netip"
+)
+
+// endpointKey canonicalizes addr as a comparable map key: the IP
+// is unmapped (IPv4-in-IPv6 equals IPv4) and the zone is dropped,
+// matching sameEndpoint equality. The zero AddrPort marks an
+// unusable address (nil or non-IP), which no valid peer carries.
+func endpointKey(addr *net.UDPAddr) netip.AddrPort {
+	if addr == nil {
+		return netip.AddrPort{}
+	}
+	ip, ok := netip.AddrFromSlice(addr.IP)
+	if !ok {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(ip.Unmap(), uint16(addr.Port))
+}
+
+// endpointKeyFromString parses an ip:port string into its canonical key.
+func endpointKeyFromString(text string) (netip.AddrPort, bool) {
+	addr, err := net.ResolveUDPAddr("udp", text)
+	if err != nil || addr == nil {
+		return netip.AddrPort{}, false
+	}
+	return endpointKey(addr), true
+}
 
 func (s *Server) isSelf(addr *net.UDPAddr) bool {
 	local, ok := s.Conn.LocalAddr().(*net.UDPAddr)

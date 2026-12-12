@@ -17,7 +17,7 @@ func peerPubKey(t *testing.T, srv *Server, addr string) (pub []byte, has bool, f
 	t.Helper()
 	srv.mu.RLock()
 	defer srv.mu.RUnlock()
-	peer, ok := srv.peers[addr]
+	peer, ok := srv.peers[endpointKey(mustUDPAddr(t, addr))]
 	if !ok {
 		return nil, false, false
 	}

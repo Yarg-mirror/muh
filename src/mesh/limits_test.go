@@ -101,7 +101,7 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 	srv.mu.Lock()
 	for i := 0; i < maxPeers; i++ {
 		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000 + i}
-		srv.peers[addr.String()] = &peer{addr: addr, connected: true}
+		srv.peers[endpointKey(addr)] = &peer{addr: addr, connected: true}
 	}
 	srv.mu.Unlock()
 
@@ -159,7 +159,7 @@ func TestServerRejectsHelloWhenFull(t *testing.T) {
 
 	srv.mu.RLock()
 	count := len(srv.peers)
-	_, known := srv.peers[conn.LocalAddr().String()]
+	_, known := srv.peers[endpointKey(conn.LocalAddr().(*net.UDPAddr))]
 	srv.mu.RUnlock()
 	if count != maxPeers || known {
 		t.Fatalf("peer list changed: count=%d known=%v", count, known)

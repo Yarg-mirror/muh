@@ -29,14 +29,13 @@ func TestConnectNormalizesAddress(t *testing.T) {
 		t.Fatalf("resolve alias: %v", err)
 	}
 	srv.mu.RLock()
-	_, canonical := srv.peers[expected.String()]
-	_, rawAlias := srv.peers[alias]
+	_, canonical := srv.peers[endpointKey(expected)]
+	_, aliasKey := srv.peers[endpointKey(mustUDPAddr(t, alias))]
 	srv.mu.RUnlock()
-	if !canonical || rawAlias {
+	if !canonical || !aliasKey {
 		t.Fatalf("peer key not normalized: canonical=%v alias=%v",
-			canonical, rawAlias)
+			canonical, aliasKey)
 	}
-
 }
 
 // connectLive registers a peer and completes its handshake.
@@ -46,7 +45,7 @@ func connectLive(t *testing.T, srv *Server, address string) *peer {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	srv.mu.Lock()
-	peer := srv.peers[address]
+	peer := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	addr := peer.addr
 	srv.mu.Unlock()
 	srv.learnPeer(addr, "peer", ModeNode, 0, nil)
@@ -74,7 +73,7 @@ func TestConnectWaitsForHandshake(t *testing.T) {
 	}
 
 	srv.mu.Lock()
-	addr := srv.peers[address].addr
+	addr := srv.peers[endpointKey(mustUDPAddr(t, address))].addr
 	srv.mu.Unlock()
 	srv.learnPeer(addr, "bob", ModeNode, 0, nil)
 
@@ -135,14 +134,14 @@ func TestCheckPeersCleansPendingWithZeroInterval(t *testing.T) {
 	}
 	now := time.Now()
 	srv.mu.Lock()
-	peer := srv.peers[address]
+	peer := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	peer.helloRetries = maxHelloRetries
 	peer.lastActivity = now.Add(-helloRetryInterval)
 	srv.mu.Unlock()
 
 	srv.checkPeers(now, 0)
 	srv.mu.RLock()
-	_, still := srv.peers[address]
+	_, still := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if still {
 		t.Fatal("pending peer survived cleanup with a zero interval")
@@ -161,7 +160,7 @@ func TestTouchPeerRejectsPendingUntilHandshake(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	srv.mu.Lock()
-	peer := srv.peers[address]
+	peer := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	addr := peer.addr
 	before := peer.lastActivity
 	srv.mu.Unlock()
@@ -198,7 +197,7 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 	}
 
 	srv.mu.Lock()
-	peer := srv.peers[address]
+	peer := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	base := peer.lastActivity
 	retries := peer.helloRetries
 	srv.mu.Unlock()
@@ -233,7 +232,7 @@ func TestPendingPeerRetriesThenRemoves(t *testing.T) {
 
 	srv.checkPeers(base.Add(6*time.Second), interval)
 	srv.mu.RLock()
-	_, exists := srv.peers[address]
+	_, exists := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if exists {
 		t.Fatal("pending peer must be removed after the last retry")
@@ -267,7 +266,7 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 	srv.checkPeers(now, interval)
 	srv.mu.RLock()
 	missed := peer.missed
-	_, exists := srv.peers[address]
+	_, exists := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if !exists || missed != 2 {
 		t.Fatalf("peer pinged incorrectly: missed=%d exists=%v", missed, exists)
@@ -279,7 +278,7 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 	srv.checkPeers(now, interval)
 	srv.mu.RLock()
 	missed = peer.missed
-	_, exists = srv.peers[address]
+	_, exists = srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if missed != 2 || !exists {
 		t.Fatalf("peer pinged twice or removed too early: missed=%d exists=%v",
@@ -289,7 +288,7 @@ func TestCheckPeersPingsThenRemoves(t *testing.T) {
 	expired := now.Add(time.Duration(maxIdleIntervals+1) * interval)
 	srv.checkPeers(expired, interval)
 	srv.mu.RLock()
-	_, exists = srv.peers[address]
+	_, exists = srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if exists {
 		t.Fatal("idle peer must be removed")

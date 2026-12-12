@@ -43,7 +43,7 @@ func (s *Server) handlePong(remote *net.UDPAddr, env *envelope.Envelope) {
 func (s *Server) recordRtt(remote *net.UDPAddr, rtt time.Duration, peerCount int) (PeerInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	peer, ok := s.peers[remote.String()]
+	peer, ok := s.peers[endpointKey(remote)]
 	if !ok {
 		return PeerInfo{}, false
 	}

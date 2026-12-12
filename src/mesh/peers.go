@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/netip"
 	"sort"
 	"time"
 
@@ -41,15 +42,11 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 	return info
 }
 
-// peerByAddrLocked finds a peer by endpoint. Caller must hold s.mu
-// (read or write); keys are addr.String() but equality is IP+port.
-func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (string, *peer) {
-	for key, candidate := range s.peers {
-		if sameEndpoint(candidate.addr, addr) {
-			return key, candidate
-		}
-	}
-	return "", nil
+// peerByAddrLocked finds a peer by canonical endpoint key. Caller
+// must hold s.mu (read or write).
+func (s *Server) peerByAddrLocked(addr *net.UDPAddr) (netip.AddrPort, *peer) {
+	key := endpointKey(addr)
+	return key, s.peers[key]
 }
 
 // setPeerCount stores the peer count advertised by remote and publishes the
@@ -58,7 +55,7 @@ func (s *Server) setPeerCount(remote *net.UDPAddr, count int) {
 	count = clampPeerCount(count)
 	var changed PeerInfo
 	s.mu.Lock()
-	if peer, ok := s.peers[remote.String()]; ok && peer.peerCount != count {
+	if peer, ok := s.peers[endpointKey(remote)]; ok && peer.peerCount != count {
 		peer.peerCount = count
 		changed = peerInfo(remote.String(), peer, true)
 	}
@@ -98,7 +95,7 @@ const (
 // peerUpdate is the result of upserting a peer. changed is non-nil
 // only for Added, or Updated with an observable change to publish.
 type peerUpdate struct {
-	key     string
+	key     netip.AddrPort
 	outcome peerOutcome
 	changed *PeerInfo
 }
@@ -195,15 +192,15 @@ func learnPeerPubKeyLocked(peerAddr string, peer *peer, pubKey []byte) (pubLearn
 
 // buildPeerUpdateAfterFields builds the peerUpdate once fields are
 // applied. Caller must hold s.mu.
-func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName string, oldMode NodeMode, oldCount int, wasConnected, pubLearned bool) peerUpdate {
+func (s *Server) buildPeerUpdateAfterFields(peerAddr netip.AddrPort, peer *peer, oldName string, oldMode NodeMode, oldCount int, wasConnected, pubLearned bool) peerUpdate {
 	update := peerUpdate{
 		key:     peerAddr,
 		outcome: peerOutcomeUpdated,
-		changed: computePeerInfoChange(peerAddr, oldName, oldMode, oldCount, wasConnected, peer),
+		changed: computePeerInfoChange(peerAddr.String(), oldName, oldMode, oldCount, wasConnected, peer),
 	}
 	if pubLearned {
 		s.indexPeerLocked(peerAddr, peer)
-		info := peerInfo(peerAddr, peer, false)
+		info := peerInfo(peerAddr.String(), peer, false)
 		update.changed = &info
 	}
 	return update
@@ -211,8 +208,8 @@ func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName
 
 // updatePeerFieldsLocked updates an existing peer. Caller must hold s.mu.
 // A differing pubKey rejects the whole update (TOFU), untouched.
-func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name string, mode NodeMode, peerCount int, now time.Time, pubKey []byte) peerUpdate {
-	pubLearned, rejected := learnPeerPubKeyLocked(peerAddr, peer, pubKey)
+func (s *Server) updatePeerFieldsLocked(peerAddr netip.AddrPort, peer *peer, name string, mode NodeMode, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+	pubLearned, rejected := learnPeerPubKeyLocked(peerAddr.String(), peer, pubKey)
 	if rejected {
 		return peerUpdate{key: peerAddr, outcome: peerOutcomeRejectedKey}
 	}
@@ -252,12 +249,12 @@ func attachPeerPubKey(created *peer, pubKey []byte) {
 // indexPeerLocked maps a learned key fingerprint to its endpoint. The
 // last learned endpoint wins; the old peer entry itself is untouched.
 // Caller must hold s.mu.
-func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
+func (s *Server) indexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 	if knownPeer.pubKey == nil {
 		return
 	}
 	if s.directory == nil {
-		s.directory = make(map[string]string)
+		s.directory = make(map[string]netip.AddrPort)
 	}
 	fingerprint := FingerprintHex(knownPeer.pubKey)
 	s.directory[fingerprint] = key
@@ -266,7 +263,7 @@ func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
 
 // unindexPeerLocked removes the mapping only when it still points at key.
 // Caller must hold s.mu.
-func (s *Server) unindexPeerLocked(key string, knownPeer *peer) {
+func (s *Server) unindexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 	if knownPeer.pubKey == nil || s.directory == nil {
 		return
 	}
@@ -278,10 +275,10 @@ func (s *Server) unindexPeerLocked(key string, knownPeer *peer) {
 
 // registerNewPeerLocked inserts a new peer and increments the counter.
 // Caller must hold s.mu.
-func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
+func (s *Server) registerNewPeerLocked(key netip.AddrPort, peer *peer) peerUpdate {
 	s.peers[key] = peer
 	s.indexPeerLocked(key, peer)
-	info := peerInfo(key, peer, false)
+	info := peerInfo(key.String(), peer, false)
 	return peerUpdate{
 		key:     key,
 		outcome: peerOutcomeAdded,
@@ -298,7 +295,7 @@ func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name string, mode NodeMode,
 	if len(s.peers) >= maxPeers {
 		return peerUpdate{outcome: peerOutcomeRejectedFull}
 	}
-	key := addr.String()
+	key := endpointKey(addr)
 	jitter := s.newPingJitter()
 	peer := createPeerLocked(addr, name, mode, peerCount, now, jitter, pubKey)
 	return s.registerNewPeerLocked(key, peer)
@@ -326,10 +323,10 @@ func (s *Server) publishPeerChange(update peerUpdate) {
 
 // removePeerLocked removes a peer, returning its key and connected state.
 // Caller must hold s.mu.
-func (s *Server) removePeerLocked(remote *net.UDPAddr) (string, bool) {
+func (s *Server) removePeerLocked(remote *net.UDPAddr) (netip.AddrPort, bool) {
 	key, peer := s.peerByAddrLocked(remote)
 	if peer == nil {
-		return "", false
+		return netip.AddrPort{}, false
 	}
 	delete(s.peers, key)
 	s.unindexPeerLocked(key, peer)
@@ -342,7 +339,7 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	s.mu.Lock()
 	key, connected := s.removePeerLocked(remote)
 	s.mu.Unlock()
-	if key == "" {
+	if key == (netip.AddrPort{}) {
 		return
 	}
 	log.Info("peer dropped", "remote", key, "reason", reason)
@@ -382,11 +379,16 @@ func snapshotPeer(knownPeer *peer) PeerSnapshot {
 	}
 }
 
-// PeerSnapshotByKey returns a copy of the peer stored under key.
+// PeerSnapshotByKey returns a copy of the peer stored under key
+// (an ip:port string in any representation).
 func (s *Server) PeerSnapshotByKey(key string) (PeerSnapshot, bool) {
+	endpoint, ok := endpointKeyFromString(key)
+	if !ok {
+		return PeerSnapshot{}, false
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	knownPeer, found := s.peers[key]
+	knownPeer, found := s.peers[endpoint]
 	if !found {
 		return PeerSnapshot{}, false
 	}
@@ -479,10 +481,13 @@ func FingerprintHex(publicKey ed25519.PublicKey) string {
 // peerLabel returns the known name for address, or address when unknown.
 // It is used for stored message authors, not for log labels.
 func (s *Server) peerLabel(address string) string {
+	endpoint, ok := endpointKeyFromString(address)
+	if !ok {
+		return address
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	// Map keys are addr.String() at every insert site, so lookup suffices.
-	if peer, ok := s.peers[address]; ok && peer.name != "" {
+	if peer, found := s.peers[endpoint]; found && peer.name != "" {
 		return peer.name
 	}
 	return address
@@ -490,30 +495,29 @@ func (s *Server) peerLabel(address string) string {
 
 // collectConnectedPeerAddrsLocked returns sorted addresses of connected peers.
 // Caller must hold s.mu.RLock.
-func (s *Server) collectConnectedPeerAddrsLocked() []string {
-	addrs := make([]string, 0, len(s.peers))
+func (s *Server) collectConnectedPeerAddrsLocked() []netip.AddrPort {
+	addrs := make([]netip.AddrPort, 0, len(s.peers))
 	for addr, peer := range s.peers {
 		if peer.connected {
 			addrs = append(addrs, addr)
 		}
 	}
 	sort.Slice(addrs, func(i, j int) bool {
-		firstPeer, secondPeer := s.peers[addrs[i]], s.peers[addrs[j]]
-		if firstPeer.addr.Port != secondPeer.addr.Port {
-			return firstPeer.addr.Port < secondPeer.addr.Port
+		if addrs[i].Port() != addrs[j].Port() {
+			return addrs[j].Port() > addrs[i].Port()
 		}
-		return addrs[i] < addrs[j]
+		return addrs[j].String() > addrs[i].String()
 	})
 	return addrs
 }
 
 // buildPeerInfosLocked builds PeerInfo slice from sorted addresses.
 // Caller must hold s.mu.RLock.
-func (s *Server) buildPeerInfosLocked(addrs []string) []PeerInfo {
+func (s *Server) buildPeerInfosLocked(addrs []netip.AddrPort) []PeerInfo {
 	out := make([]PeerInfo, 0, len(addrs))
 	for _, addr := range addrs {
 		peer := s.peers[addr]
-		out = append(out, peerInfo(addr, peer, true))
+		out = append(out, peerInfo(addr.String(), peer, true))
 	}
 	return out
 }

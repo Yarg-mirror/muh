@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"testing"
@@ -29,14 +30,15 @@ func mustUDPAddr(t *testing.T, s string) *net.UDPAddr {
 	return addr
 }
 
-func insertPeer(t *testing.T, srv *Server, addr string, p *peer) string {
+func insertPeer(t *testing.T, srv *Server, addr string, p *peer) netip.AddrPort {
 	t.Helper()
 	parsed := mustUDPAddr(t, addr)
 	p.addr = parsed
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	srv.peers[parsed.String()] = p
-	return parsed.String()
+	key := endpointKey(parsed)
+	srv.peers[key] = p
+	return key
 }
 
 func TestCollectPeerChecksDecisionTable(t *testing.T) {
@@ -47,7 +49,7 @@ func TestCollectPeerChecksDecisionTable(t *testing.T) {
 		srv := unitServer(t)
 		key := insertPeer(t, srv, "127.0.0.1:9001", &peer{lastActivity: now.Add(-helloRetryInterval)})
 		checks := srv.collectPeerChecks(now, interval)
-		if len(checks.hellos) != 1 || checks.hellos[0].String() != key {
+		if len(checks.hellos) != 1 || checks.hellos[0].String() != key.String() {
 			t.Fatalf("hellos = %v, want [%s]", checks.hellos, key)
 		}
 		srv.mu.RLock()
@@ -89,10 +91,10 @@ func TestCollectPeerChecksDecisionTable(t *testing.T) {
 			connected: true, lastActivity: now.Add(-4 * interval),
 		})
 		checks := srv.collectPeerChecks(now, interval)
-		if len(checks.removed) != 1 || checks.removed[0].String() != key {
+		if len(checks.removed) != 1 || checks.removed[0].String() != key.String() {
 			t.Fatalf("removed = %v, want [%s]", checks.removed, key)
 		}
-		if got := srv.advertisedPeerCount(mustUDPAddr(t, key)); got != 1 {
+		if got := srv.advertisedPeerCount(mustUDPAddr(t, "127.0.0.1:9004")); got != 1 {
 			t.Fatalf("advertised count after expiry = %d, want 1 (no phantom connected peer)", got)
 		}
 	})
@@ -163,7 +165,7 @@ func TestPeerLookupAndTouch(t *testing.T) {
 		t.Fatalf("touchPeer(connected) = %v,%v, want true,true", known, accepted)
 	}
 	srv.mu.RLock()
-	peer := srv.peers[mustUDPAddr(t, connectedAddr).String()]
+	peer := srv.peers[endpointKey(mustUDPAddr(t, connectedAddr))]
 	srv.mu.RUnlock()
 	if peer.missed != 0 || peer.lastActivity.IsZero() {
 		t.Fatalf("connected peer after touch missed=%d activity=%v, want 0 + refreshed", peer.missed, peer.lastActivity)
@@ -315,8 +317,8 @@ func (f *fakeConn) writtenEnvelopes(t *testing.T) []*envelope.Envelope {
 func fakeServer(fc *fakeConn) *Server {
 	return &Server{
 		Conn:      fc,
-		peers:     make(map[string]*peer),
-		directory: make(map[string]string),
+		peers:     make(map[netip.AddrPort]*peer),
+		directory: make(map[string]netip.AddrPort),
 		searches:  make(map[string]*peerSearch),
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),

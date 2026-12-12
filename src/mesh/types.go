@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -55,8 +56,8 @@ type peer struct {
 type Server struct {
 	Port           int
 	Conn           udpSocket
-	peers          map[string]*peer
-	directory      map[string]string // fingerprint hex -> peer key
+	peers          map[netip.AddrPort]*peer
+	directory      map[string]netip.AddrPort // fingerprint hex -> peer key
 	searches       map[string]*peerSearch
 	hooks          Hooks
 	mu             sync.RWMutex
@@ -109,7 +110,7 @@ type PeerSnapshot struct {
 }
 
 type pingTarget struct {
-	key       string
+	key       netip.AddrPort
 	addr      *net.UDPAddr
 	recipient string
 	missed    int

@@ -3,6 +3,7 @@ package mesh
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
@@ -44,8 +45,8 @@ func newServerState(port int, conn *net.UDPConn, name string, mode NodeMode, id 
 	return &Server{
 		Port:      port,
 		Conn:      conn,
-		peers:     make(map[string]*peer),
-		directory: make(map[string]string),
+		peers:     make(map[netip.AddrPort]*peer),
+		directory: make(map[string]netip.AddrPort),
 		searches:  make(map[string]*peerSearch),
 		stopCh:    make(chan struct{}),
 		serveDone: make(chan struct{}),
@@ -135,7 +136,7 @@ func (s *Server) refreshKnownPeerLocked(knownPeer *peer) *net.UDPAddr {
 // registerPeer adds or refreshes a peer and returns its handshake target.
 // The known result reports whether the peer already existed.
 func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
-	key := addr.String()
+	key := endpointKey(addr)
 	s.mu.Lock()
 	if knownPeer, ok := s.peers[key]; ok {
 		target := s.refreshKnownPeerLocked(knownPeer)
@@ -152,7 +153,7 @@ func (s *Server) registerPeer(addr *net.UDPAddr) (*net.UDPAddr, bool, error) {
 }
 
 // insertNewPeerLocked adds a pending peer. Caller must hold s.mu.
-func (s *Server) insertNewPeerLocked(key string, addr *net.UDPAddr) {
+func (s *Server) insertNewPeerLocked(key netip.AddrPort, addr *net.UDPAddr) {
 	s.peers[key] = &peer{
 		addr: addr, lastActivity: time.Now(), helloRetries: 1,
 	}

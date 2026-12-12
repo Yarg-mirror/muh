@@ -33,10 +33,10 @@ func TestSortSharedPeersOrderAndCap(t *testing.T) {
 }
 
 func TestPingRecipientFallback(t *testing.T) {
-	if got := pingRecipient("1.1.1.1:1", &peer{name: "bob"}); got != "bob" {
+	if got := pingRecipient(endpointKey(mustUDPAddr(t, "1.1.1.1:1")), &peer{name: "bob"}); got != "bob" {
 		t.Fatalf("named recipient = %q, want bob", got)
 	}
-	if got := pingRecipient("1.1.1.1:1", &peer{}); got != "1.1.1.1:1" {
+	if got := pingRecipient(endpointKey(mustUDPAddr(t, "1.1.1.1:1")), &peer{}); got != "1.1.1.1:1" {
 		t.Fatalf("anonymous recipient = %q, want key fallback", got)
 	}
 }

@@ -68,7 +68,7 @@ func TestHelloWithInformativeIDsLearnsPeer(t *testing.T) {
 	srv.handleDatagram(remote, forgedEnvelope(t, peerID, envelope.HELLO, payload))
 
 	srv.mu.RLock()
-	learned, found := srv.peers[remote.String()]
+	learned, found := srv.peers[endpointKey(remote)]
 	srv.mu.RUnlock()
 	if !found || learned.pubKey == nil {
 		t.Fatal("HELLO with arbitrary header IDs not admitted")
@@ -145,7 +145,7 @@ func TestGoodbyeWithInformativeIDsDropsPeer(t *testing.T) {
 	goodbye := envelope.EncodeGoodbye(time.Now().UTC())
 	srv.handleDatagram(remote, forgedEnvelope(t, peerID, envelope.GOODBYE, goodbye))
 	srv.mu.RLock()
-	_, stillKnown := srv.peers[remote.String()]
+	_, stillKnown := srv.peers[endpointKey(remote)]
 	srv.mu.RUnlock()
 	if stillKnown {
 		t.Fatal("GOODBYE with arbitrary header IDs did not drop the peer")

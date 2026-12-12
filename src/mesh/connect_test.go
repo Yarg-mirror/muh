@@ -115,12 +115,12 @@ func TestRejectFullDropsPendingPeer(t *testing.T) {
 		t.Fatalf("Connect failed: %v", err)
 	}
 	srv.mu.RLock()
-	addr := srv.peers[address].addr
+	addr := srv.peers[endpointKey(mustUDPAddr(t, address))].addr
 	srv.mu.RUnlock()
 
 	srv.handleReject(addr, envelope.RejectFull)
 	srv.mu.RLock()
-	_, still := srv.peers[address]
+	_, still := srv.peers[endpointKey(mustUDPAddr(t, address))]
 	srv.mu.RUnlock()
 	if still {
 		t.Fatal("pending peer survived a full REJECT")
@@ -137,7 +137,7 @@ func TestConnectRejectsWhenFull(t *testing.T) {
 	srv.mu.Lock()
 	for i := 0; i < maxPeers; i++ {
 		addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000 + i}
-		srv.peers[addr.String()] = &peer{addr: addr, connected: true}
+		srv.peers[endpointKey(addr)] = &peer{addr: addr, connected: true}
 	}
 	srv.mu.Unlock()
 

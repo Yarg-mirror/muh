@@ -3,6 +3,7 @@ package mesh
 import (
 	"encoding/hex"
 	"net"
+	"net/netip"
 	"sort"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
@@ -18,7 +19,7 @@ const (
 
 // peerSearch tracks the peers already asked for one fingerprint.
 type peerSearch struct {
-	asked map[string]struct{}
+	asked map[netip.AddrPort]struct{}
 }
 
 // SearchFingerprint looks up a key fingerprint. A directory hit returns
@@ -49,7 +50,7 @@ func (s *Server) beginSearchLocked(fingerprintText string) ([]*net.UDPAddr, bool
 	if _, running := s.searches[fingerprintText]; running {
 		return nil, false
 	}
-	search := &peerSearch{asked: make(map[string]struct{})}
+	search := &peerSearch{asked: make(map[netip.AddrPort]struct{})}
 	s.searches[fingerprintText] = search
 	return s.pickSearchTargetsLocked(search), true
 }
@@ -83,7 +84,7 @@ func (s *Server) pickSearchTargetsLocked(search *peerSearch) []*net.UDPAddr {
 	}
 	targets := make([]*net.UDPAddr, 0, len(candidates))
 	for _, entry := range candidates {
-		search.asked[entry.addr.String()] = struct{}{}
+		search.asked[endpointKey(entry.addr)] = struct{}{}
 		targets = append(targets, entry.addr)
 	}
 	return targets

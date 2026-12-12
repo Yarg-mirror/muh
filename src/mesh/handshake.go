@@ -80,17 +80,15 @@ func (s *Server) reconnectWithHello(remote *net.UDPAddr, reasonName string) {
 func (s *Server) claimReconnect(remote *net.UDPAddr, now time.Time) (known, throttled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, candidate := range s.peers {
-		if !sameEndpoint(candidate.addr, remote) {
-			continue
-		}
-		if !candidate.lastHello.IsZero() && now.Sub(candidate.lastHello) < helloCooldown {
-			return true, true
-		}
+	candidate, found := s.peers[endpointKey(remote)]
+	if !found {
+		return false, false
+	}
+	if candidate.lastHello.IsZero() || now.Sub(candidate.lastHello) >= helloCooldown {
 		candidate.lastHello = now
 		return true, false
 	}
-	return false, false
+	return true, true
 }
 
 // helloInfo is the identity carried by a HELLO or HELLO_ACK.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
@@ -49,7 +50,7 @@ type peerChecks struct {
 	pings          []pingTarget
 	hellos         []*net.UDPAddr
 	removed        []*net.UDPAddr
-	removedPending []string
+	removedPending []netip.AddrPort
 }
 
 // checkPeers retries pending handshakes, pings live peers idle one interval,
@@ -108,7 +109,7 @@ func (s *Server) collectConnectedPeerChecksLocked(now time.Time, interval time.D
 
 // collectConnectedPeerLocked decides expiry vs ping for one connected peer.
 // Caller must hold s.mu.
-func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duration, key string, peer *peer, checks *peerChecks) {
+func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duration, key netip.AddrPort, peer *peer, checks *peerChecks) {
 	missed := int(now.Sub(peer.lastActivity) / interval)
 	if missed <= 0 {
 		peer.missed = 0
@@ -127,17 +128,17 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 	})
 }
 
-func (s *Server) dropExpiredPeerLocked(key string, peer *peer, checks *peerChecks) {
+func (s *Server) dropExpiredPeerLocked(key netip.AddrPort, peer *peer, checks *peerChecks) {
 	delete(s.peers, key)
 	s.unindexPeerLocked(key, peer)
 	checks.removed = append(checks.removed, peer.addr)
 }
 
-func pingRecipient(key string, peer *peer) string {
+func pingRecipient(key netip.AddrPort, peer *peer) string {
 	if peer.name != "" {
 		return peer.name
 	}
-	return key
+	return key.String()
 }
 
 func (s *Server) expirePeers(checks peerChecks) {
