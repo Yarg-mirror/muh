@@ -212,9 +212,6 @@ function notifyDesktop(title, body) {
     }
     if (contact.state === 'candidate') {
       actionsElement.appendChild(contactActionText(contact));
-      const proposeButton = contactActionButton('propose', t('chat.propose_contact', 'Propose'));
-      proposeButton.disabled = !contact.present;
-      actionsElement.appendChild(proposeButton);
       actionsElement.hidden = false;
     }
     if (contact.state === 'outgoing') {

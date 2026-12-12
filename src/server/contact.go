@@ -22,11 +22,11 @@ func (s *Server) SetContactStore(contacts ContactStore) {
 	s.contacts = contacts
 }
 
-// ProposeContact sends a CONTACT_OFFER for a candidate or outgoing
-// contact whose peer is currently connected. A nil force resend still
-// honors the per-fingerprint resend interval on reconnect paths only;
-// an explicit call always resends an outgoing offer.
-func (s *Server) ProposeContact(contactID string) error {
+// OfferContact sends a CONTACT_OFFER for a candidate or outgoing
+// contact whose peer is currently connected. It runs when a contact
+// is added by public key; an outgoing offer is always resent, while
+// reconnect resends honor the per-fingerprint resend interval.
+func (s *Server) OfferContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
 	contact, found, err := s.lookupContact(contactID)
@@ -98,9 +98,9 @@ func (s *Server) RefuseContact(contactID string) error {
 	return nil
 }
 
-// maybeProposeContact runs after a handshake completes: a candidate
+// maybeOfferContact runs after a handshake completes: a candidate
 // contact starts its offer, an outgoing one resends within budget.
-func (s *Server) maybeProposeContact(remote *net.UDPAddr) {
+func (s *Server) maybeOfferContact(remote *net.UDPAddr) {
 	if s.contacts == nil || s.identity == nil {
 		return
 	}

@@ -43,7 +43,7 @@ type ContactStore interface {
 
 // ContactManager drives the mutual-acceptation actions from HTTP.
 type ContactManager interface {
-	ProposeContact(contactID string) error
+	OfferContact(contactID string) error
 	AcceptContact(contactID string) error
 	RefuseContact(contactID string) error
 }

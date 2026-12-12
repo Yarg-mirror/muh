@@ -29,7 +29,6 @@ const I18N = {
     "chat.contact_offer_received": "{name} veut vous ajouter comme contact.",
     "chat.accept_contact": "Accepter",
     "chat.refuse_contact": "Refuser",
-    "chat.propose_contact": "Proposer",
     "chat.contact_candidate": "à proposer",
     "chat.contact_outgoing": "offre envoyée",
     "chat.contact_incoming": "demande reçue",

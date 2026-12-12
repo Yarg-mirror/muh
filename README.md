@@ -117,8 +117,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/peer \
 | `GET /api/v1/events` | flux SSE (ci-dessous) |
 | `POST /api/v1/message` | `{"address":"...","message":"..."}` |
 | `POST`/`PUT /api/v1/peer` | `{"address":"..."}` |
-| `POST /api/v1/contact` | `{"pubkey":"..."}` (clé publique base64, 32 octets) ; contact créé en état `candidate` |
-| `POST /api/v1/contact/{id}/propose` | envoie la `CONTACT_OFFER` au pair connecté (404 inconnu, 400 pair absent, 409 mauvais état) |
+| `POST /api/v1/contact` | `{"pubkey":"..."}` (clé publique base64, 32 octets) ; contact créé en état `candidate`, offre envoyée dès l’ajout si le pair est connecté, sinon au prochain handshake |
 | `POST /api/v1/contact/{id}/accept` | accepte une demande `incoming` et répond par l’ACK signé |
 | `POST /api/v1/contact/{id}/refuse` | refuse une demande `incoming` (suppression silencieuse) |
 

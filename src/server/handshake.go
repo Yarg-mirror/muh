@@ -28,7 +28,7 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	s.resendPending(remote, info.name)
 	s.sendPing(remote)
-	s.maybeProposeContact(remote)
+	s.maybeOfferContact(remote)
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {

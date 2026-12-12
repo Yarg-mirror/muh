@@ -37,7 +37,6 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact", handler.addContact)
 	mux.HandleFunc("/api/v1/contacts", handler.listContacts)
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
-	mux.HandleFunc("/api/v1/contact/{id}/propose", handler.proposeContact)
 	mux.HandleFunc("/api/v1/contact/{id}/accept", handler.acceptContact)
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
 }
@@ -149,6 +148,7 @@ func (handler apiHandler) addContact(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	handler.offerAddedContact(stored)
 	writeJSON(w, map[string]string{"status": "added", "id": stored.ID})
 }
 
@@ -164,6 +164,19 @@ func executeAddContact(contacts ContactStore, contact store.Contact) (store.Cont
 	return stored, nil
 }
 
+// offerAddedContact sends the offer right away when the peer is
+// connected; when it is absent (or the contact is already settled),
+// the next handshake starts the offer instead.
+func (handler apiHandler) offerAddedContact(contact store.Contact) {
+	if handler.contactManager == nil {
+		return
+	}
+	err := handler.contactManager.OfferContact(contact.ID)
+	if err == nil || errors.Is(err, server.ErrPeerNotFound) || errors.Is(err, server.ErrInvalidContactState) {
+		return
+	}
+	log.Warn("contact offer on add failed", "id", contact.ID, "error", err)
+}
 func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(pubkeyText))
 	if err != nil {
@@ -179,12 +192,6 @@ func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 		Pubkey: base64.StdEncoding.EncodeToString(decoded),
 		State:  store.ContactStateCandidate,
 	}, nil
-}
-
-func (handler apiHandler) proposeContact(w http.ResponseWriter, r *http.Request) {
-	contactAction(w, r, handler.contactManager, "proposed", func(manager ContactManager, contactID string) error {
-		return manager.ProposeContact(contactID)
-	})
 }
 
 func (handler apiHandler) acceptContact(w http.ResponseWriter, r *http.Request) {
