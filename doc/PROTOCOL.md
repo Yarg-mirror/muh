@@ -120,7 +120,14 @@ Décision locale du destinataire
 (`incoming`, boutons Accepter/Refuser dans l’UI ; le refus supprime
 la ligne en silence), puis `CONTACT_OFFER_ACK` signé reprenant le
 nonce. Les deux côtés convergent en `accepted` ; le nonce stocké est
-effacé dès l’acceptation. Détails des payloads dans
+effacé dès l’acceptation.
+
+Un pair `headless` ne gère pas les contacts : aucun store
+contact chez lui (offres reçues ignorées, aucune émise), et
+l’émetteur supprime sa ligne `candidate`/`outgoing` vers un
+tel pair dès que son mode est connu, au lieu d’émettre.
+S’ajouter soi-même est ignoré silencieusement (ligne
+supprimée, aucune offre). Détails des payloads dans
 [`FORMAT.md`](FORMAT.md).
 
 ## Fiabilité actuelle

@@ -26,6 +26,8 @@ func (s *Server) SetContactStore(contacts ContactStore) {
 // contact whose peer is currently connected. It runs when a contact
 // is added by public key; an outgoing offer is always resent, while
 // reconnect resends honor the per-fingerprint resend interval.
+// Self-contacts and headless peers never receive an offer: their
+// pending row is dropped silently (see settleUndeliverableOffer).
 func (s *Server) OfferContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
@@ -37,6 +39,9 @@ func (s *Server) OfferContact(contactID string) error {
 		return ErrContactNotFound
 	}
 	remote, present := s.remoteByFingerprint(contactID)
+	if settled, err := s.settleUndeliverableOffer(contact, remote, present); settled || err != nil {
+		return err
+	}
 	if !present {
 		return ErrPeerNotFound
 	}
@@ -98,31 +103,95 @@ func (s *Server) RefuseContact(contactID string) error {
 	return nil
 }
 
+// handshakeContact returns the stored contact authenticated by the
+// peer at remote, if any.
+func (s *Server) handshakeContact(remote *net.UDPAddr) (store.Contact, bool) {
+	publicKey, found := s.learnedPubKey(remote)
+	if !found {
+		return store.Contact{}, false
+	}
+	contactID := fingerprintHex(publicKey)
+	contact, stored, err := s.contacts.GetContact(contactID)
+	if err != nil {
+		log.Error("contact lookup failed", "id", contactID, "error", err)
+		return store.Contact{}, false
+	}
+	return contact, stored
+}
+
+// sendOfferLogged sends an automatic offer and logs failures.
+func (s *Server) sendOfferLogged(contact store.Contact, remote *net.UDPAddr) {
+	if err := s.sendOfferLocked(contact, remote, false); err != nil {
+		log.Error("contact offer failed", "id", contact.ID, "error", err)
+	}
+}
+
+// settleUndeliverableOffer silently drops the pending row when the
+// contact is ourselves or a headless peer (mode learned at HELLO):
+// neither can ever receive or answer an offer. Reports whether the
+// offer is settled and must not be sent.
+func (s *Server) settleUndeliverableOffer(contact store.Contact, remote *net.UDPAddr, present bool) (bool, error) {
+	if contact.ID == s.ownFingerprint() {
+		return true, s.dropPendingContact(contact)
+	}
+	if present && s.peerMode(remote) == ModeHeadless {
+		return true, s.dropPendingContact(contact)
+	}
+	return false, nil
+}
+
+// dropPendingContact deletes a candidate/outgoing row and publishes
+// the contact event; settled (accepted/incoming) rows stay untouched.
+func (s *Server) dropPendingContact(contact store.Contact) error {
+	if contact.State != store.ContactStateCandidate && contact.State != store.ContactStateOutgoing {
+		return nil
+	}
+	if err := s.contacts.DeleteContact(contact.ID); err != nil {
+		return err
+	}
+	s.publishContact(contact)
+	return nil
+}
+
+// peerMode returns the mode learned at HELLO for remote, if known.
+func (s *Server) peerMode(remote *net.UDPAddr) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	knownPeer, found := s.peers[remote.String()]
+	if !found {
+		return ""
+	}
+	return knownPeer.mode
+}
+
+// ownFingerprint returns our hex fingerprint, or "" without identity.
+func (s *Server) ownFingerprint() string {
+	if s.identity == nil {
+		return ""
+	}
+	return fingerprintHex(s.identity.PublicKey())
+}
+
 // maybeOfferContact runs after a handshake completes: a candidate
 // contact starts its offer, an outgoing one resends within budget.
 func (s *Server) maybeOfferContact(remote *net.UDPAddr) {
 	if s.contacts == nil || s.identity == nil {
 		return
 	}
-	publicKey, found := s.learnedPubKey(remote)
-	if !found {
-		return
-	}
-	contactID := fingerprintHex(publicKey)
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
-	contact, stored, err := s.contacts.GetContact(contactID)
-	if err != nil {
-		log.Error("contact lookup failed", "id", contactID, "error", err)
-		return
-	}
+	contact, stored := s.handshakeContact(remote)
 	if !stored {
 		return
 	}
-	if contact.State == store.ContactStateCandidate || contact.State == store.ContactStateOutgoing {
-		if err := s.sendOfferLocked(contact, remote, false); err != nil {
-			log.Error("contact offer failed", "id", contactID, "error", err)
+	if settled, err := s.settleUndeliverableOffer(contact, remote, true); settled || err != nil {
+		if err != nil {
+			log.Error("contact drop failed", "id", contact.ID, "error", err)
 		}
+		return
+	}
+	if contact.State == store.ContactStateCandidate || contact.State == store.ContactStateOutgoing {
+		s.sendOfferLogged(contact, remote)
 	}
 }
 
