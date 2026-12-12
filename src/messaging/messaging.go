@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"net"
 	"time"
@@ -30,14 +31,14 @@ func validateMessageContent(msg string) error {
 }
 
 // buildMessageEnvelope creates a MSG envelope for the given parameters.
-func (s *Service) buildMessageEnvelope(recipient, msg string) *envelope.Envelope {
+func (s *Service) buildMessageEnvelope(recipient, msg string, seq uint64) *envelope.Envelope {
 	return &envelope.Envelope{
 		Type:      envelope.MSG,
 		Payload:   []byte(msg),
 		Sender:    s.mesh.Name(),
 		Recipient: recipient,
 		Timestamp: time.Now().UTC(),
-		Seq:       0,
+		Seq:       seq,
 	}
 }
 
@@ -68,7 +69,8 @@ func (s *Service) SendMsg(server string, msg string) error {
 	}
 
 	recipient := s.mesh.PeerLabel(key)
-	env := s.buildMessageEnvelope(recipient, msg)
+	seq := s.nextSeq(seqKey(snapshot))
+	env := s.buildMessageEnvelope(recipient, msg, seq)
 
 	data, err := s.mesh.EncodeEnvelope(snapshot.Addr, env)
 	if err != nil {
@@ -236,4 +238,13 @@ func (s *Service) handleMsgAck(env *envelope.Envelope) {
 		return
 	}
 	s.markDelivered(checksum)
+}
+
+// seqKey is the emission-sequence counter key: the recipient fingerprint
+// when the key is learned, its endpoint otherwise.
+func seqKey(snapshot mesh.PeerSnapshot) string {
+	if snapshot.HasPubKey {
+		return mesh.FingerprintHex(ed25519.PublicKey(snapshot.PubKey[:]))
+	}
+	return snapshot.Addr.String()
 }

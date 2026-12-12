@@ -43,6 +43,7 @@ type Message struct {
 	Message     string `json:"message"`
 	RawEnvelope []byte `json:"-"`
 	Checksum    string `json:"checksum"`
+	Seq         int64  `json:"seq"`
 	Delivered   bool   `json:"delivered"`
 	Failed      bool   `json:"failed"`
 }

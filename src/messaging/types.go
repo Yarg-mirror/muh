@@ -69,6 +69,8 @@ type Service struct {
 	refusedOffers map[string]struct{}
 	retryMu       sync.Mutex
 	retries       map[string]*retryEntry
+	seqMu         sync.Mutex
+	seqs          map[string]uint64
 }
 
 // New builds the messaging service on meshSrv and installs its hooks.
@@ -82,6 +84,7 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		offerSentAt:   make(map[string]time.Time),
 		refusedOffers: make(map[string]struct{}),
 		retries:       make(map[string]*retryEntry),
+		seqs:          make(map[string]uint64),
 	}
 	meshSrv.SetHooks(mesh.Hooks{
 		OnPeerLearned: service.peerLearned,
@@ -103,6 +106,18 @@ func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []b
 	case envelope.CONTACT_OFFER_ACK:
 		s.handleContactOfferAck(remote, env)
 	}
+}
+
+// nextSeq returns the next emission sequence for a recipient fingerprint
+// (or address when the key is not learned yet).
+func (s *Service) nextSeq(recipientKey string) uint64 {
+	s.seqMu.Lock()
+	defer s.seqMu.Unlock()
+	if s.seqs == nil {
+		s.seqs = make(map[string]uint64)
+	}
+	s.seqs[recipientKey]++
+	return s.seqs[recipientKey]
 }
 
 // peerLearned replays pending messages for a freshly verified peer and

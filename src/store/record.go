@@ -35,12 +35,12 @@ func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw 
 	defer s.writeMu.Unlock()
 
 	const query = `INSERT INTO message
-		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered)
-		SELECT ?, ?, ?, ?, ?, ?, ?, 0
+		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, delivered, seq)
+		SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
 		RETURNING ` + messageColumns
 	m, err := scanMessage(s.db.QueryRow(query, timestamp(), sentAt, sender, recipient, message, raw,
-		checksum, checksum, checksum))
+		checksum, envelopeSeq(raw), checksum, checksum))
 	if handled, resultErr := recordScanResult(err, sender, recipient, checksum); handled {
 		return Message{}, false, resultErr
 	}

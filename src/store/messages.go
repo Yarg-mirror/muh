@@ -4,12 +4,14 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/Yarg-mirror/muh/src/envelope"
+
 	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // messageColumns is the column list selected by every message query.
 const messageColumns = "id, received_at, sent_at, sender, recipient, message, " +
-	"raw_envelope, checksum, delivered, failed"
+	"raw_envelope, checksum, delivered, failed, seq"
 
 // Messages returns stored messages in timestamp order, paginated by
 // limit/offset; a non-positive limit returns all remaining.
@@ -89,8 +91,21 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var msg Message
 	if err := row.Scan(&msg.ID, &msg.ReceivedAt, &msg.SentAt, &msg.Sender,
 		&msg.Recipient, &msg.Message, &msg.RawEnvelope, &msg.Checksum,
-		&msg.Delivered, &msg.Failed); err != nil {
+		&msg.Delivered, &msg.Failed, &msg.Seq); err != nil {
 		return Message{}, fmt.Errorf("scan message: %w", err)
 	}
 	return msg, nil
+}
+
+// envelopeSeq returns the sequence carried by a raw envelope, or zero
+// when the bytes are empty or not a valid envelope.
+func envelopeSeq(raw []byte) int64 {
+	if len(raw) == 0 {
+		return 0
+	}
+	env := &envelope.Envelope{}
+	if err := env.UnmarshalBinary(raw); err != nil {
+		return 0
+	}
+	return int64(env.Seq)
 }
