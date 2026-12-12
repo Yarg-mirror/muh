@@ -40,21 +40,20 @@ func EncodeContactOffer(offerNonce, publicKey []byte, name string) ([]byte, erro
 // DecodeContactOffer parses a CONTACT_OFFER payload into its nonce,
 // announced public key, and announced name.
 func DecodeContactOffer(payload []byte) (offerNonce, publicKey []byte, name string, err error) {
-	if len(payload) >= offerHeaderSize {
-		publicKeyStart := offerPubkeyOffset
-		publicKeyEnd := offerNameLenOffset
-		nameLength := int(payload[offerNameLenOffset])
-		if len(payload) == offerHeaderSize+nameLength && MaxNameSize >= nameLength {
-			offerNonce = append([]byte(nil), payload[:publicKeyStart]...)
-			publicKey = append([]byte(nil), payload[publicKeyStart:publicKeyEnd]...)
-			name = string(payload[offerHeaderSize:])
-			if utf8.ValidString(name) {
-				return offerNonce, publicKey, name, nil
-			}
-			return nil, nil, "", errors.New("contact offer name is not valid UTF-8")
-		}
+	if offerHeaderSize > len(payload) {
+		return nil, nil, "", fmt.Errorf("contact offer payload length %d is invalid", len(payload))
 	}
-	return nil, nil, "", fmt.Errorf("contact offer payload length %d is invalid", len(payload))
+	nameLength := int(payload[offerNameLenOffset])
+	if len(payload) != offerHeaderSize+nameLength || nameLength > MaxNameSize {
+		return nil, nil, "", fmt.Errorf("contact offer payload length %d is invalid", len(payload))
+	}
+	name = string(payload[offerHeaderSize:])
+	if !utf8.ValidString(name) {
+		return nil, nil, "", errors.New("contact offer name is not valid UTF-8")
+	}
+	offerNonce = append([]byte(nil), payload[:offerPubkeyOffset]...)
+	publicKey = append([]byte(nil), payload[offerPubkeyOffset:offerNameLenOffset]...)
+	return offerNonce, publicKey, name, nil
 }
 
 // EncodeContactOfferAck builds a CONTACT_OFFER_ACK payload: the echoed
