@@ -103,7 +103,7 @@ func waitContactState(t *testing.T, srvStore *store.Store, contactID string, wan
 func TestContactOfferAcceptConvergesBothSides(t *testing.T) {
 	pair := newContactPair(t)
 	seedCandidate(t, pair.aliceStore, bobPublicKeyFromContacts(t, pair), "bob")
-	if err := pair.alice.ProposeContact(pair.bobIDHex); err != nil {
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
 		t.Fatalf("alice propose: %v", err)
 	}
 	waitContactState(t, pair.aliceStore, pair.bobIDHex, store.ContactStateOutgoing)
@@ -133,7 +133,7 @@ func bobPublicKeyFromContacts(t *testing.T, pair contactPair) ed25519.PublicKey 
 func TestContactOfferRefusedStaysDeletedOnReplay(t *testing.T) {
 	pair := newContactPair(t)
 	seedCandidate(t, pair.aliceStore, bobPublicKeyFromContacts(t, pair), "bob")
-	if err := pair.alice.ProposeContact(pair.bobIDHex); err != nil {
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
 		t.Fatalf("alice propose: %v", err)
 	}
 	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
@@ -143,7 +143,7 @@ func TestContactOfferRefusedStaysDeletedOnReplay(t *testing.T) {
 	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
 		t.Fatalf("bob contact after refuse: found=%v err=%v", found, err)
 	}
-	if err := pair.alice.ProposeContact(pair.bobIDHex); err != nil {
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
 		t.Fatalf("alice re-propose: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)

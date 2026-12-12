@@ -22,6 +22,21 @@ import (
 	"github.com/Yarg-mirror/muh/src/web"
 )
 
+// recordingSender records offer attempts triggered by contact adds.
+type recordingSender struct {
+	offeredIDs []string
+	offerErr   error
+}
+
+func (sender *recordingSender) SendMsg(string, string) error { return nil }
+func (sender *recordingSender) Connect(string) error         { return nil }
+func (sender *recordingSender) AcceptContact(string) error   { return nil }
+func (sender *recordingSender) RefuseContact(string) error   { return nil }
+
+func (sender *recordingSender) OfferContact(contactID string) error {
+	sender.offeredIDs = append(sender.offeredIDs, contactID)
+	return sender.offerErr
+}
 type failingBackend struct{}
 
 func (failingBackend) SendMsg(string, string) error {
@@ -116,6 +131,92 @@ func TestWebAPIContactAddsByBase64Pubkey(t *testing.T) {
 	}
 }
 
+// newOfferRecordingServer builds a web server whose contact manager is
+// the recording sender, so offer attempts on contact add are observable.
+func newOfferRecordingServer(t *testing.T, sender *recordingSender) (*http.Server, *store.Store) {
+	t.Helper()
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	logs := log.NewStore(log.HistorySize)
+	broker := web.NewBroker()
+	t.Cleanup(broker.Close)
+	webServer := web.New("localhost:8080", sender, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	return webServer, messageStore
+}
+
+func TestWebAPIContactAddOffersWhenPeerPresent(t *testing.T) {
+	sender := &recordingSender{}
+	webServer, messageStore := newOfferRecordingServer(t, sender)
+	defer messageStore.Close()
+
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	fingerprint := identity.Fingerprint(publicKey)
+	wantID := hex.EncodeToString(fingerprint[:])
+	body := fmt.Sprintf("{\"pubkey\":%q}", base64.StdEncoding.EncodeToString(publicKey))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/contact", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("contact add status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if len(sender.offeredIDs) != 1 || sender.offeredIDs[0] != wantID {
+		t.Fatalf("offered ids = %v, want [%s]", sender.offeredIDs, wantID)
+	}
+}
+
+func TestWebAPIContactAddSucceedsWhenPeerAbsent(t *testing.T) {
+	sender := &recordingSender{offerErr: server.ErrPeerNotFound}
+	webServer, messageStore := newOfferRecordingServer(t, sender)
+	defer messageStore.Close()
+
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	fingerprint := identity.Fingerprint(publicKey)
+	wantID := hex.EncodeToString(fingerprint[:])
+	body := fmt.Sprintf("{\"pubkey\":%q}", base64.StdEncoding.EncodeToString(publicKey))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/contact", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("contact add status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if len(sender.offeredIDs) != 1 || sender.offeredIDs[0] != wantID {
+		t.Fatalf("offered ids = %v, want [%s]", sender.offeredIDs, wantID)
+	}
+	stored, found, err := messageStore.GetContact(wantID)
+	if err != nil || !found || stored.State != store.ContactStateCandidate {
+		t.Fatalf("stored contact = %+v found=%v err=%v, want candidate", stored, found, err)
+	}
+}
+
+func TestWebAPIContactProposeEndpointRemoved(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	contact := store.Contact{
+		ID:     "00112233445566778899aabbccddeeff",
+		Pubkey: "cHViLWtleS1vbmU=",
+		State:  store.ContactStateCandidate,
+	}
+	if _, err := messageStore.UpsertContact(contact); err != nil {
+		t.Fatalf("upsert contact: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/contact/"+contact.ID+"/propose", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("propose endpoint status: got %d, want 404 (%s)", rec.Code, rec.Body.String())
+	}
+}
 func TestWebAPIContactRejectsInvalidPubkey(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()

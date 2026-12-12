@@ -28,6 +28,25 @@ func TestWebLogsScript(t *testing.T) {
 	}
 }
 
+func TestWebChatScriptHasNoProposeButton(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/chat.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("chat.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, `contactActionButton('propose'`) {
+		t.Fatalf("chat.js still renders a propose button")
+	}
+	if !strings.Contains(body, "chat.contact_candidate_hint") {
+		t.Fatalf("chat.js candidate hint missing")
+	}
+}
+
 func TestWebI18nScript(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
