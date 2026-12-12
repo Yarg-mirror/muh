@@ -24,7 +24,7 @@ func retryService(conn *net.UDPConn, sink mesh.EventSink) *Service {
 	if sink != nil {
 		meshSrv.SetEventSink(sink)
 	}
-	return &Service{mesh: meshSrv, retries: make(map[string]*retryEntry)}
+	return &Service{mesh: meshSrv, mode: wiringStoreless, retries: make(map[string]*retryEntry)}
 }
 
 func TestRetryResendsThenFails(t *testing.T) {

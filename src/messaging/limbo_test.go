@@ -69,6 +69,7 @@ func admissionService(t *testing.T, messageStore *store.Store) (*fakeConn, *Serv
 	fc := newFakeConn()
 	service := bareService(fc, messageStore, nil)
 	service.contacts = messageStore
+	service.mode = wiringFull
 	return fc, service
 }
 

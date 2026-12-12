@@ -98,6 +98,7 @@ func bareService(fc *fakeConn, st Store, sink mesh.EventSink) *Service {
 	return &Service{
 		mesh:          meshSrv,
 		store:         st,
+		mode:          wiringModeFor(st, nil),
 		offerSentAt:   make(map[string]time.Time),
 		refusedOffers: make(map[refusedOfferKey]struct{}),
 		retries:       make(map[string]*retryEntry),

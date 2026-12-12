@@ -81,11 +81,41 @@ type refusedOfferKey struct {
 	nonce     OfferNonce
 }
 
+// wiringMode names how the service was wired at construction, from
+// which stores were present. Guards read the mode, never raw nil
+// fields; the per-site policies themselves are unchanged.
+type wiringMode int
+
+const (
+	wiringFull wiringMode = iota
+	wiringStoreOnly
+	wiringStoreless
+)
+
+func wiringModeFor(messages Store, contacts ContactStore) wiringMode {
+	if messages == nil {
+		return wiringStoreless
+	}
+	if contacts == nil {
+		return wiringStoreOnly
+	}
+	return wiringFull
+}
+
+func (s *Service) hasStore() bool {
+	return s.mode != wiringStoreless
+}
+
+func (s *Service) hasContacts() bool {
+	return s.mode == wiringFull
+}
+
 // Service drives messages and contacts over a mesh server.
 type Service struct {
 	mesh          *mesh.Server
 	store         Store
 	contacts      ContactStore
+	mode          wiringMode
 	contactMu     sync.Mutex
 	offerSentAt   map[string]time.Time
 	refusedOffers map[refusedOfferKey]struct{}
@@ -106,6 +136,7 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		mesh:          meshSrv,
 		store:         messages,
 		contacts:      contacts,
+		mode:          wiringModeFor(messages, contacts),
 		offerSentAt:   make(map[string]time.Time),
 		refusedOffers: make(map[refusedOfferKey]struct{}),
 		retries:       make(map[string]*retryEntry),

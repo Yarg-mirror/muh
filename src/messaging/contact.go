@@ -116,7 +116,7 @@ func (s *Service) RefuseContact(contactID string) error {
 }
 
 func (s *Service) purgeRefusedContact(contact store.Contact) error {
-	if s.store != nil {
+	if s.hasStore() {
 		if err := s.store.DeleteMessagesBySender(contact.ID); err != nil {
 			return err
 		}
@@ -192,7 +192,7 @@ func (s *Service) ownFingerprint() string {
 // maybeOfferContact runs after a handshake completes: a candidate
 // contact starts its offer, an outgoing one resends within budget.
 func (s *Service) maybeOfferContact(remote *net.UDPAddr) {
-	if s.contacts == nil || s.mesh.OwnPublicKey() == nil {
+	if !s.hasContacts() || s.mesh.OwnPublicKey() == nil {
 		return
 	}
 	s.contactMu.Lock()
@@ -355,7 +355,7 @@ func (s *Service) authenticatedOfferContact(remote *net.UDPAddr, publicKey []byt
 		log.Debug(kind+" key mismatch", "remote", remote.String())
 		return "", false
 	}
-	if s.contacts == nil {
+	if !s.hasContacts() {
 		return "", false
 	}
 	return mesh.FingerprintHex(ed25519.PublicKey(publicKey)), true
@@ -443,7 +443,7 @@ func (s *Service) updateAndPublishContact(contact store.Contact) (store.Contact,
 // accepted; a storage failure is logged and self-heals on the next
 // acceptance path.
 func (s *Service) revealLimbo(senderID string) {
-	if s.store == nil {
+	if !s.hasStore() {
 		return
 	}
 	if err := s.store.RevealLimbo(senderID); err != nil {
@@ -456,7 +456,7 @@ func (s *Service) publishContact(contact store.Contact) {
 }
 
 func (s *Service) lookupContact(contactID string) (store.Contact, bool, error) {
-	if s.contacts == nil {
+	if !s.hasContacts() {
 		return store.Contact{}, false, ErrContactStoreUnavailable
 	}
 	return s.contacts.GetContact(contactID)

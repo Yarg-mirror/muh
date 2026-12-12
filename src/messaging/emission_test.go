@@ -184,6 +184,7 @@ func TestResendPendingWithoutContactRowFails(t *testing.T) {
 	conn := newFakeConn()
 	service := bareService(conn, fake, nil)
 	service.contacts = contactStore
+	service.mode = wiringFull
 	remote := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 34569}
 
 	service.resendPending(remote, "bravo", "0123456789abcdef0123456789abcdef")

@@ -40,7 +40,7 @@ func (s *Service) admitIncomingSender(remote *net.UDPAddr, env *envelope.Envelop
 	if !resolved {
 		return false, false, "", ""
 	}
-	if s.contacts == nil {
+	if !s.hasContacts() {
 		return false, true, senderID, recipientID
 	}
 	limbo, admitted = s.contactAdmission(remote, senderID)

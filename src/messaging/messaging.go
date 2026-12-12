@@ -131,7 +131,7 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 // refuses every emission. A message store without a contact store
 // (partial wiring, tests only) is not gated, mirroring admission.
 func (s *Service) emissionGate(contactID string) error {
-	if s.contacts != nil {
+	if s.hasContacts() {
 		_, found, err := s.contacts.GetContact(contactID)
 		switch {
 		case err != nil:
@@ -141,7 +141,7 @@ func (s *Service) emissionGate(contactID string) error {
 		}
 		return nil
 	}
-	if s.store == nil {
+	if !s.hasStore() {
 		return ErrContactStoreUnavailable
 	}
 	return nil
@@ -237,7 +237,7 @@ func (s *Service) markDelivered(checksum string) {
 		return
 	}
 	s.retryAck(checksum)
-	if s.store == nil {
+	if !s.hasStore() {
 		return
 	}
 	if err := s.store.Deliver(checksum); err != nil {
@@ -253,7 +253,7 @@ func (s *Service) markFailed(checksum string) {
 		return
 	}
 	s.retryAck(checksum)
-	if s.store != nil {
+	if s.hasStore() {
 		changed, err := s.store.Fail(checksum)
 		if err != nil {
 			log.Error("failed to mark message failed", "checksum", checksum,
@@ -269,7 +269,7 @@ func (s *Service) markFailed(checksum string) {
 }
 
 func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {
-	if s.store == nil {
+	if !s.hasStore() {
 		return
 	}
 	stored, inserted, err := s.store.Record(
@@ -284,7 +284,7 @@ func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt stri
 
 // resendPending replays undelivered outgoing messages after a handshake.
 func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
-	if s.store == nil || fingerprint == "" {
+	if !s.hasStore() || fingerprint == "" {
 		return
 	}
 	pending, err := s.store.Pending(fingerprint)
@@ -406,7 +406,7 @@ func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum envelope.Checksum
 }
 
 func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte, ctx mesh.DispatchContext) {
-	if s.store == nil {
+	if !s.hasStore() {
 		// No storage: the message cannot be kept, so it is refused
 		// explicitly instead of being acknowledged and lost.
 		s.mesh.SendReject(remote, envelope.RejectUnknownSender)
