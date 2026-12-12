@@ -91,9 +91,9 @@ func (s *Service) sendByAddress(server, msg string) error {
 // key fingerprints once the peer key is learned.
 func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.nextSeq(seqKey(snapshot)))
-	if snapshot.HasPubKey {
+	if snapshot.PubKey != nil {
 		env.SenderID = ownFingerprintBytes(s.mesh.OwnPublicKey())
-		env.RecipientID = identity.Fingerprint(ed25519.PublicKey(snapshot.PubKey[:]))
+		env.RecipientID = identity.Fingerprint(snapshot.PubKey)
 	}
 	return env
 }
@@ -149,7 +149,7 @@ func (s *Service) emissionGate(contactID string) error {
 // stays queueable and is gated again at resend time. On refusal the
 // message is recorded failed, with no pending row and no emission.
 func (s *Service) gateAddressEmission(snapshot mesh.PeerSnapshot, env *envelope.Envelope, data []byte) error {
-	if !snapshot.HasPubKey {
+	if snapshot.PubKey == nil {
 		return nil
 	}
 	recipientID := hex.EncodeToString(env.RecipientID[:])
@@ -442,8 +442,8 @@ func (s *Service) handleMsgAck(env *envelope.Envelope) {
 // seqKey is the emission-sequence counter key: the recipient fingerprint
 // when the key is learned, its endpoint otherwise.
 func seqKey(snapshot mesh.PeerSnapshot) string {
-	if snapshot.HasPubKey {
-		return mesh.FingerprintHex(ed25519.PublicKey(snapshot.PubKey[:]))
+	if snapshot.PubKey != nil {
+		return mesh.FingerprintHex(snapshot.PubKey)
 	}
 	return snapshot.Addr.String()
 }

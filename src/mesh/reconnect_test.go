@@ -30,8 +30,7 @@ func waitPeerName(t *testing.T, srv *Server, name string) {
 func seedKnownPeer(t *testing.T, srv *Server, addr *net.UDPAddr, publicKey ed25519.PublicKey) {
 	t.Helper()
 	seeded := &peer{addr: addr, connected: true, lastActivity: time.Now()}
-	copy(seeded.pubKey[:], publicKey)
-	seeded.hasPubKey = true
+	seeded.pubKey = append(ed25519.PublicKey(nil), publicKey...)
 	srv.mu.Lock()
 	srv.peers[addr.String()] = seeded
 	srv.mu.Unlock()

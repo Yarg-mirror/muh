@@ -21,7 +21,7 @@ func peerPubKey(t *testing.T, srv *Server, addr string) (pub []byte, has bool, f
 	if !ok {
 		return nil, false, false
 	}
-	return peer.pubKey[:], peer.hasPubKey, true
+	return peer.pubKey, peer.pubKey != nil, true
 }
 
 func signedHello(t *testing.T, sender *Server, remote *net.UDPAddr, name string, pub []byte) []byte {
@@ -61,7 +61,7 @@ func peerPubKeyByName(t *testing.T, srv *Server, name string) (pub []byte, has b
 	defer srv.mu.RUnlock()
 	for _, peer := range srv.peers {
 		if peer.name == name {
-			return peer.pubKey[:], peer.hasPubKey, true
+			return peer.pubKey, peer.pubKey != nil, true
 		}
 	}
 	return nil, false, false

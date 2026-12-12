@@ -141,10 +141,10 @@ func (s *Server) learnedPubKey(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
 	if peer == nil {
 		return nil, false
 	}
-	if !peer.hasPubKey {
+	if peer.pubKey == nil {
 		return nil, false
 	}
-	return ed25519.PublicKey(append([]byte(nil), peer.pubKey[:]...)), true
+	return append(ed25519.PublicKey(nil), peer.pubKey...), true
 }
 
 // verifyEnvelope is the single signature gate for non-endpoint types.

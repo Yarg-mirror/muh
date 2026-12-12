@@ -70,7 +70,7 @@ func TestHelloWithInformativeIDsLearnsPeer(t *testing.T) {
 	srv.mu.RLock()
 	learned, found := srv.peers[remote.String()]
 	srv.mu.RUnlock()
-	if !found || !learned.hasPubKey {
+	if !found || learned.pubKey == nil {
 		t.Fatal("HELLO with arbitrary header IDs not admitted")
 	}
 }

@@ -32,8 +32,8 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 		Mode:      peer.mode,
 		PeerCount: peer.peerCount,
 	}
-	if peer.hasPubKey {
-		info.ID = fmt.Sprintf("%x", identity.Fingerprint(ed25519.PublicKey(peer.pubKey[:])))
+	if peer.pubKey != nil {
+		info.ID = fmt.Sprintf("%x", identity.Fingerprint(peer.pubKey))
 	}
 	if includeLatency {
 		info.Latency = formatDuration(peer.rtt)
@@ -179,16 +179,15 @@ func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount in
 // learnPeerPubKeyLocked learns or validates the peer public key under
 // TOFU: a differing key rejects the update entirely. Caller must hold s.mu.
 func learnPeerPubKeyLocked(peerAddr string, peer *peer, pubKey []byte) (pubLearned, rejected bool) {
-	if peer.hasPubKey {
-		if len(pubKey) == ed25519.PublicKeySize && !bytes.Equal(peer.pubKey[:], pubKey) {
+	if peer.pubKey != nil {
+		if len(pubKey) == ed25519.PublicKeySize && !bytes.Equal(peer.pubKey, pubKey) {
 			log.Warn("HELLO rejected: peer public key changed", "remote", peerAddr)
 			return false, true
 		}
 		return false, false
 	}
 	if len(pubKey) == ed25519.PublicKeySize {
-		copy(peer.pubKey[:], pubKey)
-		peer.hasPubKey = true
+		peer.pubKey = append(ed25519.PublicKey(nil), pubKey...)
 		return true, false
 	}
 	return false, false
@@ -246,8 +245,7 @@ func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now t
 
 func attachPeerPubKey(created *peer, pubKey []byte) {
 	if len(pubKey) == ed25519.PublicKeySize {
-		copy(created.pubKey[:], pubKey)
-		created.hasPubKey = true
+		created.pubKey = append(ed25519.PublicKey(nil), pubKey...)
 	}
 }
 
@@ -255,13 +253,13 @@ func attachPeerPubKey(created *peer, pubKey []byte) {
 // last learned endpoint wins; the old peer entry itself is untouched.
 // Caller must hold s.mu.
 func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
-	if !knownPeer.hasPubKey {
+	if knownPeer.pubKey == nil {
 		return
 	}
 	if s.directory == nil {
 		s.directory = make(map[string]string)
 	}
-	fingerprint := FingerprintHex(ed25519.PublicKey(knownPeer.pubKey[:]))
+	fingerprint := FingerprintHex(knownPeer.pubKey)
 	s.directory[fingerprint] = key
 	s.forgetSearchLocked(fingerprint)
 }
@@ -269,10 +267,10 @@ func (s *Server) indexPeerLocked(key string, knownPeer *peer) {
 // unindexPeerLocked removes the mapping only when it still points at key.
 // Caller must hold s.mu.
 func (s *Server) unindexPeerLocked(key string, knownPeer *peer) {
-	if !knownPeer.hasPubKey || s.directory == nil {
+	if knownPeer.pubKey == nil || s.directory == nil {
 		return
 	}
-	fingerprint := FingerprintHex(ed25519.PublicKey(knownPeer.pubKey[:]))
+	fingerprint := FingerprintHex(knownPeer.pubKey)
 	if s.directory[fingerprint] == key {
 		delete(s.directory, fingerprint)
 	}
@@ -377,11 +375,10 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 
 func snapshotPeer(knownPeer *peer) PeerSnapshot {
 	return PeerSnapshot{
-		Addr:      knownPeer.addr,
-		Name:      knownPeer.name,
-		Mode:      knownPeer.mode,
-		PubKey:    knownPeer.pubKey,
-		HasPubKey: knownPeer.hasPubKey,
+		Addr:   knownPeer.addr,
+		Name:   knownPeer.name,
+		Mode:   knownPeer.mode,
+		PubKey: append(ed25519.PublicKey(nil), knownPeer.pubKey...),
 	}
 }
 

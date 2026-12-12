@@ -1,6 +1,7 @@
 package mesh
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"net"
 	"sync"
@@ -40,8 +41,7 @@ type peer struct {
 	addr         *net.UDPAddr
 	name         string
 	mode         string
-	pubKey       [32]byte
-	hasPubKey    bool
+	pubKey       ed25519.PublicKey // nil until learned from HELLO
 	peerCount    int
 	connected    bool
 	lastActivity time.Time
@@ -103,11 +103,10 @@ type Hooks struct {
 // PeerSnapshot is an immutable copy of one known peer, safe to use
 // after the mesh lock is released.
 type PeerSnapshot struct {
-	Addr      *net.UDPAddr
-	Name      string
-	Mode      string
-	PubKey    [32]byte
-	HasPubKey bool
+	Addr   *net.UDPAddr
+	Name   string
+	Mode   string
+	PubKey ed25519.PublicKey // nil until learned from HELLO
 }
 
 type pingTarget struct {
