@@ -60,7 +60,7 @@ const FlagsSigned uint8 = 1
 
 // Signed rapporte si l'enveloppe porte le trailer de signature.
 func (e *Envelope) Signed() bool {
-	return e.Flags&FlagsSigned != 0
+	return e.Flags&FlagsSigned != 0 && e.Signature != nil
 }
 
 // Envelope wraps a message payload with its type and binary header metadata.
@@ -74,9 +74,9 @@ type Envelope struct {
 	RecipientID [16]byte
 	Nonce       [12]byte
 	Flags       uint8
-	// Signature est le trailer de 64 octets quand FlagsSigned est positionné,
-	// vide sinon ; rempli par UnmarshalBinary, jamais par MarshalBinary.
-	Signature []byte
+	// Signature est le trailer quand FlagsSigned est positionné, nil
+	// sinon ; rempli par UnmarshalBinary, jamais par MarshalBinary.
+	Signature *Signature
 }
 
 // New creates a new Envelope of the given type with the current UTC

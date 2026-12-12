@@ -40,6 +40,9 @@ const checksumHexLen = 2 * sha256.Size
 // est positionné : jamais compté dans payload_len du header.
 const signatureSize = 64
 
+// Signature is an Ed25519 signature trailer in raw bytes.
+type Signature [signatureSize]byte
+
 func validEnvelopeType(typ EnvelopeType) bool {
 	return typ >= HELLO && typ <= SEARCH_PEER_ACK
 }
@@ -169,7 +172,9 @@ func (e *Envelope) UnmarshalBinary(data []byte) error {
 	e.parseHeaderFields(data)
 	if data[offFlags]&FlagsSigned != 0 {
 		payloadEnd := BinaryHeaderSize + payloadLen
-		e.Signature = append([]byte(nil), data[payloadEnd:payloadEnd+signatureSize]...)
+		var signature Signature
+		copy(signature[:], data[payloadEnd:payloadEnd+signatureSize])
+		e.Signature = &signature
 		e.Payload = append([]byte(nil), data[BinaryHeaderSize:payloadEnd]...)
 	}
 	return nil

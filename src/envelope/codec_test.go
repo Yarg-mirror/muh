@@ -153,7 +153,7 @@ func TestSignedTrailerStrippedOnUnmarshal(t *testing.T) {
 	if string(decoded.Payload) != "payload" {
 		t.Fatalf("payload = %q, want payload", decoded.Payload)
 	}
-	if string(decoded.Signature) != string(sig) {
+	if decoded.Signature == nil || string(decoded.Signature[:]) != string(sig) {
 		t.Fatalf("signature = %x, want %x", decoded.Signature, sig)
 	}
 	if err := decoded.ValidateBinary(); err != nil {

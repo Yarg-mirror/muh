@@ -135,7 +135,7 @@ func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data
 // rejectUnverified answers a signed, well-formed envelope that failed
 // signature verification with RejectUnknownPeer (non-HELLO types only).
 func (s *Server) rejectUnverified(remote *net.UDPAddr, env *envelope.Envelope) {
-	if !env.Signed() || len(env.Signature) != ed25519.SignatureSize {
+	if !env.Signed() {
 		return
 	}
 	if !isHelloType(env.Type) {
@@ -214,8 +214,8 @@ func signedShapeOK(remote *net.UDPAddr, env *envelope.Envelope) bool {
 		log.Debug("unsigned envelope rejected", "remote", remote.String(), "type", env.Type.String())
 		return false
 	}
-	if len(env.Signature) != ed25519.SignatureSize {
-		log.Debug("signed envelope has invalid signature size", "remote", remote.String(), "type", env.Type.String(), "size", len(env.Signature))
+	if env.Signature == nil {
+		log.Debug("signed envelope missing signature trailer", "remote", remote.String(), "type", env.Type.String())
 		return false
 	}
 	return true
@@ -241,8 +241,8 @@ func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope, hell
 // verifySignedData verifies the Ed25519 signature over the envelope
 // bytes preceding the signature trailer.
 func verifySignedData(remote *net.UDPAddr, env *envelope.Envelope, data []byte, pub ed25519.PublicKey) bool {
-	signedData := data[:len(data)-len(env.Signature)]
-	if !identity.Verify(pub, signedData, env.Signature) {
+	signedData := data[:len(data)-ed25519.SignatureSize]
+	if !identity.Verify(pub, signedData, env.Signature[:]) {
 		log.Debug("signed envelope signature invalid", "remote", remote.String(), "type", env.Type.String())
 		return false
 	}
