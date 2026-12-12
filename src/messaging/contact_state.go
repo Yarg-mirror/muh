@@ -1,0 +1,61 @@
+package messaging
+
+import (
+	"encoding/hex"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+func pendingOfferState(state store.ContactState) bool {
+	return state == store.ContactStateCandidate ||
+		state == store.ContactStateOutgoing
+}
+
+func contactOfferNonce(contact store.Contact) (OfferNonce, bool) {
+	raw, err := hex.DecodeString(contact.OfferNonce)
+	if err != nil {
+		return OfferNonce{}, false
+	}
+	return offerNonceFromBytes(raw)
+}
+
+func offerNonceFromBytes(raw []byte) (OfferNonce, bool) {
+	if len(raw) != envelope.OfferNonceSize {
+		return OfferNonce{}, false
+	}
+	var nonce OfferNonce
+	copy(nonce[:], raw)
+	return nonce, true
+}
+
+func offerNonceHex(raw []byte) string {
+	nonce, ok := offerNonceFromBytes(raw)
+	if !ok {
+		return hex.EncodeToString(raw)
+	}
+	return nonce.Hex()
+}
+
+func (s *Service) refusedOffer(contactID string, offerNonce []byte) bool {
+	if s.refusedOffers == nil {
+		return false
+	}
+	nonce, ok := offerNonceFromBytes(offerNonce)
+	if !ok {
+		return false
+	}
+	_, refused := s.refusedOffers[refusedOfferKey{contactID: contactID, nonce: nonce}]
+	return refused
+}
+
+func (s *Service) rememberRefused(contact store.Contact) {
+	nonce, ok := contactOfferNonce(contact)
+	if !ok {
+		return
+	}
+	if s.refusedOffers == nil {
+		s.refusedOffers = make(map[refusedOfferKey]struct{})
+	}
+	s.refusedOffers[refusedOfferKey{contactID: contact.ID, nonce: nonce}] = struct{}{}
+}

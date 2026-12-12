@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"net"
 	"time"
@@ -166,10 +165,6 @@ func (s *Service) settleUndeliverableOffer(contact store.Contact, remote *net.UD
 }
 
 // pendingOfferState reports whether a contact is in an offer-pending state.
-func pendingOfferState(state store.ContactState) bool {
-	return state == store.ContactStateCandidate ||
-		state == store.ContactStateOutgoing
-}
 
 // dropPendingContact deletes a candidate/outgoing row and publishes
 // the contact event; settled (accepted/incoming) rows stay untouched.
@@ -483,29 +478,6 @@ func (s *Service) markOfferSent(contactID string) {
 	s.offerSentAt[contactID] = time.Now()
 }
 
-func (s *Service) refusedOffer(contactID string, offerNonce []byte) bool {
-	if s.refusedOffers == nil {
-		return false
-	}
-	nonce, ok := offerNonceFromBytes(offerNonce)
-	if !ok {
-		return false
-	}
-	_, refused := s.refusedOffers[refusedOfferKey{contactID: contactID, nonce: nonce}]
-	return refused
-}
-
-func (s *Service) rememberRefused(contact store.Contact) {
-	nonce, ok := contactOfferNonce(contact)
-	if !ok {
-		return
-	}
-	if s.refusedOffers == nil {
-		s.refusedOffers = make(map[refusedOfferKey]struct{})
-	}
-	s.refusedOffers[refusedOfferKey{contactID: contact.ID, nonce: nonce}] = struct{}{}
-}
-
 func randomOfferNonce() (OfferNonce, error) {
 	var offerNonce OfferNonce
 	if _, err := rand.Read(offerNonce[:]); err != nil {
@@ -516,32 +488,10 @@ func randomOfferNonce() (OfferNonce, error) {
 
 // contactOfferNonce decodes the stored hex nonce; ok is false when
 // the nonce is absent or not a full wire nonce.
-func contactOfferNonce(contact store.Contact) (OfferNonce, bool) {
-	raw, err := hex.DecodeString(contact.OfferNonce)
-	if err != nil {
-		return OfferNonce{}, false
-	}
-	return offerNonceFromBytes(raw)
-}
 
 // offerNonceFromBytes converts a wire nonce part to OfferNonce.
-func offerNonceFromBytes(raw []byte) (OfferNonce, bool) {
-	if len(raw) != envelope.OfferNonceSize {
-		return OfferNonce{}, false
-	}
-	var nonce OfferNonce
-	copy(nonce[:], raw)
-	return nonce, true
-}
 
 // offerNonceHex returns the canonical stored hex form of a wire nonce.
-func offerNonceHex(raw []byte) string {
-	nonce, ok := offerNonceFromBytes(raw)
-	if !ok {
-		return hex.EncodeToString(raw)
-	}
-	return nonce.Hex()
-}
 
 func contactTimestamp() string {
 	return time.Now().UTC().Format(time.RFC3339)
