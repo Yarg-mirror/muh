@@ -75,8 +75,7 @@ type Server struct {
 	mode           NodeMode
 	identity       *identity.Identity
 	jitterMax      time.Duration
-	advertised     atomic.Pointer[net.UDPAddr]
-	endpointLocked atomic.Bool
+	advertised     atomic.Pointer[advertisedEndpoint]
 	observedLogged atomic.Bool
 }
 

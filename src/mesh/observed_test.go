@@ -43,16 +43,16 @@ func TestConsiderObservedEndpointAdoptsPublicLastWins(t *testing.T) {
 	srv.considerObservedEndpoint("192.168.1.50:31001")
 	srv.considerObservedEndpoint("127.0.0.1:34568")
 	srv.considerObservedEndpoint("not-an-address")
-	if srv.advertised.Load() != nil {
-		t.Fatalf("private/loopback/invalid adopted: %v", srv.advertised.Load())
+	if srv.advertisedAddr() != nil {
+		t.Fatalf("private/loopback/invalid adopted: %v", srv.advertisedAddr())
 	}
 	srv.considerObservedEndpoint("203.0.113.9:54321")
-	adopted := srv.advertised.Load()
+	adopted := srv.advertisedAddr()
 	if adopted == nil || adopted.String() != "203.0.113.9:54321" {
 		t.Fatalf("advertised = %v, want 203.0.113.9:54321", adopted)
 	}
 	srv.considerObservedEndpoint("198.51.100.7:40000")
-	if got := srv.advertised.Load(); got == nil || got.String() != "198.51.100.7:40000" {
+	if got := srv.advertisedAddr(); got == nil || got.String() != "198.51.100.7:40000" {
 		t.Fatalf("second public vu must win silently, advertised = %v", got)
 	}
 }
@@ -63,7 +63,7 @@ func TestConsiderObservedEndpointLockedIgnoresVu(t *testing.T) {
 		t.Fatalf("SetLockedAdvertise: %v", err)
 	}
 	srv.considerObservedEndpoint("203.0.113.9:54321")
-	if got := srv.advertised.Load(); got == nil || got.String() != "203.0.113.10:34568" {
+	if got := srv.advertisedAddr(); got == nil || got.String() != "203.0.113.10:34568" {
 		t.Fatalf("locked advertised = %v, want UPnP endpoint kept", got)
 	}
 }
@@ -98,7 +98,7 @@ func TestHandlePongAdoptsObserved(t *testing.T) {
 	env := envelope.New(envelope.PONG)
 	env.Payload = payload
 	srv.handlePong(remote, env)
-	if got := srv.advertised.Load(); got == nil || got.String() != "203.0.113.9:54321" {
+	if got := srv.advertisedAddr(); got == nil || got.String() != "203.0.113.9:54321" {
 		t.Fatalf("advertised after PONG vu = %v, want 203.0.113.9:54321", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestHandleHelloAckAdoptsObserved(t *testing.T) {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
 	srv.handleHelloAck(remote, helloEnv(t, envelope.HELLO_ACK, payload))
-	if got := srv.advertised.Load(); got == nil || got.String() != "203.0.113.9:54321" {
+	if got := srv.advertisedAddr(); got == nil || got.String() != "203.0.113.9:54321" {
 		t.Fatalf("advertised after HELLO_ACK vu = %v, want 203.0.113.9:54321", got)
 	}
 }
@@ -141,8 +141,8 @@ func TestHandleHelloAckInvalidObservedKeepsHandshake(t *testing.T) {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
 	srv.handleHelloAck(remote, helloEnv(t, envelope.HELLO_ACK, payload))
-	if srv.advertised.Load() != nil {
-		t.Fatalf("invalid vu adopted: %v", srv.advertised.Load())
+	if srv.advertisedAddr() != nil {
+		t.Fatalf("invalid vu adopted: %v", srv.advertisedAddr())
 	}
 	found := false
 	for _, info := range srv.PeerInfos() {

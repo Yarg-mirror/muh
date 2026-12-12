@@ -34,17 +34,20 @@ func parseObservedEndpoint(text string) (*net.UDPAddr, bool) {
 // advertised endpoint unless locked (UPnP). Private, loopback and
 // invalid values are ignored silently; last valid value wins.
 func (s *Server) considerObservedEndpoint(observed string) {
-	if s.endpointLocked.Load() || observed == "" {
+	if current := s.advertised.Load(); current != nil && current.locked {
+		return
+	}
+	if observed == "" {
 		return
 	}
 	addr, ok := parseObservedEndpoint(observed)
 	if !ok || addr.IP.IsPrivate() || addr.IP.IsLoopback() {
 		return
 	}
-	if sameEndpoint(s.advertised.Load(), addr) {
+	if sameEndpoint(s.advertisedAddr(), addr) {
 		return
 	}
-	s.advertised.Store(copyUDPAddr(addr))
+	s.advertised.Store(&advertisedEndpoint{addr: copyUDPAddr(addr)})
 	if s.observedLogged.CompareAndSwap(false, true) {
 		log.Info("observed endpoint adopted", "endpoint", addr.String())
 	}
