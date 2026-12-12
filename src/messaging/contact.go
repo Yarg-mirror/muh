@@ -165,10 +165,16 @@ func (s *Service) settleUndeliverableOffer(contact store.Contact, remote *net.UD
 	return false, nil
 }
 
+// pendingOfferState reports whether a contact is in an offer-pending state.
+func pendingOfferState(state string) bool {
+	return state == store.ContactStateCandidate ||
+		state == store.ContactStateOutgoing
+}
+
 // dropPendingContact deletes a candidate/outgoing row and publishes
 // the contact event; settled (accepted/incoming) rows stay untouched.
 func (s *Service) dropPendingContact(contact store.Contact) error {
-	if contact.State != store.ContactStateCandidate && contact.State != store.ContactStateOutgoing {
+	if !pendingOfferState(contact.State) {
 		return nil
 	}
 	if err := s.contacts.DeleteContact(contact.ID); err != nil {
@@ -201,7 +207,7 @@ func (s *Service) maybeOfferContact(remote *net.UDPAddr) {
 		}
 		return
 	}
-	if contact.State == store.ContactStateCandidate || contact.State == store.ContactStateOutgoing {
+	if pendingOfferState(contact.State) {
 		s.sendOfferLogged(contact, remote)
 	}
 }

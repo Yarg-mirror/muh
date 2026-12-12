@@ -15,15 +15,15 @@ func parseObservedEndpoint(text string) (*net.UDPAddr, bool) {
 	if err != nil {
 		return nil, false
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
+	ipAddr := net.ParseIP(host)
+	if ipAddr == nil {
 		return nil, false
 	}
 	port, err := strconv.Atoi(portText)
-	if err != nil || port == 0 || port > 65535 {
+	if err != nil || port == 0 || port > maxPort {
 		return nil, false
 	}
-	addr := &net.UDPAddr{IP: ip, Port: port}
+	addr := &net.UDPAddr{IP: ipAddr, Port: port}
 	if !validPeerTarget(addr) {
 		return nil, false
 	}

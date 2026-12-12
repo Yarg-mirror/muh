@@ -29,6 +29,9 @@ const MaxNameSize = envelope.MaxNameSize
 
 const maxUDPPayload = 65535
 
+// maxPort is the maximum valid UDP port number.
+const maxPort = 65535
+
 // maxPeers is the maximum number of peers a single node may connect to.
 // Stability: hard limit; changing requires protocol version bump.
 const maxPeers = 200

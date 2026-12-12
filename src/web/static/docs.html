@@ -135,6 +135,16 @@
             <td>Messages en quarantaine (limbo) du contact, par <code>seq</code> — section Demandes de <code>/contacts.html</code>.</td>
           </tr>
           <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/contact/{id}/accept</code></td>
+            <td>Accepte une demande <code>incoming</code> : révèle le limbo et répond par l’ACK signé.</td>
+          </tr>
+          <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/contact/{id}/refuse</code></td>
+            <td>Refuse une demande <code>incoming</code> : purge le contact et ses messages en quarantaine.</td>
+          </tr>
+          <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
             <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON,
