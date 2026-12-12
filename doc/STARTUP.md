@@ -34,9 +34,13 @@ démarrage (flags et défauts appliqués) : le lancement suivant se
 fait avec `./uchat` seul. Si le fichier existe, il prime sur les
 défauts codés ; un flag explicite le complète ou l’écrase
 paramètre par paramètre. `-config chemin` désigne un autre
-fichier (explicite absent ou invalide = démarrage refusé).
-Priorité décroissante : flag, puis `config.json`, puis défaut
-codé. Les champs inconnus sont rejetés. Le chemin de DB calculé
+fichier. S’il est absent, un WARN est loggé et le fichier est
+seedé avec les défauts codés, les flags explicites en
+écrasement. JSON invalide, mauvais types ou `ping-interval`
+illisible = démarrage refusé. Priorité décroissante : flag,
+puis `config.json`, puis défaut codé. Un champ inconnu est
+loggé en erreur puis ignoré, les autres paramètres restent
+appliqués. Le chemin de DB calculé
 par défaut n’est pas écrit dans le fichier seedé : il est
 recalculé à chaque démarrage, le fichier reste valable si le
 binaire change de dossier.

@@ -169,6 +169,8 @@ derniers événements en mémoire, toujours aussi sur stderr.
 Au premier démarrage sans fichier, `config.json` est créé avec
 les paramètres effectifs : ensuite `./uchat` seul suffit.
 Priorité : flag explicite, puis fichier, puis défauts codés.
+Absent explicite = WARN + seed ; inconnu = erreur loggée +
+ignoré ; invalide = refusé.
 Détail : [`doc/STARTUP.md`](doc/STARTUP.md).
 
 ## Commandes Makefile

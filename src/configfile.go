@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/Yarg-mirror/muh/src/log"
 )
 
 // fileConfig mirrors the command-line flags in JSON form. Pointer
@@ -68,21 +71,50 @@ func resolveConfigPath(explicitPath, exeDir string, exeOK bool) string {
 	return filepath.Join(exeDir, "config.json")
 }
 
-// loadFileConfig decodes the JSON config at path, rejecting
-// unknown fields so a typo cannot pass silently.
+// loadFileConfig decodes the JSON config at path. Unknown fields
+// are logged and ignored; malformed JSON and wrong value types
+// remain fatal.
 func loadFileConfig(path string) (*fileConfig, error) {
-	file, err := os.Open(path)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields()
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(content, &rawFields); err != nil {
+		return nil, fmt.Errorf("parse config file %s: %w", path, err)
+	}
+	reportUnknownConfigFields(path, rawFields)
 	var fileCfg fileConfig
-	if err := decoder.Decode(&fileCfg); err != nil {
+	if err := json.Unmarshal(content, &fileCfg); err != nil {
 		return nil, fmt.Errorf("parse config file %s: %w", path, err)
 	}
 	return &fileCfg, nil
+}
+
+func reportUnknownConfigFields(path string, rawFields map[string]json.RawMessage) {
+	fieldNames := make([]string, 0, len(rawFields))
+	for fieldName := range rawFields {
+		fieldNames = append(fieldNames, fieldName)
+	}
+	sort.Strings(fieldNames)
+	for _, fieldName := range fieldNames {
+		if !isKnownConfigField(fieldName) {
+			log.Error("unknown field in config file; ignoring it",
+				"path", path, "field", fieldName)
+		}
+	}
+}
+
+func isKnownConfigField(fieldName string) bool {
+	switch strings.ToLower(fieldName) {
+	case "advertise", "api-only", "bootstrap", "db", "headless", "log-level", "name":
+		return true
+	case "ping-interval", "port", "stun", "upnp":
+		return true
+	case "upnp-external-port", "web-addr", "web-port":
+		return true
+	}
+	return false
 }
 
 // overlayValue copies *source into *destination when source is set.
@@ -134,8 +166,8 @@ func applyNodeFileDefaults(defaults config, fileCfg *fileConfig) config {
 }
 
 // loadConfigLayer loads the file layer at path. It reports whether
-// the caller must seed the file after parsing: only when no file
-// exists at the default path. An explicit missing file is fatal.
+// the caller must seed the file after parsing. A missing file is
+// seeded whether explicit or default; explicit absence is warned.
 func loadConfigLayer(path string, explicit bool) (*fileConfig, bool, error) {
 	fileCfg, err := loadFileConfig(path)
 	if err == nil {
@@ -145,7 +177,8 @@ func loadConfigLayer(path string, explicit bool) (*fileConfig, bool, error) {
 		return nil, false, err
 	}
 	if explicit {
-		return nil, false, fmt.Errorf("config file %s: %w", path, err)
+		log.Warn("explicit config file not found; continuing with defaults and flags",
+			"path", path)
 	}
 	return nil, true, nil
 }
@@ -251,8 +284,8 @@ func resolveDefaults(args []string, exeDir string, exeOK bool) (config, string, 
 }
 
 // parseFlagsFrom resolves the config file for args, folds it under
-// the flag defaults, parses, validates, and seeds the file on
-// first start when it did not exist at the default path.
+// the flag defaults, parses, validates, and seeds the file when
+// no file existed at the resolved path.
 func parseFlagsFrom(args []string, exeDir string, exeOK bool) (config, error) {
 	defaults, configPath, seedAfter, err := resolveDefaults(args, exeDir, exeOK)
 	if err != nil {
