@@ -103,747 +103,951 @@ function notifyDesktop(title, body) {
   };
 }
 
-(function initChat() {
-  if (!document.getElementById('send-form')) return;
+function createChatState() {
+  return {
+    localName: '',
+    peerList: [],
+    contactList: [],
+    selectedContactID: null,
+    peerRenderTimer: 0,
+    allMessages: [],
+    messageIndex: new Map(),
+    fallbackTimer: 0,
+    openedOnce: false,
+    notificationAsked: false,
+    stream: null,
+    elements: {},
+  };
+}
 
-  const localName =
-    document.getElementById('node-name-value')?.textContent.trim() || '';
+function captureFormElements(state) {
+  const byID = function (id) {
+    return document.getElementById(id);
+  };
+  state.elements.peerForm = byID('peer-form');
+  state.elements.peerAddressInput = byID('peer-address');
+  state.elements.peerStatusElement = byID('peer-status');
+  state.elements.contactForm = byID('contact-form');
+  state.elements.contactPubkeyInput = byID('contact-pubkey');
+  state.elements.contactPubkeyFileInput = byID('contact-pubkey-file');
+  state.elements.contactStatusElement = byID('contact-status');
+  state.elements.statusElement = byID('status');
+}
 
-  let peerList = [];
-  let contactList = [];
-  let selectedContactID = null;
-  let peerRenderTimer = 0;
+function captureComposeElements(state) {
+  const byID = function (id) {
+    return document.getElementById(id);
+  };
+  state.elements.sendForm = byID('send-form');
+  state.elements.messageInput = byID('message');
+  state.elements.counterElement = byID('counter');
+  state.elements.composeTarget = byID('compose-target');
+  state.elements.chatTitle = byID('chat-title');
+  state.elements.chatSubtitle = byID('chat-subtitle');
+  state.elements.refreshButton = byID('refresh');
+  state.elements.sendButton = byID('send-button');
+}
 
-  function currentContactViews() {
-    return contactViews(contactList, peerList);
+function captureChatElements(state) {
+  const nameElement = document.getElementById('node-name-value');
+  state.localName = nameElement ? nameElement.textContent.trim() : '';
+  captureFormElements(state);
+  captureComposeElements(state);
+}
+
+function currentContactViews(state) {
+  return contactViews(state.contactList, state.peerList);
+}
+
+function selectedContact(state) {
+  return currentContactViews(state).find(function (view) {
+    return view.id === state.selectedContactID;
+  }) || null;
+}
+
+function selectedPeer(state) {
+  const contact = selectedContact(state);
+  if (!contact) return null;
+  const peer = state.peerList.find(function (peer) {
+    return peer.id === contact.id;
+  }) || null;
+  if (!peer || peer.mode === 'headless') return null;
+  return peer;
+}
+
+function messageFilterPeer(state) {
+  const contact = selectedContact(state);
+  if (!contact) return null;
+  return selectedPeer(state) || { name: contact.name, address: '' };
+}
+
+function contactStateLabel(contactState) {
+  if (contactState === 'candidate') return t('chat.contact_candidate', 'to propose');
+  if (contactState === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
+  if (contactState === 'incoming') return t('chat.contact_incoming', 'request received');
+  return '';
+}
+
+function contactActionHint(contact) {
+  if (contact.state === 'incoming') {
+    return t('chat.contact_offer_received',
+      '{name} wants to add you as a contact.',
+      { name: displayContactName(contact) });
   }
-
-  function selectedContact() {
-    return currentContactViews().find(function (view) {
-      return view.id === selectedContactID;
-    }) || null;
+  if (contact.state === 'candidate') {
+    return t('chat.contact_candidate_hint',
+      'This contact has not received your offer yet.');
   }
-
-  function selectedPeer() {
-    const contact = selectedContact();
-    if (!contact) return null;
-    const peer = peerList.find(function (peer) {
-      return peer.id === contact.id;
-    }) || null;
-    if (!peer || peer.mode === 'headless') return null;
-    return peer;
+  if (contact.state === 'outgoing') {
+    return t('chat.contact_outgoing_hint',
+      'Offer sent, awaiting acceptance from {name}.',
+      { name: displayContactName(contact) });
   }
+  return '';
+}
 
-  function messageFilterPeer() {
-    const contact = selectedContact();
-    if (!contact) return null;
-    return selectedPeer() || { name: contact.name, address: '' };
-  }
+function contactActionText(contact) {
+  const textElement = document.createElement('span');
+  textElement.className = 'contact-action-text';
+  textElement.textContent = contactActionHint(contact);
+  return textElement;
+}
 
-  function contactStateLabel(state) {
-    if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
-    if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
-    if (state === 'incoming') return t('chat.contact_incoming', 'request received');
-    return '';
-  }
+function contactActionButton(state, actionName, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'contact-action-button';
+  button.textContent = label;
+  button.addEventListener('click', function () {
+    runContactAction(state, actionName, state.selectedContactID);
+  });
+  return button;
+}
 
-  function contactActionText(contact) {
-    const textElement = document.createElement('span');
-    textElement.className = 'contact-action-text';
-    if (contact.state === 'incoming') {
-      textElement.textContent = t('chat.contact_offer_received', '{name} wants to add you as a contact.', { name: displayContactName(contact) });
-    }
-    if (contact.state === 'candidate') {
-      textElement.textContent = t('chat.contact_candidate_hint', 'This contact has not received your offer yet.');
-    }
-    if (contact.state === 'outgoing') {
-      textElement.textContent = t('chat.contact_outgoing_hint', 'Offer sent, awaiting acceptance from {name}.', { name: displayContactName(contact) });
-    }
-    return textElement;
-  }
-
-  function contactActionButton(actionName, label) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'contact-action-button';
-    button.textContent = label;
-    button.addEventListener('click', function () {
-      runContactAction(actionName, selectedContactID);
-    });
-    return button;
-  }
-
-  async function runContactAction(actionName, contactID) {
-    if (!contactID) return;
-    try {
-      const response = await fetch('/api/v1/contact/' + contactID + '/' + actionName, { method: 'POST' });
-      if (!response.ok) throw new Error(await response.text());
-      await refreshContacts();
-    } catch (err) {
-      contactStatusElement.textContent = t('chat.contact_action_failed', 'Action failed: {error}', { error: String(err.message || err) });
-      contactStatusElement.className = 'status error';
-    }
-  }
-
-  function ensureContactActionsElement() {
-    let actionsElement = document.getElementById('contact-actions');
-    if (actionsElement) return actionsElement;
-    const feedElement = document.querySelector('.chat-feed');
-    if (!feedElement) return null;
-    actionsElement = document.createElement('div');
-    actionsElement.id = 'contact-actions';
-    actionsElement.className = 'contact-actions';
-    feedElement.before(actionsElement);
-    return actionsElement;
-  }
-
-  function renderContactActions() {
-    const actionsElement = ensureContactActionsElement();
-    if (!actionsElement) return;
-    const contact = selectedContact();
-    actionsElement.textContent = '';
-    actionsElement.hidden = true;
-    if (!contact) return;
-    if (contact.state === 'incoming') {
-      actionsElement.appendChild(contactActionText(contact));
-      actionsElement.appendChild(contactActionButton('accept', t('chat.accept_contact', 'Accept')));
-      actionsElement.appendChild(contactActionButton('refuse', t('chat.refuse_contact', 'Refuse')));
-      actionsElement.hidden = false;
-    }
-    if (contact.state === 'candidate') {
-      actionsElement.appendChild(contactActionText(contact));
-      actionsElement.hidden = false;
-    }
-    if (contact.state === 'outgoing') {
-      actionsElement.appendChild(contactActionText(contact));
-      actionsElement.hidden = false;
-    }
-  }
-  function renderPeerList() {
-    const list = document.getElementById('peer-list');
-    const count = document.getElementById('peer-count');
-    if (!list) return;
-
-    const contacts = currentContactViews();
-    if (count) count.textContent = String(contacts.length);
-    list.textContent = '';
-
-    const all = document.createElement('button');
-    all.type = 'button';
-    all.className = 'peer-item all';
-    if (!selectedContact()) all.classList.add('selected');
-    all.addEventListener('click', () => selectContact(null));
-    const allName = document.createElement('span');
-    allName.className = 'peer-name';
-    allName.textContent = t('chat.all_messages', 'All messages');
-    all.appendChild(allName);
-    list.appendChild(all);
-
-    if (!contacts.length) {
-      const empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = t(
-        'chat.no_contacts',
-        'No contacts yet.'
-      );
-      list.appendChild(empty);
-      return;
-    }
-
-    for (const view of contacts) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'peer-item';
-      button.title = view.id;
-      if (view.id === selectedContactID) {
-        button.classList.add('selected');
-      }
-      button.addEventListener('click', () => selectContact(view.id));
-
-      const dot = document.createElement('span');
-      dot.className = 'peer-dot';
-      if (!view.present) dot.classList.add('offline');
-      dot.setAttribute('aria-hidden', 'true');
-
-      const copy = document.createElement('span');
-      copy.className = 'peer-copy';
-      const name = document.createElement('span');
-      name.className = 'peer-name';
-      name.textContent = displayContactName(view);
-      const fingerprint = document.createElement('span');
-      fingerprint.className = 'peer-fingerprint';
-      fingerprint.textContent = view.id;
-      const stateLabel = contactStateLabel(view.state);
-      if (stateLabel) {
-        const peerState = document.createElement('span');
-        peerState.className = 'peer-state';
-        peerState.textContent = stateLabel;
-        copy.append(name, fingerprint, peerState);
-      } else {
-        copy.append(name, fingerprint);
-      }
-
-      const latency = document.createElement('span');
-      latency.className = 'peer-latency';
-      latency.textContent = view.latency || '';
-      button.append(dot, copy, latency);
-      list.appendChild(button);
-    }
-  }
-
-  function ensureSelection() {
-    if (!selectedContactID || selectedContact()) return false;
-    selectedContactID = null;
-    return true;
-  }
-
-  function selectContact(contactID) {
-    selectedContactID = contactID;
-    renderPeerList();
-    renderMessages();
-    updateCompose();
-    if (contactID) messageInput.focus();
-  }
-
-  // schedulePeerRender coalesces peer bursts into one DOM update per 250 ms.
-  function schedulePeerRender() {
-    if (peerRenderTimer) return;
-    peerRenderTimer = setTimeout(function () {
-      peerRenderTimer = 0;
-      const changed = ensureSelection();
-      renderPeerList();
-      if (changed) renderMessages();
-      updateCompose();
-    }, COALESCE_MS);
-  }
-
-  function replacePeers(peers) {
-    peerList = Array.isArray(peers) ? peers : [];
-    schedulePeerRender();
-  }
-
-  function upsertPeer(peer) {
-    if (!peer || !peer.address) return;
-    const index = peerList.findIndex(existing => existing.address === peer.address);
-    if (index >= 0) {
-      peerList[index] = peer;
-    } else {
-      peerList.push(peer);
-    }
-    peerList.sort((first, second) =>
-      peerPort(first) - peerPort(second) ||
-      first.address.localeCompare(second.address)
+async function runContactAction(state, actionName, contactID) {
+  if (!contactID) return;
+  try {
+    const response = await fetch(
+      '/api/v1/contact/' + contactID + '/' + actionName,
+      { method: 'POST' }
     );
-    schedulePeerRender();
+    if (!response.ok) throw new Error(await response.text());
+    await refreshContacts(state);
+  } catch (err) {
+    const statusElement = state.elements.contactStatusElement;
+    statusElement.textContent = t(
+      'chat.contact_action_failed',
+      'Action failed: {error}',
+      { error: String(err.message || err) }
+    );
+    statusElement.className = 'status error';
   }
+}
 
-  async function refreshPeers() {
-    try {
-      peerList = await loadJSON('/api/v1/peers');
-      const changed = ensureSelection();
-      renderPeerList();
-      if (changed) renderMessages();
-      updateCompose();
-    } catch (err) {
-      // keep the last known list
-    }
+function ensureContactActionsElement() {
+  let actionsElement = document.getElementById('contact-actions');
+  if (actionsElement) return actionsElement;
+  const feedElement = document.querySelector('.chat-feed');
+  if (!feedElement) return null;
+  actionsElement = document.createElement('div');
+  actionsElement.id = 'contact-actions';
+  actionsElement.className = 'contact-actions';
+  feedElement.before(actionsElement);
+  return actionsElement;
+}
+
+function appendContactActions(state, actionsElement, contact) {
+  const knownState = contact.state === 'incoming' ||
+    contact.state === 'candidate' || contact.state === 'outgoing';
+  if (!knownState) return;
+  actionsElement.appendChild(contactActionText(contact));
+  if (contact.state === 'incoming') {
+    actionsElement.appendChild(
+      contactActionButton(state, 'accept', t('chat.accept_contact', 'Accept'))
+    );
+    actionsElement.appendChild(
+      contactActionButton(state, 'refuse', t('chat.refuse_contact', 'Refuse'))
+    );
   }
+  actionsElement.hidden = false;
+}
 
-  async function refreshContacts() {
-    try {
-      contactList = await loadJSON('/api/v1/contacts');
-      const changed = ensureSelection();
-      renderPeerList();
-      if (changed) renderMessages();
-      updateCompose();
-    } catch (err) {
-      // keep the last known list
-    }
+function renderContactActions(state) {
+  const actionsElement = ensureContactActionsElement();
+  if (!actionsElement) return;
+  const contact = selectedContact(state);
+  actionsElement.textContent = '';
+  actionsElement.hidden = true;
+  if (contact) appendContactActions(state, actionsElement, contact);
+}
+
+function createAllPeerButton(state) {
+  const all = document.createElement('button');
+  all.type = 'button';
+  all.className = 'peer-item all';
+  if (!selectedContact(state)) all.classList.add('selected');
+  all.addEventListener('click', function () {
+    selectContact(state, null);
+  });
+  const allName = document.createElement('span');
+  allName.className = 'peer-name';
+  allName.textContent = t('chat.all_messages', 'All messages');
+  all.appendChild(allName);
+  return all;
+}
+
+function createPeerCopy(view) {
+  const copy = document.createElement('span');
+  copy.className = 'peer-copy';
+  const name = document.createElement('span');
+  name.className = 'peer-name';
+  name.textContent = displayContactName(view);
+  const fingerprint = document.createElement('span');
+  fingerprint.className = 'peer-fingerprint';
+  fingerprint.textContent = view.id;
+  const stateLabel = contactStateLabel(view.state);
+  if (stateLabel) {
+    const peerState = document.createElement('span');
+    peerState.className = 'peer-state';
+    peerState.textContent = stateLabel;
+    copy.append(name, fingerprint, peerState);
+  } else {
+    copy.append(name, fingerprint);
   }
+  return copy;
+}
 
-  let allMessages = [];
-  const messageIndex = new Map();
-
-
-
-
-  function visibleMessages() {
-    const peer = messageFilterPeer();
-    if (!peer) return allMessages;
-    return allMessages.filter(message => messageMatchesPeer(message, peer));
+function createPeerButton(state, view) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'peer-item';
+  button.title = view.id;
+  if (view.id === state.selectedContactID) {
+    button.classList.add('selected');
   }
+  button.addEventListener('click', function () {
+    selectContact(state, view.id);
+  });
+  const dot = document.createElement('span');
+  dot.className = 'peer-dot';
+  if (!view.present) dot.classList.add('offline');
+  dot.setAttribute('aria-hidden', 'true');
+  const latency = document.createElement('span');
+  latency.className = 'peer-latency';
+  latency.textContent = view.latency || '';
+  button.append(dot, createPeerCopy(view), latency);
+  return button;
+}
 
-  function createMessageElement(message) {
-    const outgoing = Boolean(localName) && message.sender === localName;
-    const allView = !selectedContact();
-    const item = document.createElement('li');
-    item.className = outgoing ? 'msg outgoing' : 'msg';
+function appendEmptyPeers(list) {
+  const empty = document.createElement('p');
+  empty.className = 'empty';
+  empty.textContent = t('chat.no_contacts', 'No contacts yet.');
+  list.appendChild(empty);
+}
 
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-
-    const sender = document.createElement('span');
-    sender.className = 'sender';
-    sender.textContent = allView && outgoing && message.recipient
-      ? message.sender + ' → ' + message.recipient
-      : message.sender;
-
-    let delivery = null;
-    if (outgoing) {
-      delivery = document.createElement('span');
-      setDelivery(
-        delivery,
-        deliveryState(message),
-        message.checksum,
-        message.received_at
-      );
-      const right = document.createElement('span');
-      right.className = 'meta-right';
-      right.append(delivery);
-      meta.append(sender, right);
-    } else {
-      meta.append(sender);
-    }
-
-    const times = document.createElement('div');
-    times.className = 'times';
-    const sent = formatTimestamp(message.sent_at);
-    times.textContent = sent ||
-      t('chat.sent_unknown', 'sent: unknown');
-
-    const body = document.createElement('p');
-    body.className = 'body';
-    body.textContent = message.message;
-
-    item.append(meta, times, body);
-    return { item, delivery };
+function renderPeerList(state) {
+  const list = document.getElementById('peer-list');
+  const count = document.getElementById('peer-count');
+  if (!list) return;
+  const contacts = currentContactViews(state);
+  if (count) count.textContent = String(contacts.length);
+  list.textContent = '';
+  list.appendChild(createAllPeerButton(state));
+  if (!contacts.length) {
+    appendEmptyPeers(list);
+    return;
   }
-
-  function renderMessages() {
-    const messages = visibleMessages();
-    const list = document.getElementById('messages');
-    const scrollTop = list.scrollTop;
-    const stickToBottom = atBottom(list);
-    list.textContent = '';
-    messageIndex.clear();
-    if (!messages.length) {
-      const item = document.createElement('li');
-      item.className = 'empty';
-      item.textContent = selectedContact()
-        ? t('chat.no_messages_peer', 'No messages with this peer yet.')
-        : t('chat.no_messages', 'No messages yet.');
-      list.appendChild(item);
-      return;
-    }
-    for (const message of messages) {
-      const entry = createMessageElement(message);
-      list.appendChild(entry.item);
-      messageIndex.set(messageKey(message), entry);
-    }
-    list.scrollTop = stickToBottom ? list.scrollHeight : scrollTop;
+  for (const view of contacts) {
+    list.appendChild(createPeerButton(state, view));
   }
+}
 
-  // appendMessage adds one live message and deduplicates by checksum.
-  function appendMessage(message) {
-    const key = messageKey(message);
-    const index = allMessages.findIndex(item => messageKey(item) === key);
-    if (index >= 0) {
-      allMessages[index] = message;
-    } else {
-      allMessages.push(message);
-      allMessages = sortChatMessages(allMessages);
-    }
-    if (!messageMatchesPeer(message, messageFilterPeer())) {
-      return;
-    }
-    const existing = messageIndex.get(key);
-    if (existing) {
-      setDelivery(
-        existing.delivery,
-        deliveryState(message),
-        message.checksum,
-        message.received_at
-      );
-      return;
-    }
-    const list = document.getElementById('messages');
-    const empty = list.querySelector('.empty');
-    if (empty) empty.remove();
-    const stickToBottom = atBottom(list);
-    const entry = createMessageElement(message);
+function ensureSelection(state) {
+  if (!state.selectedContactID || selectedContact(state)) return false;
+  state.selectedContactID = null;
+  return true;
+}
+
+function selectContact(state, contactID) {
+  state.selectedContactID = contactID;
+  renderPeerList(state);
+  renderMessages(state);
+  updateCompose(state);
+  if (contactID) state.elements.messageInput.focus();
+}
+
+// schedulePeerRender coalesces peer bursts into one DOM update per 250 ms.
+function schedulePeerRender(state) {
+  if (state.peerRenderTimer) return;
+  state.peerRenderTimer = setTimeout(function () {
+    state.peerRenderTimer = 0;
+    const changed = ensureSelection(state);
+    renderPeerList(state);
+    if (changed) renderMessages(state);
+    updateCompose(state);
+  }, COALESCE_MS);
+}
+
+function replacePeers(state, peers) {
+  state.peerList = Array.isArray(peers) ? peers : [];
+  schedulePeerRender(state);
+}
+
+function upsertPeer(state, peer) {
+  if (!peer || !peer.address) return;
+  const index = state.peerList.findIndex(
+    existing => existing.address === peer.address
+  );
+  if (index >= 0) {
+    state.peerList[index] = peer;
+  } else {
+    state.peerList.push(peer);
+  }
+  state.peerList.sort((first, second) =>
+    peerPort(first) - peerPort(second) ||
+    first.address.localeCompare(second.address)
+  );
+  schedulePeerRender(state);
+}
+
+function applyLoadedList(state, key, loaded) {
+  state[key] = loaded;
+  const changed = ensureSelection(state);
+  renderPeerList(state);
+  if (changed) renderMessages(state);
+  updateCompose(state);
+}
+
+async function refreshPeers(state) {
+  try {
+    applyLoadedList(state, 'peerList', await loadJSON('/api/v1/peers'));
+  } catch (err) {
+    // keep the last known list
+  }
+}
+
+async function refreshContacts(state) {
+  try {
+    applyLoadedList(state, 'contactList', await loadJSON('/api/v1/contacts'));
+  } catch (err) {
+    // keep the last known list
+  }
+}
+
+function visibleMessages(state) {
+  const peer = messageFilterPeer(state);
+  if (!peer) return state.allMessages;
+  return state.allMessages.filter(
+    message => messageMatchesPeer(message, peer)
+  );
+}
+
+function createDeliverySpan(message) {
+  const delivery = document.createElement('span');
+  setDelivery(
+    delivery,
+    deliveryState(message),
+    message.checksum,
+    message.received_at
+  );
+  return delivery;
+}
+
+function createMessageMeta(message, outgoing, allView) {
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const sender = document.createElement('span');
+  sender.className = 'sender';
+  sender.textContent = allView && outgoing && message.recipient
+    ? message.sender + ' → ' + message.recipient
+    : message.sender;
+  if (!outgoing) {
+    meta.append(sender);
+    return { meta, delivery: null };
+  }
+  const delivery = createDeliverySpan(message);
+  const right = document.createElement('span');
+  right.className = 'meta-right';
+  right.append(delivery);
+  meta.append(sender, right);
+  return { meta, delivery };
+}
+
+function createMessageTimes(message) {
+  const times = document.createElement('div');
+  times.className = 'times';
+  const sent = formatTimestamp(message.sent_at);
+  times.textContent = sent || t('chat.sent_unknown', 'sent: unknown');
+  return times;
+}
+
+function createMessageBody(message) {
+  const body = document.createElement('p');
+  body.className = 'body';
+  body.textContent = message.message;
+  return body;
+}
+
+function createMessageElement(state, message) {
+  const outgoing = Boolean(state.localName) &&
+    message.sender === state.localName;
+  const allView = !selectedContact(state);
+  const item = document.createElement('li');
+  item.className = outgoing ? 'msg outgoing' : 'msg';
+  const parts = createMessageMeta(message, outgoing, allView);
+  item.append(
+    parts.meta,
+    createMessageTimes(message),
+    createMessageBody(message)
+  );
+  return { item, delivery: parts.delivery };
+}
+
+function renderEmptyMessages(state, list) {
+  const item = document.createElement('li');
+  item.className = 'empty';
+  item.textContent = selectedContact(state)
+    ? t('chat.no_messages_peer', 'No messages with this peer yet.')
+    : t('chat.no_messages', 'No messages yet.');
+  list.appendChild(item);
+}
+
+function renderMessages(state) {
+  const messages = visibleMessages(state);
+  const list = document.getElementById('messages');
+  const scrollTop = list.scrollTop;
+  const stickToBottom = atBottom(list);
+  list.textContent = '';
+  state.messageIndex.clear();
+  if (!messages.length) {
+    renderEmptyMessages(state, list);
+    return;
+  }
+  for (const message of messages) {
+    const entry = createMessageElement(state, message);
     list.appendChild(entry.item);
-    messageIndex.set(key, entry);
-    if (stickToBottom) list.scrollTop = list.scrollHeight;
+    state.messageIndex.set(messageKey(message), entry);
   }
+  list.scrollTop = stickToBottom ? list.scrollHeight : scrollTop;
+}
 
-  function updateDelivered(checksum, delivered) {
-    let receivedAt = '';
-    let state = 'retrying';
-    for (const message of allMessages) {
-      if (message.checksum === checksum) {
-        message.delivered = delivered;
-        if (delivered) message.failed = false;
-        receivedAt = message.received_at;
-        state = deliveryState(message);
-      }
-    }
-    const entry = messageIndex.get(checksum);
-    if (entry && entry.delivery) {
-      setDelivery(entry.delivery, state, checksum, receivedAt);
-    }
+function storeMessage(state, message) {
+  const key = messageKey(message);
+  const index = state.allMessages.findIndex(
+    item => messageKey(item) === key
+  );
+  if (index >= 0) {
+    state.allMessages[index] = message;
+  } else {
+    state.allMessages.push(message);
+    state.allMessages = sortChatMessages(state.allMessages);
   }
+  return key;
+}
 
-  function markMessageFailed(checksum) {
-    let receivedAt = '';
-    let state = null;
-    for (const message of allMessages) {
-      if (message.checksum !== checksum) continue;
-      if (message.delivered) return;
-      message.failed = true;
+function appendMessageElement(state, message, key) {
+  const existing = state.messageIndex.get(key);
+  if (existing) {
+    setDelivery(
+      existing.delivery,
+      deliveryState(message),
+      message.checksum,
+      message.received_at
+    );
+    return;
+  }
+  const list = document.getElementById('messages');
+  const empty = list.querySelector('.empty');
+  if (empty) empty.remove();
+  const stickToBottom = atBottom(list);
+  const entry = createMessageElement(state, message);
+  list.appendChild(entry.item);
+  state.messageIndex.set(key, entry);
+  if (stickToBottom) list.scrollTop = list.scrollHeight;
+}
+
+// appendMessage adds one live message and deduplicates by checksum.
+function appendMessage(state, message) {
+  const key = storeMessage(state, message);
+  if (!messageMatchesPeer(message, messageFilterPeer(state))) {
+    return;
+  }
+  appendMessageElement(state, message, key);
+}
+
+function updateDelivered(state, checksum, delivered) {
+  let receivedAt = '';
+  let deliveryStatus = 'retrying';
+  for (const message of state.allMessages) {
+    if (message.checksum === checksum) {
+      message.delivered = delivered;
+      if (delivered) message.failed = false;
       receivedAt = message.received_at;
-      state = deliveryState(message);
-    }
-    if (!state) return;
-    const entry = messageIndex.get(checksum);
-    if (entry && entry.delivery) {
-      setDelivery(entry.delivery, state, checksum, receivedAt);
+      deliveryStatus = deliveryState(message);
     }
   }
+  const entry = state.messageIndex.get(checksum);
+  if (entry && entry.delivery) {
+    setDelivery(entry.delivery, deliveryStatus, checksum, receivedAt);
+  }
+}
 
-  // announceMissed is set only for the reload after a stream reopen:
-  // outage arrivals (absent from the feed before load) get one notification.
-  async function loadMessages(announceMissed = false) {
-    try {
-      const loaded = [];
-      const seen = new Set();
-      let offset = 0;
-      for (;;) {
-        const page = await loadJSON(
-          '/api/v1/messages?limit=' + PAGE_SIZE + '&offset=' + offset
-        );
-        for (const message of page) {
-          const key = messageKey(message);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          loaded.push(message);
-        }
-        if (page.length < PAGE_SIZE) break;
-        offset += page.length;
-      }
-      const knownBefore = new Set(allMessages.map(message => messageKey(message)));
-      const byKey = new Map(
-        allMessages.map(message => [messageKey(message), message])
+function markMessageFailed(state, checksum) {
+  let receivedAt = '';
+  let deliveryStatus = null;
+  for (const message of state.allMessages) {
+    if (message.checksum !== checksum) continue;
+    if (message.delivered) return;
+    message.failed = true;
+    receivedAt = message.received_at;
+    deliveryStatus = deliveryState(message);
+  }
+  if (!deliveryStatus) return;
+  const entry = state.messageIndex.get(checksum);
+  if (entry && entry.delivery) {
+    setDelivery(entry.delivery, deliveryStatus, checksum, receivedAt);
+  }
+}
+
+async function fetchAllMessagePages() {
+  const loaded = [];
+  const seen = new Set();
+  let offset = 0;
+  for (;;) {
+    const page = await loadJSON(
+      '/api/v1/messages?limit=' + PAGE_SIZE + '&offset=' + offset
+    );
+    for (const message of page) {
+      const key = messageKey(message);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      loaded.push(message);
+    }
+    if (page.length >= PAGE_SIZE) {
+      offset += page.length;
+      continue;
+    }
+    break;
+  }
+  return loaded;
+}
+
+function mergeLoadedMessages(state, loaded) {
+  const knownBefore = new Set(
+    state.allMessages.map(message => messageKey(message))
+  );
+  const byKey = new Map(
+    state.allMessages.map(message => [messageKey(message), message])
+  );
+  for (const message of loaded) {
+    byKey.set(messageKey(message), message);
+  }
+  state.allMessages = sortChatMessages(Array.from(byKey.values()));
+  return knownBefore;
+}
+
+// announceMissed is set only for the reload after a stream reopen:
+// outage arrivals (absent from the feed before load) get one notification.
+async function loadMessages(state, announceMissed = false) {
+  try {
+    const loaded = await fetchAllMessagePages();
+    const knownBefore = mergeLoadedMessages(state, loaded);
+    if (announceMissed) {
+      notifyMissed(
+        state,
+        missedIncomingMessages(loaded, knownBefore, state.localName)
       );
-      for (const message of loaded) {
-        byKey.set(messageKey(message), message);
-      }
-      allMessages = sortChatMessages(Array.from(byKey.values()));
-      if (announceMissed) {
-        notifyMissed(missedIncomingMessages(loaded, knownBefore, localName));
-      }
-      renderMessages();
-    } catch (err) {
-      // keep showing the last known feed
     }
+    renderMessages(state);
+  } catch (err) {
+    // keep showing the last known feed
   }
+}
 
-  async function refreshAll() {
-    await loadMessages();
-    await refreshPeers();
-    await refreshContacts();
+async function refreshAll(state) {
+  await loadMessages(state);
+  await refreshPeers(state);
+  await refreshContacts(state);
+}
+
+function setStreamStatus(text, className) {
+  const statusElement = document.getElementById('stream-status');
+  if (!statusElement) return;
+  statusElement.className = 'status-dot ' + className;
+  statusElement.title = text;
+  statusElement.setAttribute('aria-label', text);
+}
+
+function startFallback(state) {
+  const refreshButton = document.getElementById('refresh');
+  if (refreshButton) refreshButton.hidden = false;
+  if (!state.fallbackTimer) {
+    refreshAll(state);
+    state.fallbackTimer = setInterval(function () {
+      refreshAll(state);
+    }, FALLBACK_REFRESH_MS);
   }
+}
 
-  let fallbackTimer = 0;
-  let openedOnce = false;
-  let notificationAsked = false;
-
-  function setStreamStatus(text, className) {
-    const statusElement = document.getElementById('stream-status');
-    if (!statusElement) return;
-    statusElement.className = 'status-dot ' + className;
-    statusElement.title = text;
-    statusElement.setAttribute('aria-label', text);
+function stopFallback(state) {
+  const refreshButton = document.getElementById('refresh');
+  if (refreshButton) refreshButton.hidden = true;
+  if (state.fallbackTimer) {
+    clearInterval(state.fallbackTimer);
+    state.fallbackTimer = 0;
   }
+}
 
-  function startFallback() {
-    const refreshButton = document.getElementById('refresh');
-    if (refreshButton) refreshButton.hidden = false;
-    if (!fallbackTimer) {
-      refreshAll();
-      fallbackTimer = setInterval(refreshAll, FALLBACK_REFRESH_MS);
-    }
+function askNotificationPermission(state) {
+  if (state.notificationAsked) return;
+  if (typeof Notification === 'undefined') return;
+  if (Notification.permission !== 'default') return;
+  state.notificationAsked = true;
+  Notification.requestPermission();
+}
+
+function onChatUnsupported(state) {
+  setStreamStatus(
+    t('chat.stream_unsupported', 'Live updates are not supported by this browser.'),
+    'error'
+  );
+  startFallback(state);
+}
+
+function onChatOpen(state) {
+  askNotificationPermission(state);
+  stopFallback(state);
+  setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
+  if (state.openedOnce) {
+    loadMessages(state, true);
   }
+  state.openedOnce = true;
+}
 
-  function stopFallback() {
-    const refreshButton = document.getElementById('refresh');
-    if (refreshButton) refreshButton.hidden = true;
-    if (fallbackTimer) {
-      clearInterval(fallbackTimer);
-      fallbackTimer = 0;
-    }
-  }
+function onChatError(state) {
+  setStreamStatus(
+    t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
+    'error'
+  );
+  startFallback(state);
+}
 
-  const stream = connectEvents({
+function chatEventHandlers(state) {
+  return {
+    message: function (message) {
+      appendMessage(state, message);
+      notifyMessage(state, message);
+    },
+    message_ack: function (ack) {
+      if (ack.checksum) updateDelivered(state, ack.checksum, ack.delivered);
+    },
+    message_failed: function (failed) {
+      if (failed.checksum) markMessageFailed(state, failed.checksum);
+    },
+    peer: function (peer) { upsertPeer(state, peer); },
+    peers: function (peers) { replacePeers(state, peers); },
+    contact: function () { refreshContacts(state); },
+  };
+}
+
+function connectChatEvents(state) {
+  state.stream = connectEvents({
     onUnsupported: function () {
-      setStreamStatus(
-        t('chat.stream_unsupported', 'Live updates are not supported by this browser.'),
-        'error'
-      );
-      startFallback();
+      onChatUnsupported(state);
     },
     onOpen: function () {
-      if (
-        !notificationAsked &&
-        typeof Notification !== 'undefined' &&
-        Notification.permission === 'default'
-      ) {
-        notificationAsked = true;
-        Notification.requestPermission();
-      }
-      stopFallback();
-      setStreamStatus(t('chat.live', 'Live updates connected.'), 'ok');
-      if (openedOnce) {
-        loadMessages(true);
-      }
-      openedOnce = true;
+      onChatOpen(state);
     },
     onError: function () {
-      setStreamStatus(
-        t('chat.stream_lost', 'Live updates unavailable; reconnecting…'),
-        'error'
-      );
-      startFallback();
+      onChatError(state);
     },
-    handlers: {
-      message: function (message) {
-        appendMessage(message);
-        notifyMessage(message);
-      },
-      message_ack: function (ack) {
-        if (ack.checksum) updateDelivered(ack.checksum, ack.delivered);
-      },
-      message_failed: function (failed) {
-        if (failed.checksum) markMessageFailed(failed.checksum);
-      },
-      peer: function (peer) {
-        upsertPeer(peer);
-      },
-      peers: function (peers) {
-        replacePeers(peers);
-      },
-      contact: function () {
-        refreshContacts();
-      },
-    },
+    handlers: chatEventHandlers(state),
   });
+}
 
-  // Desktop notification for incoming messages while the tab is hidden.
-  // Permission requested once at stream open; refused/unsupported = no-op.
-  function notifyMessage(message) {
-    if (!document.hidden) return;
-    notifyDesktop(message.sender || localName || 'uchat', message.message || '');
+// Desktop notification for incoming messages while the tab is hidden.
+// Permission requested once at stream open; refused/unsupported = no-op.
+function notifyMessage(state, message) {
+  if (!document.hidden) return;
+  const sender = message.sender || state.localName || 'uchat';
+  notifyDesktop(sender, message.message || '');
+}
+
+// Grouped notification for outage arrivals reloaded on stream reopen:
+// fires while visible, one notification titled by the first sender.
+function notifyMissed(state, messages) {
+  if (!messages.length) return;
+  const sender = messages[0].sender || state.localName || 'uchat';
+  notifyDesktop(
+    sender,
+    t('chat.new_messages_count', '{count} new messages', {
+      count: messages.length,
+    })
+  );
+}
+
+function updateSendButton(state) {
+  const messageInput = state.elements.messageInput;
+  const message = messageInput.value.trim();
+  const bytes = envelopeBytes(messageInput.value);
+  const disabled = !selectedPeer(state) || !message || bytes > MAX_BYTES;
+  state.elements.sendButton.disabled = disabled;
+}
+
+function updateMessagePlaceholder(state, enabled) {
+  const messageInput = state.elements.messageInput;
+  messageInput.disabled = !enabled;
+  messageInput.placeholder = enabled
+    ? t('chat.placeholder', 'Type something…')
+    : t('chat.select_peer', 'Select a peer to send a message…');
+}
+
+function updateComposeTarget(state, enabled, label) {
+  const composeTarget = state.elements.composeTarget;
+  if (!composeTarget) return;
+  composeTarget.textContent = enabled
+    ? t('chat.message_to', 'Message to {peer}', { peer: label })
+    : t('chat.select_peer', 'Select a peer to send a message…');
+}
+
+function updateChatHeadings(state, contact, peer, label) {
+  const elements = state.elements;
+  if (elements.chatTitle) {
+    elements.chatTitle.textContent = contact
+      ? label
+      : t('chat.all_messages', 'All messages');
   }
+  if (elements.chatSubtitle) {
+    elements.chatSubtitle.textContent = contact
+      ? [contact.id, peer ? peer.latency : ''].filter(Boolean).join(' · ')
+      : t('chat.all_peers', 'all peers · history');
+  }
+}
 
-  // Grouped notification for outage arrivals reloaded on stream reopen:
-  // fires while visible, one notification titled by the first sender.
-  function notifyMissed(messages) {
-    if (!messages.length) return;
-    notifyDesktop(
-      messages[0].sender || localName || 'uchat',
-      t('chat.new_messages_count', '{count} new messages', {
-        count: messages.length,
-      })
+function updateCompose(state) {
+  const contact = selectedContact(state);
+  const peer = selectedPeer(state);
+  const enabled = Boolean(peer);
+  const label = contact ? displayContactName(contact) : '';
+  updateMessagePlaceholder(state, enabled);
+  updateComposeTarget(state, enabled, label);
+  updateChatHeadings(state, contact, peer, label);
+  renderContactActions(state);
+  updateSendButton(state);
+}
+
+function bindMessageInput(state) {
+  state.elements.messageInput.addEventListener('input', function () {
+    updateCounter(
+      state.elements.messageInput,
+      state.elements.counterElement
+    );
+    updateSendButton(state);
+  });
+}
+
+function bindRefreshButton(state) {
+  const refreshButton = state.elements.refreshButton;
+  if (!refreshButton) return;
+  refreshButton.addEventListener('click', function () {
+    refreshAll(state);
+  });
+}
+
+function showChatStatus(element, text, className) {
+  element.textContent = text;
+  element.className = className;
+}
+
+async function postJSON(path, payload) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response;
+}
+
+function markPeerAdded(state, address) {
+  state.elements.peerAddressInput.value = '';
+  showChatStatus(
+    state.elements.peerStatusElement,
+    t('chat.peer_added', 'Handshake sent to {peer}.', { peer: address }),
+    'status ok'
+  );
+}
+
+async function onPeerSubmit(state, event) {
+  event.preventDefault();
+  const address = state.elements.peerAddressInput.value.trim();
+  if (!address) return;
+  try {
+    await postJSON('/api/v1/peer', { address });
+    markPeerAdded(state, address);
+    if (!state.stream.isOpen()) {
+      await refreshPeers(state);
+    }
+  } catch (err) {
+    showChatStatus(
+      state.elements.peerStatusElement,
+      t('chat.peer_add_failed', 'Add failed: {error}', {
+        error: err.message,
+      }),
+      'status error'
     );
   }
+}
 
-  const sendForm = document.getElementById('send-form');
-  const peerForm = document.getElementById('peer-form');
-  const peerAddressInput = document.getElementById('peer-address');
-  const peerStatusElement = document.getElementById('peer-status');
-  const contactForm = document.getElementById('contact-form');
-  const contactPubkeyInput = document.getElementById('contact-pubkey');
-  const contactPubkeyFileInput = document.getElementById('contact-pubkey-file');
-  const contactStatusElement = document.getElementById('contact-status');
-  const statusElement = document.getElementById('status');
-  const messageInput = document.getElementById('message');
-  const counterElement = document.getElementById('counter');
-  const composeTarget = document.getElementById('compose-target');
-  const chatTitle = document.getElementById('chat-title');
-  const chatSubtitle = document.getElementById('chat-subtitle');
-  const refreshButton = document.getElementById('refresh');
-  const sendButton = document.getElementById('send-button');
-
-  function updateSendButton() {
-    const message = messageInput.value.trim();
-    const bytes = envelopeBytes(messageInput.value);
-    sendButton.disabled = !selectedPeer() || !message || bytes > MAX_BYTES;
-  }
-
-  function updateCompose() {
-    const contact = selectedContact();
-    const peer = selectedPeer();
-    const enabled = Boolean(peer);
-    const label = contact ? displayContactName(contact) : '';
-    messageInput.disabled = !enabled;
-    messageInput.placeholder = enabled
-      ? t('chat.placeholder', 'Type something…')
-      : t('chat.select_peer', 'Select a peer to send a message…');
-    if (composeTarget) {
-      composeTarget.textContent = enabled
-        ? t('chat.message_to', 'Message to {peer}', { peer: label })
-        : t('chat.select_peer', 'Select a peer to send a message…');
-    }
-    if (chatTitle) {
-      chatTitle.textContent = contact
-        ? label
-        : t('chat.all_messages', 'All messages');
-    }
-    if (chatSubtitle) {
-      chatSubtitle.textContent = contact
-        ? [contact.id, peer ? peer.latency : ''].filter(Boolean).join(' · ')
-          : t('chat.all_peers', 'all peers · history');
-    }
-    renderContactActions();
-    updateSendButton();
-  }
-
-  messageInput.addEventListener('input', () => {
-    updateCounter(messageInput, counterElement);
-    updateSendButton();
+function bindPeerForm(state) {
+  state.elements.peerForm.addEventListener('submit', function (event) {
+    return onPeerSubmit(state, event);
   });
+}
 
-  if (refreshButton) {
-    refreshButton.addEventListener('click', refreshAll);
-  }
+function markContactAdded(state, result, pubkey) {
+  state.elements.contactPubkeyInput.value = '';
+  showChatStatus(
+    state.elements.contactStatusElement,
+    t('chat.contact_added', 'Contact added: {id}.', {
+      id: result.id || pubkey,
+    }),
+    'status ok'
+  );
+}
 
-  peerForm.addEventListener('submit', async function (event) {
-    event.preventDefault();
-    const address = peerAddressInput.value.trim();
-    if (!address) return;
-    try {
-      const response = await fetch('/api/v1/peer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address }),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      peerAddressInput.value = '';
-      peerStatusElement.textContent = t('chat.peer_added', 'Handshake sent to {peer}.', {
-        peer: address,
-      });
-      peerStatusElement.className = 'status ok';
-      if (!stream.isOpen()) {
-        await refreshPeers();
-      }
-    } catch (err) {
-      peerStatusElement.textContent = t(
-        'chat.peer_add_failed',
-        'Add failed: {error}',
-        { error: err.message }
-      );
-      peerStatusElement.className = 'status error';
-    }
-  });
-
-  contactForm.addEventListener('submit', async function (event) {
-    event.preventDefault();
-    const pubkey = contactPubkeyInput.value.trim();
-    if (!pubkey) return;
-    try {
-      const response = await fetch('/api/v1/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pubkey }),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const result = await response.json().catch(function () {
-        return {};
-      });
-      contactPubkeyInput.value = '';
-      contactStatusElement.textContent = t(
-        'chat.contact_added',
-        'Contact added: {id}.',
-        { id: result.id || pubkey }
-      );
-      contactStatusElement.className = 'status ok';
-      await refreshContacts();
-    } catch (err) {
-      contactStatusElement.textContent = t(
-        'chat.contact_add_failed',
-        'Contact add failed: {error}',
-        { error: err.message }
-      );
-      contactStatusElement.className = 'status error';
-    }
-  });
-
-  contactPubkeyFileInput.addEventListener('change', async function () {
-    const selectedFile = contactPubkeyFileInput.files[0];
-    contactPubkeyFileInput.value = '';
-    if (!selectedFile) return;
-    try {
-      contactPubkeyInput.value = (await selectedFile.text()).trim();
-      contactForm.requestSubmit();
-    } catch (err) {
-      contactStatusElement.textContent = t(
-        'chat.contact_add_failed',
-        'Contact add failed: {error}',
-        { error: err.message }
-      );
-      contactStatusElement.className = 'status error';
-    }
-  });
-
-  sendForm.addEventListener('submit', async function (event) {
-    event.preventDefault();
-    const peer = selectedPeer();
-    if (!peer) return;
-    const address = peer.address;
-    const message = messageInput.value.trim();
-    if (!message) return;
-    if (!updateCounter(messageInput, counterElement)) {
-      statusElement.textContent = t(
-        'chat.too_large',
-        'Envelope too large: {bytes} bytes (max {max}).',
-        {
-          bytes: envelopeBytes(messageInput.value),
-          max: MAX_BYTES,
-        }
-      );
-      statusElement.className = 'status error';
-      return;
-    }
-    try {
-      const response = await fetch('/api/v1/message', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, message })
-      });
-      if (!response.ok) throw new Error(await response.text());
-      messageInput.value = '';
-      updateCounter(messageInput, counterElement);
-      updateSendButton();
-      const selectedView = selectedContact();
-      const peerLabel = selectedView
-        ? displayContactName(selectedView)
-        : peer.name || address;
-      statusElement.textContent = t('chat.sent_to', 'Message sent to {peer}.', {
-        peer: peerLabel,
-      });
-      statusElement.className = 'status ok';
-      if (!stream.isOpen()) {
-        await loadMessages();
-      }
-    } catch (err) {
-      statusElement.textContent = t('chat.send_failed', 'Send failed: {error}', {
+async function onContactSubmit(state, event) {
+  event.preventDefault();
+  const pubkey = state.elements.contactPubkeyInput.value.trim();
+  if (!pubkey) return;
+  try {
+    const response = await postJSON('/api/v1/contact', { pubkey });
+    const result = await response.json().catch(function () {
+      return {};
+    });
+    markContactAdded(state, result, pubkey);
+    await refreshContacts(state);
+  } catch (err) {
+    showChatStatus(
+      state.elements.contactStatusElement,
+      t('chat.contact_add_failed', 'Contact add failed: {error}', {
         error: err.message,
-      });
-      statusElement.className = 'status error';
-    }
-  });
+      }),
+      'status error'
+    );
+  }
+}
 
-  renderPeerList();
-  updateCounter(messageInput, counterElement);
-  updateCompose();
-  refreshAll();
+async function onContactFileChange(state) {
+  const fileInput = state.elements.contactPubkeyFileInput;
+  const selectedFile = fileInput.files[0];
+  fileInput.value = '';
+  if (!selectedFile) return;
+  try {
+    const text = await selectedFile.text();
+    state.elements.contactPubkeyInput.value = text.trim();
+    state.elements.contactForm.requestSubmit();
+  } catch (err) {
+    showChatStatus(
+      state.elements.contactStatusElement,
+      t('chat.contact_add_failed', 'Contact add failed: {error}', {
+        error: err.message,
+      }),
+      'status error'
+    );
+  }
+}
+
+function bindContactForm(state) {
+  state.elements.contactForm.addEventListener('submit', function (event) {
+    return onContactSubmit(state, event);
+  });
+  const fileInput = state.elements.contactPubkeyFileInput;
+  fileInput.addEventListener('change', function () {
+    return onContactFileChange(state);
+  });
+}
+
+function checkChatMessageSize(state) {
+  const messageInput = state.elements.messageInput;
+  const fits = updateCounter(messageInput, state.elements.counterElement);
+  if (fits) return true;
+  showChatStatus(
+    state.elements.statusElement,
+    t('chat.too_large', 'Envelope too large: {bytes} bytes (max {max}).', {
+      bytes: envelopeBytes(messageInput.value),
+      max: MAX_BYTES,
+    }),
+    'status error'
+  );
+  return false;
+}
+
+function markMessageSent(state, peer, address) {
+  const messageInput = state.elements.messageInput;
+  messageInput.value = '';
+  updateCounter(messageInput, state.elements.counterElement);
+  updateSendButton(state);
+  const selectedView = selectedContact(state);
+  const peerLabel = selectedView
+    ? displayContactName(selectedView)
+    : peer.name || address;
+  showChatStatus(
+    state.elements.statusElement,
+    t('chat.sent_to', 'Message sent to {peer}.', { peer: peerLabel }),
+    'status ok'
+  );
+}
+
+async function onSendSubmit(state, event) {
+  event.preventDefault();
+  const peer = selectedPeer(state);
+  if (!peer) return;
+  const address = peer.address;
+  const message = state.elements.messageInput.value.trim();
+  if (!message) return;
+  if (!checkChatMessageSize(state)) return;
+  try {
+    await postJSON('/api/v1/message', { address, message });
+    markMessageSent(state, peer, address);
+    if (!state.stream.isOpen()) {
+      await loadMessages(state);
+    }
+  } catch (err) {
+    showChatStatus(
+      state.elements.statusElement,
+      t('chat.send_failed', 'Send failed: {error}', { error: err.message }),
+      'status error'
+    );
+  }
+}
+
+function bindSendForm(state) {
+  state.elements.sendForm.addEventListener('submit', function (event) {
+    return onSendSubmit(state, event);
+  });
+}
+
+function bindChatForms(state) {
+  bindMessageInput(state);
+  bindRefreshButton(state);
+  bindPeerForm(state);
+  bindContactForm(state);
+  bindSendForm(state);
+}
+
+(function initChat() {
+  if (!document.getElementById('send-form')) return;
+  const state = createChatState();
+  captureChatElements(state);
+  bindChatForms(state);
+  connectChatEvents(state);
+  renderPeerList(state);
+  updateCounter(
+    state.elements.messageInput,
+    state.elements.counterElement
+  );
+  updateCompose(state);
+  refreshAll(state);
 })();

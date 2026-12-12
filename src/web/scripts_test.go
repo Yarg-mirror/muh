@@ -112,8 +112,8 @@ func TestWebChatScriptFiltersHeadlessAndSelectedPeer(t *testing.T) {
 	for _, want := range []string{
 		"peer.mode === 'headless'",
 		"messageMatchesPeer",
-		"selectedPeer()",
-		"loadMessages()",
+		"selectedPeer(state)",
+		"loadMessages(state",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("chat.js missing %q", want)
@@ -150,7 +150,7 @@ func TestWebChatScriptShowsRecipientInAllView(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, want := range []string{
-		"const allView = !selectedContact()",
+		"const allView = !selectedContact(state)",
 		"message.sender + ' → ' + message.recipient",
 	} {
 		if !strings.Contains(body, want) {
