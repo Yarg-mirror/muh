@@ -68,6 +68,9 @@ func Fingerprint(value string) [16]byte {
 }
 
 func (e *Envelope) validateBinaryFields() error {
+	if e.Flags&^FlagsSigned != 0 {
+		return fmt.Errorf("unknown envelope flags %d", e.Flags)
+	}
 	if !validEnvelopeType(e.Type) {
 		return fmt.Errorf("invalid envelope type %d for binary format", int(e.Type))
 	}
@@ -184,6 +187,9 @@ func validateHeader(data []byte) error {
 	}
 	if data[offReserved] != 0 {
 		return fmt.Errorf("binary reserved byte must be zero")
+	}
+	if data[offFlags]&^FlagsSigned != 0 {
+		return fmt.Errorf("unknown envelope flags %d", data[offFlags])
 	}
 	if typ := EnvelopeType(data[offType]); !validEnvelopeType(typ) {
 		return fmt.Errorf("invalid binary envelope type %d", data[offType])
