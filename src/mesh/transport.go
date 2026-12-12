@@ -105,10 +105,6 @@ func DecodeEnvelope(data []byte) (*envelope.Envelope, error) {
 // send fills sender/recipient and writes the binary envelope.
 // Single logging point for sends; callers must not re-log send failures.
 func (s *Server) send(remote *net.UDPAddr, env *envelope.Envelope) error {
-	env.Sender = s.name
-	if env.Recipient == "" {
-		env.Recipient = s.peerLabel(remote.String())
-	}
 	data, err := s.encodeEnvelope(remote, env)
 	if err != nil {
 		return log.Fail("marshal "+env.Type.String()+" envelope", err, "remote", remote.String())

@@ -94,10 +94,18 @@ type Hooks struct {
 	OnTick func(now time.Time)
 	// OnMessage receives MSG, MSG_ACK, CONTACT_OFFER and
 	// CONTACT_OFFER_ACK envelopes with the verified sender admitted.
-	OnMessage func(remote *net.UDPAddr, env *envelope.Envelope, data []byte)
+	OnMessage func(remote *net.UDPAddr, env *envelope.Envelope, data []byte, ctx DispatchContext)
 	// OnReject runs when a known peer refuses an envelope. Messaging
 	// fails its pending sends to that peer on RejectUnknownSender.
 	OnReject func(remote *net.UDPAddr, reason uint8)
+}
+
+// DispatchContext carries the human-readable names for one datagram:
+// the learned sender label and this node's name. It is computed at
+// dispatch entry and never serialized on the wire.
+type DispatchContext struct {
+	SenderName    string
+	RecipientName string
 }
 
 // PeerSnapshot is an immutable copy of one known peer, safe to use

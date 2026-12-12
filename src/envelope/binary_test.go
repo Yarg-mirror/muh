@@ -10,8 +10,6 @@ func testBinaryEnvelope() *Envelope {
 	return &Envelope{
 		Type:        MSG,
 		Payload:     []byte("hello binary"),
-		Sender:      "alpha",
-		Recipient:   "bravo",
 		Timestamp:   time.Date(2026, 12, 5, 1, 2, 3, 456789000, time.UTC),
 		Seq:         7,
 		SenderID:    Fingerprint("127.0.0.1:34568"),

@@ -228,6 +228,4 @@ func (e *Envelope) parseHeaderFields(data []byte) {
 	copy(e.Nonce[:], data[offNonce:offPayloadLen])
 	copy(e.Checksum[:], data[offChecksum:BinaryHeaderSize])
 	e.Payload = append([]byte(nil), data[BinaryHeaderSize:]...)
-	e.Sender = ""
-	e.Recipient = ""
 }

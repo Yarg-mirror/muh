@@ -38,9 +38,6 @@ func TestNewEnvelope(t *testing.T) {
 	if len(env.Payload) != 0 {
 		t.Errorf("Payload len = %d, want 0", len(env.Payload))
 	}
-	if env.Sender != "" {
-		t.Errorf("Sender = %q, want empty", env.Sender)
-	}
 	if env.Seq != 0 {
 		t.Errorf("Seq = %d, want 0", env.Seq)
 	}

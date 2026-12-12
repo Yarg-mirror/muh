@@ -122,10 +122,10 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 }
 
 // dispatch routes a messaging envelope delivered by the mesh.
-func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
+func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []byte, ctx mesh.DispatchContext) {
 	switch env.Type {
 	case envelope.MSG:
-		s.handleMsg(remote, env, data)
+		s.handleMsg(remote, env, data, ctx)
 	case envelope.MSG_ACK:
 		s.handleMsgAck(env)
 	case envelope.CONTACT_OFFER:

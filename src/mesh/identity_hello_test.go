@@ -250,7 +250,7 @@ type messageSpy struct {
 }
 
 func (m *messageSpy) hooks() Hooks {
-	return Hooks{OnMessage: func(_ *net.UDPAddr, env *envelope.Envelope, _ []byte) {
+	return Hooks{OnMessage: func(_ *net.UDPAddr, env *envelope.Envelope, _ []byte, _ DispatchContext) {
 		switch env.Type {
 		case envelope.MSG:
 			m.msgs++

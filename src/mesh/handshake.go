@@ -12,8 +12,8 @@ import (
 	"github.com/Yarg-mirror/muh/src/identity"
 )
 
-func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) {
-	info := s.learnFromHello(remote, env, body)
+func (s *Server) handleHello(remote *net.UDPAddr, body *envelope.HelloBody) {
+	info := s.learnFromHello(remote, body)
 	switch info.outcome {
 	case peerOutcomeAdded, peerOutcomeUpdated:
 		s.sendHello(remote, envelope.HELLO_ACK)
@@ -37,8 +37,8 @@ func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	s.sendPing(remote)
 }
 
-func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) {
-	info := s.learnFromHello(remote, env, body)
+func (s *Server) handleHelloAck(remote *net.UDPAddr, body *envelope.HelloBody) {
+	info := s.learnFromHello(remote, body)
 	if info.outcome != peerOutcomeAdded && info.outcome != peerOutcomeUpdated {
 		return
 	}
@@ -106,8 +106,8 @@ type helloInfo struct {
 	outcome     peerOutcome
 }
 
-func (s *Server) learnFromHello(remote *net.UDPAddr, env *envelope.Envelope, body *envelope.HelloBody) helloInfo {
-	name := env.Sender
+func (s *Server) learnFromHello(remote *net.UDPAddr, body *envelope.HelloBody) helloInfo {
+	name := s.peerLabel(remote.String())
 	if body.Name != "" {
 		name = body.Name
 	}

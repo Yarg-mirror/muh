@@ -86,8 +86,6 @@ func TestHandshakeResendsPendingMessage(t *testing.T) {
 	}
 	env := envelope.New(envelope.MSG)
 	env.Payload = []byte(text)
-	env.Sender = "alpha"
-	env.Recipient = "bravo"
 	copy(env.RecipientID[:], fingerprintBytes)
 	parsed, err := net.ResolveUDPAddr("udp", bravoAddr)
 	if err != nil {

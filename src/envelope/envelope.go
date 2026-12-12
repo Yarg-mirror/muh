@@ -67,8 +67,6 @@ func (e *Envelope) Signed() bool {
 type Envelope struct {
 	Type        EnvelopeType
 	Payload     []byte
-	Sender      string
-	Recipient   string
 	Timestamp   time.Time
 	Seq         uint64
 	Checksum    Checksum

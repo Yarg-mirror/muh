@@ -55,7 +55,6 @@ func keyEnvelope(t *testing.T, publicKey ed25519.PublicKey,
 ) (*envelope.Envelope, []byte) {
 	t.Helper()
 	env := envelope.New(envelope.MSG)
-	env.Sender = "peer"
 	env.Payload = []byte(text)
 	env.SenderID = identity.FingerprintOf(publicKey)
 	raw, err := env.MarshalBinary()
@@ -122,7 +121,7 @@ func TestCandidateSenderMessageIsQuarantined(t *testing.T) {
 	remote := mustUDPAddr(t, "127.0.0.1:9811")
 
 	env, raw := keyEnvelope(t, publicKey, "hello")
-	service.handleMsg(remote, env, raw)
+	service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 
 	messages, err := messageStore.Messages(0, 0)
 	if err != nil {
@@ -148,7 +147,7 @@ func TestAcceptedSenderMessageIsVisible(t *testing.T) {
 	remote := mustUDPAddr(t, "127.0.0.1:9812")
 
 	env, raw := keyEnvelope(t, publicKey, "hello")
-	service.handleMsg(remote, env, raw)
+	service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 
 	messages, err := messageStore.Messages(0, 0)
 	if err != nil {
@@ -175,7 +174,7 @@ func TestLimboCapDropsFourthMessageWithoutAck(t *testing.T) {
 
 	for index := range 4 {
 		env, raw := keyEnvelope(t, publicKey, fmt.Sprintf("m%d", index))
-		service.handleMsg(remote, env, raw)
+		service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 	}
 
 	if got := countAcks(fc.writtenEnvelopes(t)); got != 3 {
@@ -196,7 +195,7 @@ func TestAcceptedSenderIsNotCapped(t *testing.T) {
 
 	for index := range 4 {
 		env, raw := keyEnvelope(t, publicKey, fmt.Sprintf("a%d", index))
-		service.handleMsg(remote, env, raw)
+		service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 	}
 
 	if got := countAcks(fc.writtenEnvelopes(t)); got != 4 {
@@ -216,7 +215,7 @@ func TestRefuseContactPurgesLimboMessages(t *testing.T) {
 	remote := mustUDPAddr(t, "127.0.0.1:9815")
 
 	env, raw := keyEnvelope(t, publicKey, "hello")
-	service.handleMsg(remote, env, raw)
+	service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 	if got := countMessageRows(t, dbPath, contactID); got != 1 {
 		t.Fatalf("stored rows = %d, want 1 before refusal", got)
 	}
@@ -266,7 +265,7 @@ func TestAcceptContactRevealsQuarantinedMessages(t *testing.T) {
 	remote := mustUDPAddr(t, "127.0.0.1:9816")
 
 	env, raw := keyEnvelope(t, publicKey, "hello")
-	service.handleMsg(remote, env, raw)
+	service.handleMsg(remote, env, raw, mesh.DispatchContext{SenderName: "peer"})
 	if got := countLimboRows(t, dbPath, contactID); got != 1 {
 		t.Fatalf("limbo rows before accept = %d, want 1", got)
 	}

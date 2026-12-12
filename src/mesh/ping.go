@@ -167,8 +167,6 @@ func (s *Server) sendLivenessPings(targets []pingTarget) {
 	for _, target := range targets {
 		env := envelope.New(envelope.PING)
 		env.Timestamp = time.Now().UTC()
-		env.Sender = s.name
-		env.Recipient = target.recipient
 		data, err := s.encodeEnvelope(target.addr, env)
 		if err != nil {
 			log.Error("failed to encode ping", "remote", target.key, "error", err)

@@ -132,7 +132,7 @@ func TestHandleHelloAckAdoptsObserved(t *testing.T) {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
 	env := helloEnv(t, envelope.HELLO_ACK, payload)
-	srv.handleHelloAck(remote, env, decodeHelloBody(t, env))
+	srv.handleHelloAck(remote, decodeHelloBody(t, env))
 	if got := srv.advertisedAddr(); got == nil || got.String() != "203.0.113.9:54321" {
 		t.Fatalf("advertised after HELLO_ACK vu = %v, want 203.0.113.9:54321", got)
 	}
@@ -151,7 +151,7 @@ func TestHandleHelloAckInvalidObservedKeepsHandshake(t *testing.T) {
 		t.Fatalf("EncodeHelloObserved: %v", err)
 	}
 	env := helloEnv(t, envelope.HELLO_ACK, payload)
-	srv.handleHelloAck(remote, env, decodeHelloBody(t, env))
+	srv.handleHelloAck(remote, decodeHelloBody(t, env))
 	if srv.advertisedAddr() != nil {
 		t.Fatalf("invalid vu adopted: %v", srv.advertisedAddr())
 	}
@@ -184,7 +184,7 @@ func TestHandleHelloRepliesObservedInHelloAck(t *testing.T) {
 		t.Fatalf("EncodeHello: %v", err)
 	}
 	env := helloEnv(t, envelope.HELLO, payload)
-	srv.handleHello(remote, env, decodeHelloBody(t, env))
+	srv.handleHello(remote, decodeHelloBody(t, env))
 	for _, write := range fc.writtenEnvelopes(t) {
 		if write.Type != envelope.HELLO_ACK {
 			continue

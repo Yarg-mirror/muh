@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/mesh"
 )
 
 func TestStorelessNodeRejectsMsgWithoutAck(t *testing.T) {
@@ -13,7 +14,7 @@ func TestStorelessNodeRejectsMsgWithoutAck(t *testing.T) {
 	env := envelope.New(envelope.MSG)
 	env.Payload = []byte("hi")
 
-	service.handleMsg(remote, env, []byte("raw"))
+	service.handleMsg(remote, env, []byte("raw"), mesh.DispatchContext{SenderName: "peer"})
 
 	writes := fc.writtenEnvelopes(t)
 	if len(writes) != 1 || writes[0].Type != envelope.REJECT {
