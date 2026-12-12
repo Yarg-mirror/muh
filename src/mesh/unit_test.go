@@ -192,7 +192,7 @@ func TestPeerInfoLatencyPresence(t *testing.T) {
 	p := &peer{name: "bob", mode: ModeNode, peerCount: 7, rtt: 1500 * time.Microsecond}
 	withLatency := peerInfo("127.0.0.1:1", p, true)
 	if withLatency.Address != "127.0.0.1:1" || withLatency.Name != "bob" ||
-		withLatency.Mode != ModeNode || withLatency.PeerCount != 7 || withLatency.Latency != "1 ms" {
+		withLatency.Mode != ModeNode.String() || withLatency.PeerCount != 7 || withLatency.Latency != "1 ms" {
 		t.Fatalf("peerInfo(true) = %+v", withLatency)
 	}
 	without := peerInfo("127.0.0.1:1", p, false)

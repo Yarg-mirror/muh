@@ -24,7 +24,7 @@ type contactPair struct {
 
 // newContactPair wires two nodes with contact stores and completes their
 // handshake. bobMode selects the mode bob announces in HELLO.
-func newContactPair(t *testing.T, bobMode string) contactPair {
+func newContactPair(t *testing.T, bobMode mesh.NodeMode) contactPair {
 	t.Helper()
 	aliceStore := openContactStore(t, "alice")
 	bobStore := openContactStore(t, "bob")
@@ -66,7 +66,7 @@ func startNode(t *testing.T, name string) *mesh.Server {
 	return startNodeWithMode(t, name, mesh.ModeNode)
 }
 
-func startNodeWithMode(t *testing.T, name, mode string) *mesh.Server {
+func startNodeWithMode(t *testing.T, name string, mode mesh.NodeMode) *mesh.Server {
 	t.Helper()
 	meshSrv, err := mesh.New(0, name, mode)
 	if err != nil {
@@ -88,7 +88,7 @@ func setNodeIdentity(t *testing.T, meshSrv *mesh.Server) *identity.Identity {
 
 // contactStoreForMode mirrors production wiring: a headless node has no
 // contact store, so offers degrade to no-ops.
-func contactStoreForMode(mode string, contacts ContactStore) ContactStore {
+func contactStoreForMode(mode mesh.NodeMode, contacts ContactStore) ContactStore {
 	if mode == mesh.ModeHeadless {
 		return nil
 	}

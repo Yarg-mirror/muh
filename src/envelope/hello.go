@@ -15,11 +15,47 @@ const MaxNameSize = 16
 // HELLO_ACK and PONG payloads.
 const MaxObservedSize = 48
 
-// Node modes carried by HELLO payloads.
+// NodeMode is the closed node mode carried by HELLO payloads.
+// Unknown marks a mode not learned yet; it is never sent on wire.
+type NodeMode uint8
+
 const (
-	ModeNode     = "node"
-	ModeHeadless = "headless"
+	NodeModeUnknown NodeMode = iota
+	NodeModeNode
+	NodeModeHeadless
 )
+
+// Short aliases for the sent modes, kept for existing call sites.
+const (
+	ModeNode     = NodeModeNode
+	ModeHeadless = NodeModeHeadless
+	ModeUnknown  = NodeModeUnknown
+)
+
+// String returns the textual mode name, "" when unknown.
+func (mode NodeMode) String() string {
+	switch mode {
+	case NodeModeNode:
+		return "node"
+	case NodeModeHeadless:
+		return "headless"
+	default:
+		return ""
+	}
+}
+
+// ParseNodeMode parses a textual mode name; only "node" and
+// "headless" are valid spellings.
+func ParseNodeMode(text string) (NodeMode, error) {
+	switch text {
+	case "node":
+		return NodeModeNode, nil
+	case "headless":
+		return NodeModeHeadless, nil
+	default:
+		return NodeModeUnknown, fmt.Errorf("unknown mode %q", text)
+	}
+}
 
 // HELLO payload: [mode u8][name_len u8][peer_count u16][name bytes]
 // plus clé publique 32 o optionnelle ; toute autre longueur est rejetée.
@@ -31,7 +67,7 @@ const (
 )
 
 // validateHelloFields checks mode, name, and public key before encoding.
-func validateHelloFields(mode, name string, pubKey []byte) (byte, error) {
+func validateHelloFields(mode NodeMode, name string, pubKey []byte) (byte, error) {
 	modeB, err := modeByte(mode)
 	if err != nil {
 		return 0, err
@@ -50,7 +86,7 @@ func validateHelloFields(mode, name string, pubKey []byte) (byte, error) {
 
 // EncodeHello builds a HELLO or HELLO_ACK payload. pubKey nil encodes the
 // legacy short form; a 32-byte Ed25519 public key is appended after name.
-func EncodeHello(mode, name string, peerCount int, pubKey []byte) ([]byte, error) {
+func EncodeHello(mode NodeMode, name string, peerCount int, pubKey []byte) ([]byte, error) {
 	return EncodeHelloObserved(mode, name, peerCount, pubKey, "")
 }
 
@@ -58,7 +94,7 @@ func EncodeHello(mode, name string, peerCount int, pubKey []byte) ([]byte, error
 // suffix after the public key. A non-empty observed requires a
 // 32-byte pubKey and at most MaxObservedSize bytes.
 func EncodeHelloObserved(
-	mode, name string, peerCount int, pubKey []byte, observed string,
+	mode NodeMode, name string, peerCount int, pubKey []byte, observed string,
 ) ([]byte, error) {
 	modeB, err := validateHelloFields(mode, name, pubKey)
 	if err != nil {
@@ -116,14 +152,14 @@ func helloShortLen(payload []byte) (int, error) {
 
 // decodeHelloBody decodes mode, name, peer count, the optional
 // announced public key and its observed-endpoint suffix.
-func decodeHelloBody(payload []byte, shortLen int) (string, string, int, []byte, string, error) {
+func decodeHelloBody(payload []byte, shortLen int) (NodeMode, string, int, []byte, string, error) {
 	mode, err := modeName(payload[0])
 	if err != nil {
-		return "", "", 0, nil, "", err
+		return NodeModeUnknown, "", 0, nil, "", err
 	}
 	name := string(payload[helloHeaderSize:shortLen])
 	if !utf8.ValidString(name) {
-		return "", "", 0, nil, "", errors.New("name is not valid UTF-8")
+		return NodeModeUnknown, "", 0, nil, "", errors.New("name is not valid UTF-8")
 	}
 	peerCount := int(binary.BigEndian.Uint16(payload[2:4]))
 	pubKey, observed := helloKeyAndObserved(payload, shortLen)
@@ -146,35 +182,35 @@ func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string) {
 
 // DecodeHello parses a HELLO or HELLO_ACK payload, returning the announced
 // public key (nil for the legacy short form) and observed endpoint.
-func DecodeHello(payload []byte) (mode, name string, peerCount int, pubKey []byte, observed string, err error) {
+func DecodeHello(payload []byte) (mode NodeMode, name string, peerCount int, pubKey []byte, observed string, err error) {
 	if len(payload) >= helloHeaderSize {
 		shortLen, err := helloShortLen(payload)
 		if err != nil {
-			return "", "", 0, nil, "", err
+			return NodeModeUnknown, "", 0, nil, "", err
 		}
 		return decodeHelloBody(payload, shortLen)
 	}
-	return "", "", 0, nil, "", fmt.Errorf("hello payload too short: %d bytes", len(payload))
+	return NodeModeUnknown, "", 0, nil, "", fmt.Errorf("hello payload too short: %d bytes", len(payload))
 }
 
-func modeByte(mode string) (uint8, error) {
+func modeByte(mode NodeMode) (uint8, error) {
 	switch mode {
-	case ModeNode:
+	case NodeModeNode:
 		return modeNodeByte, nil
-	case ModeHeadless:
+	case NodeModeHeadless:
 		return modeHeadlessByte, nil
 	default:
-		return 0, fmt.Errorf("unknown mode %q", mode)
+		return 0, fmt.Errorf("unknown mode %d", mode)
 	}
 }
 
-func modeName(modeByteValue uint8) (string, error) {
+func modeName(modeByteValue uint8) (NodeMode, error) {
 	switch modeByteValue {
 	case modeNodeByte:
-		return ModeNode, nil
+		return NodeModeNode, nil
 	case modeHeadlessByte:
-		return ModeHeadless, nil
+		return NodeModeHeadless, nil
 	default:
-		return "", fmt.Errorf("unknown mode byte %d", modeByteValue)
+		return NodeModeUnknown, fmt.Errorf("unknown mode byte %d", modeByteValue)
 	}
 }

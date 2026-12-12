@@ -68,10 +68,14 @@ const maxHelloRetries = 3
 // peers do not race to ping each other at the same tick.
 const defaultPingJitterMax = 5 * time.Second
 
+// NodeMode is the closed node mode advertised in HELLO payloads.
+type NodeMode = envelope.NodeMode
+
 // Node modes advertised in the HELLO payload.
 const (
 	ModeNode     = envelope.ModeNode
 	ModeHeadless = envelope.ModeHeadless
+	ModeUnknown  = envelope.ModeUnknown
 )
 
 // UI event types published by the server.

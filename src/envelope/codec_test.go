@@ -8,13 +8,13 @@ import (
 
 func TestHelloPayloadRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
-		mode      string
+		mode      NodeMode
 		name      string
 		peerCount int
 	}{
-		{"node", "alice", 0},
-		{"headless", strings.Repeat("a", MaxNameSize), 200},
-		{"node", "", 65535},
+		{ModeNode, "alice", 0},
+		{ModeHeadless, strings.Repeat("a", MaxNameSize), 200},
+		{ModeNode, "", 65535},
 	} {
 		payload, err := EncodeHello(tc.mode, tc.name, tc.peerCount, nil)
 		if err != nil {
@@ -39,23 +39,23 @@ func TestHelloPayloadRoundTrip(t *testing.T) {
 }
 
 func TestHelloPayloadErrors(t *testing.T) {
-	if _, err := EncodeHello("node", strings.Repeat("a", MaxNameSize+1), 0, nil); err == nil {
+	if _, err := EncodeHello(ModeNode, strings.Repeat("a", MaxNameSize+1), 0, nil); err == nil {
 		t.Fatal("name above limit must not encode")
 	}
-	if _, err := EncodeHello("bogus", "alice", 0, nil); err == nil {
+	if _, err := EncodeHello(NodeMode(99), "alice", 0, nil); err == nil {
 		t.Fatal("unknown mode must not encode")
 	}
-	if _, err := EncodeHello("node", "alice", -1, nil); err == nil {
+	if _, err := EncodeHello(ModeNode, "alice", -1, nil); err == nil {
 		t.Fatal("negative peer count must not encode")
 	}
-	if _, err := EncodeHello("node", "alice", 65536, nil); err == nil {
+	if _, err := EncodeHello(ModeNode, "alice", 65536, nil); err == nil {
 		t.Fatal("peer count above u16 must not encode")
 	}
-	if _, err := EncodeHello("node", "alice", 0, []byte{1, 2, 3}); err == nil {
+	if _, err := EncodeHello(ModeNode, "alice", 0, []byte{1, 2, 3}); err == nil {
 		t.Fatal("short public key must not encode")
 	}
 
-	valid, err := EncodeHello("node", "alice", 1, nil)
+	valid, err := EncodeHello(ModeNode, "alice", 1, nil)
 	if err != nil {
 		t.Fatalf("EncodeHello: %v", err)
 	}

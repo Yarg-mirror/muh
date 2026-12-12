@@ -155,7 +155,7 @@ func (s *Service) settleUndeliverableOffer(contact store.Contact, remote *net.UD
 	if contact.ID == s.ownFingerprint() {
 		return true, s.dropPendingContact(contact)
 	}
-	mode := ""
+	mode := mesh.ModeUnknown
 	if snapshot, found := s.mesh.PeerSnapshotByAddr(remote); found {
 		mode = snapshot.Mode
 	}

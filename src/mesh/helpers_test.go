@@ -15,12 +15,12 @@ func serverAddress(s *mesh.Server) string {
 	return fmt.Sprintf("127.0.0.1:%d", s.Conn.LocalAddr().(*net.UDPAddr).Port)
 }
 
-func waitPeerInfo(t *testing.T, srv *mesh.Server, name, mode string) {
+func waitPeerInfo(t *testing.T, srv *mesh.Server, name string, mode mesh.NodeMode) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		for _, peer := range srv.PeerInfos() {
-			if peer.Name == name && peer.Mode == mode && peer.Address != "" {
+			if peer.Name == name && peer.Mode == mode.String() && peer.Address != "" {
 				return
 			}
 		}

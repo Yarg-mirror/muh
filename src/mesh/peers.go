@@ -29,7 +29,7 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 	info := PeerInfo{
 		Address:   address,
 		Name:      peer.name,
-		Mode:      peer.mode,
+		Mode:      peer.mode.String(),
 		PeerCount: peer.peerCount,
 	}
 	if peer.pubKey != nil {
@@ -103,15 +103,15 @@ type peerUpdate struct {
 	changed *PeerInfo
 }
 
-func (s *Server) learnPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) peerOutcome {
+func (s *Server) learnPeer(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, pubKey []byte) peerOutcome {
 	update := s.upsertPeer(addr, name, mode, peerCount, pubKey)
 	s.logPeerChange(update, name, mode, peerCount, addr)
 	s.publishPeerChange(update)
 	return update.outcome
 }
 
-func validatePeerUpdate(addr *net.UDPAddr, name, mode string) bool {
-	if name == "" && mode == "" {
+func validatePeerUpdate(addr *net.UDPAddr, name string, mode NodeMode) bool {
+	if name == "" && mode == ModeUnknown {
 		return false
 	}
 	if name != "" {
@@ -123,7 +123,7 @@ func validatePeerUpdate(addr *net.UDPAddr, name, mode string) bool {
 	return true
 }
 
-func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int, pubKey []byte) peerUpdate {
+func (s *Server) upsertPeer(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, pubKey []byte) peerUpdate {
 	peerCount = clampPeerCount(peerCount)
 	if !validatePeerUpdate(addr, name, mode) {
 		return peerUpdate{outcome: peerOutcomeRejectedInvalid}
@@ -140,7 +140,7 @@ func (s *Server) upsertPeer(addr *net.UDPAddr, name, mode string, peerCount int,
 
 // updateExistingPeerLocked updates a peer that already exists in the map.
 // Caller must hold s.mu.
-func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	key, peer := s.peerByAddrLocked(addr)
 	if peer == nil {
 		return peerUpdate{}
@@ -150,11 +150,11 @@ func (s *Server) updateExistingPeerLocked(addr *net.UDPAddr, name, mode string, 
 
 // applyPeerFieldUpdates updates the mutable fields of a peer.
 // Caller must hold s.mu.
-func applyPeerFieldUpdates(peer *peer, name, mode string, peerCount int, now time.Time, jitter time.Duration) {
+func applyPeerFieldUpdates(peer *peer, name string, mode NodeMode, peerCount int, now time.Time, jitter time.Duration) {
 	if name != "" {
 		peer.name = name
 	}
-	if mode != "" {
+	if mode != ModeUnknown {
 		peer.mode = mode
 	}
 	peer.peerCount = peerCount
@@ -167,7 +167,7 @@ func applyPeerFieldUpdates(peer *peer, name, mode string, peerCount int, now tim
 
 // computePeerInfoChange returns a PeerInfo if any relevant field changed
 // or the peer was newly connected. Returns nil if no change.
-func computePeerInfoChange(peerAddr string, oldName, oldMode string, oldCount int, wasConnected bool, peer *peer) *PeerInfo {
+func computePeerInfoChange(peerAddr string, oldName string, oldMode NodeMode, oldCount int, wasConnected bool, peer *peer) *PeerInfo {
 	if oldName != peer.name || oldMode != peer.mode ||
 		oldCount != peer.peerCount || !wasConnected {
 		info := peerInfo(peerAddr, peer, false)
@@ -195,7 +195,7 @@ func learnPeerPubKeyLocked(peerAddr string, peer *peer, pubKey []byte) (pubLearn
 
 // buildPeerUpdateAfterFields builds the peerUpdate once fields are
 // applied. Caller must hold s.mu.
-func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName, oldMode string, oldCount int, wasConnected, pubLearned bool) peerUpdate {
+func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName string, oldMode NodeMode, oldCount int, wasConnected, pubLearned bool) peerUpdate {
 	update := peerUpdate{
 		key:     peerAddr,
 		outcome: peerOutcomeUpdated,
@@ -211,7 +211,7 @@ func (s *Server) buildPeerUpdateAfterFields(peerAddr string, peer *peer, oldName
 
 // updatePeerFieldsLocked updates an existing peer. Caller must hold s.mu.
 // A differing pubKey rejects the whole update (TOFU), untouched.
-func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name string, mode NodeMode, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	pubLearned, rejected := learnPeerPubKeyLocked(peerAddr, peer, pubKey)
 	if rejected {
 		return peerUpdate{key: peerAddr, outcome: peerOutcomeRejectedKey}
@@ -224,7 +224,7 @@ func (s *Server) updatePeerFieldsLocked(peerAddr string, peer *peer, name, mode 
 
 // createPeerLocked allocates and initializes a new peer struct.
 // Caller must hold s.mu.
-func createPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, jitter time.Duration, pubKey []byte) *peer {
+func createPeerLocked(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, now time.Time, jitter time.Duration, pubKey []byte) *peer {
 	copied := &net.UDPAddr{
 		IP:   append(net.IP(nil), addr.IP...),
 		Port: addr.Port,
@@ -291,7 +291,7 @@ func (s *Server) registerNewPeerLocked(key string, peer *peer) peerUpdate {
 
 // addNewPeerLocked adds a new peer to the map.
 // Caller must hold s.mu.
-func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCount int, now time.Time, pubKey []byte) peerUpdate {
+func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, now time.Time, pubKey []byte) peerUpdate {
 	if name == "" {
 		return peerUpdate{outcome: peerOutcomeRejectedInvalid}
 	}
@@ -304,16 +304,16 @@ func (s *Server) addNewPeerLocked(addr *net.UDPAddr, name, mode string, peerCoun
 	return s.registerNewPeerLocked(key, peer)
 }
 
-func (s *Server) logPeerChange(update peerUpdate, name, mode string, peerCount int, addr *net.UDPAddr) {
+func (s *Server) logPeerChange(update peerUpdate, name string, mode NodeMode, peerCount int, addr *net.UDPAddr) {
 	switch update.outcome {
 	case peerOutcomeAdded:
 		log.Info("peer discovered by HELLO", "remote", update.key, "name", name,
-			"mode", mode, "peers", peerCount)
+			"mode", mode.String(), "peers", peerCount)
 	case peerOutcomeUpdated:
 		log.Debug("peer identified", "remote", update.key, "name", name,
-			"mode", mode, "peers", peerCount)
+			"mode", mode.String(), "peers", peerCount)
 	default:
-		log.Warn("HELLO ignored", "remote", addr.String(), "name", name, "mode", mode,
+		log.Warn("HELLO ignored", "remote", addr.String(), "name", name, "mode", mode.String(),
 			"peers", peerCount)
 	}
 }

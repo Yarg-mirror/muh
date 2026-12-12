@@ -96,7 +96,7 @@ func (s *Server) claimReconnect(remote *net.UDPAddr, now time.Time) (known, thro
 // helloInfo is the identity carried by a HELLO or HELLO_ACK.
 type helloInfo struct {
 	name        string
-	mode        string
+	mode        NodeMode
 	peerCount   int
 	observed    string
 	fingerprint string

@@ -11,9 +11,9 @@ import (
 	"github.com/Yarg-mirror/muh/src/identity"
 )
 
-func New(port int, name, mode string) (*Server, error) {
-	if mode != ModeHeadless {
-		mode = ModeNode
+func New(port int, name string, mode NodeMode) (*Server, error) {
+	if mode != ModeNode && mode != ModeHeadless {
+		return nil, fmt.Errorf("unknown node mode %d", mode)
 	}
 	if err := ValidateName(name); err != nil {
 		return nil, err
@@ -40,7 +40,7 @@ func listenUDP(port int) (*net.UDPConn, error) {
 	return conn, nil
 }
 
-func newServerState(port int, conn *net.UDPConn, name, mode string, id *identity.Identity) *Server {
+func newServerState(port int, conn *net.UDPConn, name string, mode NodeMode, id *identity.Identity) *Server {
 	return &Server{
 		Port:      port,
 		Conn:      conn,

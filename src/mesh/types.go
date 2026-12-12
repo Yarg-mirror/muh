@@ -40,7 +40,7 @@ type peer struct {
 	// *peer pointers may be used after unlocking s.mu on that basis.
 	addr         *net.UDPAddr
 	name         string
-	mode         string
+	mode         NodeMode
 	pubKey       ed25519.PublicKey // nil until learned from HELLO
 	peerCount    int
 	connected    bool
@@ -72,7 +72,7 @@ type Server struct {
 	closed         bool
 	serving        bool
 	name           string
-	mode           string
+	mode           NodeMode
 	identity       *identity.Identity
 	jitterMax      time.Duration
 	advertised     atomic.Pointer[net.UDPAddr]
@@ -105,7 +105,7 @@ type Hooks struct {
 type PeerSnapshot struct {
 	Addr   *net.UDPAddr
 	Name   string
-	Mode   string
+	Mode   NodeMode
 	PubKey ed25519.PublicKey // nil until learned from HELLO
 }
 
