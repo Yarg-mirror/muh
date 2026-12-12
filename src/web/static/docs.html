@@ -101,7 +101,7 @@
           <tr><th>Méthode</th><th>Chemin</th><th>Rôle</th></tr>
         </thead>
         <tbody>
-          <tr>
+                    <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/messages</code></td>
             <td>Liste des messages stockés. Paramètres optionnels
@@ -137,6 +137,18 @@
               <code>{"status":"added"}</code>. Adresse invalide, port zéro,
               adresse non spécifiée ou endpoint du nœud lui-même :
               <code>400</code> ; nœud complet : <code>409</code>.</td>
+          </tr>
+          <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/contact</code></td>
+            <td>Ajoute (ou met à jour) un contact par clé publique.
+              Corps : un objet JSON avec la clé publique Ed25519
+              encodée base64 (32 octets) dans le champ <code>pubkey</code>.
+              Réponse : <code>{"status":"added","id":"..."}</code>,
+              où id est le fingerprint hexadécimal de la clé.
+              Base64 invalide ou clé hors 32 octets : <code>400</code>.
+              Le contact est stocké tel quel ; aucune politique
+              d'admission ne l'utilise encore.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>

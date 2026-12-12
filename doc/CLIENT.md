@@ -16,7 +16,9 @@ Ouvrez ensuite `http://127.0.0.1:8080` : ajoutez un pair dans la barre
 latérale (adresse `ip:port`, bouton « Ajouter » — ou `POST
 /api/v1/peer`, voir le `README`), sélectionnez-le et écrivez dans le
 composer. Sans `-bootstrap`, le nœud démarre seul et l’ajout à chaud
-par la sidebar suffit.
+par la sidebar suffit. Le second formulaire de la barre latérale
+enregistre un contact par clé publique base64 (stocké en base ;
+aucune admission n’en dépend encore).
 
 Plusieurs clients sur la même machine : un port UDP **et** un port web
 distincts par instance — exemple complet (trois nœuds locaux) dans le
