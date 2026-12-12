@@ -20,6 +20,7 @@ func TestUpsertContactInsertsAndUpdatesPubkeyPreservingNameLastSeen(t *testing.T
 		Nickname: "bobby",
 		Pubkey:   "cHViLWtleS1vbmU=",
 		LastSeen: "2026-12-12T10:00:00Z",
+		State:    "candidate",
 	}
 	stored, err := messageStore.UpsertContact(first)
 	if err != nil {
@@ -73,12 +74,14 @@ func TestContactsListsStoredContactsByID(t *testing.T) {
 		ID:       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Nickname: "bee",
 		Pubkey:   "cHViLWtleS1i",
+		State:    "candidate",
 	}
 	first := store.Contact{
 		ID:       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Name:     "alice",
 		Pubkey:   "cHViLWtleS1h",
 		LastSeen: "2026-12-12T10:00:00Z",
+		State:    "candidate",
 	}
 	for _, contact := range []store.Contact{second, first} {
 		if _, err := messageStore.UpsertContact(contact); err != nil {
@@ -97,5 +100,54 @@ func TestContactsListsStoredContactsByID(t *testing.T) {
 	}
 	if contacts[1] != second {
 		t.Fatalf("second contact = %+v, want %+v", contacts[1], second)
+	}
+}
+
+func TestUpdateAndDeleteContactState(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer messageStore.Close()
+	contact := store.Contact{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Pubkey: "cHVi", State: "outgoing", OfferNonce: "ab12"}
+	if _, err := messageStore.UpsertContact(contact); err != nil {
+		t.Fatal(err)
+	}
+	stored, found, err := messageStore.GetContact(contact.ID)
+	if err != nil || !found {
+		t.Fatalf("get contact: found=%v err=%v", found, err)
+	}
+	if stored.State != "outgoing" || stored.OfferNonce != "ab12" {
+		t.Fatalf("stored state = %+v, want outgoing/ab12", stored)
+	}
+	changed := contact
+	changed.Pubkey = "b3RoZXI="
+	changed.State = "candidate"
+	changed.OfferNonce = ""
+	preserved, err := messageStore.UpsertContact(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.State != "outgoing" || preserved.OfferNonce != "ab12" || preserved.Pubkey != "b3RoZXI=" {
+		t.Fatalf("upsert changed state/nonce = %+v, want outgoing/ab12/new pubkey", preserved)
+	}
+	updated := stored
+	updated.State = "accepted"
+	updated.OfferNonce = ""
+	returned, err := messageStore.UpdateContact(updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if returned.State != "accepted" || returned.OfferNonce != "" {
+		t.Fatalf("updated contact = %+v, want accepted/empty nonce", returned)
+	}
+	if _, err := messageStore.UpdateContact(store.Contact{ID: "missing"}); err == nil {
+		t.Fatal("update missing contact: want error")
+	}
+	if err := messageStore.DeleteContact(contact.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := messageStore.GetContact(contact.ID); err != nil || found {
+		t.Fatalf("get deleted contact: found=%v err=%v", found, err)
 	}
 }

@@ -155,6 +155,7 @@ func TestWebAPIContactsListsStoredContacts(t *testing.T) {
 		ID:       "00112233445566778899aabbccddeeff",
 		Nickname: "bobby",
 		Pubkey:   "cHViLWtleS1vbmU=",
+		State:    "candidate",
 	}
 	if _, err := messageStore.UpsertContact(want); err != nil {
 		t.Fatalf("upsert contact: %v", err)

@@ -43,7 +43,7 @@ func contactColumns(t *testing.T, dbPath string) []string {
 
 func assertContactColumns(t *testing.T, dbPath string) {
 	t.Helper()
-	want := []string{"id", "name", "nickname", "pubkey", "lastseen"}
+	want := []string{"id", "name", "nickname", "pubkey", "lastseen", "state", "offer_nonce"}
 	got := contactColumns(t, dbPath)
 	if len(got) != len(want) {
 		t.Fatalf("contact columns = %v, want %v", got, want)
