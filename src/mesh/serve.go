@@ -198,10 +198,6 @@ func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope) (ed2
 			log.Debug("signed HELLO payload undecodable", "remote", remote.String(), "error", err)
 			return nil, false
 		}
-		if announced == nil {
-			log.Debug("signed HELLO announces no public key", "remote", remote.String())
-			return nil, false
-		}
 		return ed25519.PublicKey(announced), true
 	}
 	learned, ok := s.learnedPubKey(remote)
