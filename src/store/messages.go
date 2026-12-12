@@ -28,17 +28,27 @@ func (s *Store) MessagesDesc(limit, offset int) ([]Message, error) {
 
 func (s *Store) messages(limit, offset int, descending bool) ([]Message, error) {
 	query, args := buildMessagesQuery(limit, offset, descending)
+	return s.queryMessages(query, args...)
+}
+
+// MessagesLimboBySender returns the quarantined (limbo) messages from
+// senderID in emission sequence order, for the Demandes view. It is
+// the only read of limbo rows; Messages never exposes them.
+func (s *Store) MessagesLimboBySender(senderID string) ([]Message, error) {
+	const query = `SELECT ` + messageColumns + `
+		FROM message
+		WHERE limbo = 1 AND sender_id = ?
+		ORDER BY seq ASC, id ASC`
+	return s.queryMessages(query, senderID)
+}
+
+func (s *Store) queryMessages(query string, args ...any) ([]Message, error) {
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, log.Fail("query messages", err)
 	}
 	defer rows.Close()
-
-	out, err := scanMessages(rows)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return scanMessages(rows)
 }
 
 func appendMessagesLimit(query string, limit, offset int) (string, []any) {

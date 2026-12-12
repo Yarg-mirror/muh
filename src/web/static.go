@@ -45,6 +45,12 @@ var docsHTMLRaw []byte
 //go:embed static/peers.html
 var peersHTMLRaw []byte
 
+//go:embed static/contacts.html
+var contactsHTMLRaw []byte
+
+//go:embed static/contacts.js
+var contactsJS []byte
+
 // placeholderReplacements maps inject placeholders to the shared Go
 // constants (single source for numbers also shown in docs.html).
 func placeholderReplacements() [][2]string {
@@ -104,6 +110,8 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 	mux.HandleFunc("/logs.html", serveLogs)
 	mux.HandleFunc("/docs.html", files.serveDocs)
 	mux.HandleFunc("/peers.html", servePeers)
+	mux.HandleFunc("/contacts.html", serveContacts)
+	mux.HandleFunc("/contacts.js", serveContactsJS)
 }
 
 // serveBytes serves embedded assets uncached (no-cache): tests always see
@@ -160,4 +168,13 @@ func (files staticFiles) serveDocs(w http.ResponseWriter, _ *http.Request) {
 func servePeers(w http.ResponseWriter, _ *http.Request) {
 	// peers.html has no inject placeholders, so the raw bytes are final.
 	serveBytes(w, "text/html; charset=utf-8", peersHTMLRaw)
+}
+
+func serveContactsJS(w http.ResponseWriter, _ *http.Request) {
+	serveBytes(w, "application/javascript; charset=utf-8", contactsJS)
+}
+
+func serveContacts(w http.ResponseWriter, _ *http.Request) {
+	// contacts.html has no inject placeholders, so the raw bytes are final.
+	serveBytes(w, "text/html; charset=utf-8", contactsHTMLRaw)
 }

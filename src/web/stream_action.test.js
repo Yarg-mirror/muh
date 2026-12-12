@@ -179,8 +179,8 @@ function chatMsg(id, receivedAt, senderID, seq) {
 }
 const shuffled = [
   chatMsg(3, '2026-01-03', 'bbb', 1),
-  chatMsg(1, '2026-01-01', 'aaa', 2),
-  chatMsg(2, '2026-01-02', 'aaa', 1),
+  chatMsg(1, '2026-01-02', 'aaa', 2),
+  chatMsg(2, '2026-01-01', 'aaa', 1),
   chatMsg(4, '2026-01-04', 'aaa', 3),
 ];
 const sorted = sortChatMessages(shuffled);

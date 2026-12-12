@@ -32,6 +32,7 @@ type Sender interface {
 type MessageLister interface {
 	Messages(limit, offset int) ([]store.Message, error)
 	MessagesDesc(limit, offset int) ([]store.Message, error)
+	MessagesLimboBySender(senderID string) ([]store.Message, error)
 }
 
 // ContactStore stores manually added contacts.

@@ -451,7 +451,7 @@ function notifyDesktop(title, body) {
       allMessages[index] = message;
     } else {
       allMessages.push(message);
-      allMessages.sort(compareMessages);
+      allMessages = sortChatMessages(allMessages);
     }
     if (!messageMatchesPeer(message, messageFilterPeer())) {
       return;
@@ -537,7 +537,7 @@ function notifyDesktop(title, body) {
       for (const message of loaded) {
         byKey.set(messageKey(message), message);
       }
-      allMessages = Array.from(byKey.values()).sort(compareMessages);
+      allMessages = sortChatMessages(Array.from(byKey.values()));
       if (announceMissed) {
         notifyMissed(missedIncomingMessages(loaded, knownBefore, localName));
       }

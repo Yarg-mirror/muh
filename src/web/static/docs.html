@@ -17,6 +17,7 @@
     <a class="nav-link" href="/">← Retour au chat</a>
     <a class="nav-link" href="/logs.html">Journaux</a>
     <a class="nav-link" href="/peers.html">Pairs</a>
+    <a class="nav-link" href="/contacts.html">Contacts</a>
   </header>
 
   <main class="docs">
@@ -130,6 +131,11 @@
           </tr>
           <tr>
             <td><code>GET</code></td>
+            <td><code>/api/v1/contact/{id}/limbo-messages</code></td>
+            <td>Messages en quarantaine (limbo) du contact, par <code>seq</code> — section Demandes de <code>/contacts.html</code>.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
             <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON,
               du plus ancien au plus récent.</td>
@@ -157,8 +163,8 @@
               Réponse : <code>{"status":"added","id":"..."}</code>,
               où id est le fingerprint hexadécimal de la clé.
               Base64 invalide ou clé hors 32 octets : <code>400</code>.
-              Le contact est stocké tel quel ; aucune politique
-              d'admission ne l'utilise encore.</td>
+              Le contact est stocké tel quel ; voir « Admission » dans PROTOCOL.md pour son
+              usage à la réception et à l'émission des messages.</td>
           </tr>
           <tr>
             <td><code>POST</code></td>

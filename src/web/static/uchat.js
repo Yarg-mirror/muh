@@ -44,12 +44,57 @@ function missedIncomingMessages(loaded, knownKeys, localName) {
   );
 }
 
-// compareMessages orders by received_at then id (feed sort order).
+// compareMessages orders by received_at then id (arrival order).
 function compareMessages(first, second) {
   if (first.received_at !== second.received_at) {
     return String(first.received_at).localeCompare(String(second.received_at));
   }
   return (first.id || 0) - (second.id || 0);
+}
+
+// chatSenderKey is the grouping key of a message in chat order: the
+// authenticated sender fingerprint when known, else the sender name.
+function chatSenderKey(message) {
+  return message.sender_id || message.sender || '';
+}
+
+// chatRanks assigns each message its (epoch, seq) rank in arrival
+// order: a seq below the last seen for a sender opens a new epoch
+// (the sender restarted its emission counter).
+function chatRanks(arrival) {
+  const ranks = new Map();
+  const lastSeq = new Map();
+  const epochs = new Map();
+  for (const message of arrival) {
+    const key = chatSenderKey(message);
+    const seq = message.seq || 0;
+    const seen = lastSeq.get(key);
+    if (seq > 0 && seen !== undefined && seen > seq) {
+      epochs.set(key, (epochs.get(key) || 0) + 1);
+    }
+    if (seq > 0) lastSeq.set(key, seq);
+    ranks.set(message, [epochs.get(key) || 0, seq]);
+  }
+  return ranks;
+}
+
+function compareChatMessages(first, second, ranks) {
+  const bySender = chatSenderKey(first).localeCompare(chatSenderKey(second));
+  if (bySender !== 0) return bySender;
+  const rankFirst = ranks.get(first);
+  const rankSecond = ranks.get(second);
+  if (rankFirst[0] !== rankSecond[0]) return rankFirst[0] - rankSecond[0];
+  if (rankFirst[1] !== rankSecond[1]) return rankFirst[1] - rankSecond[1];
+  return compareMessages(first, second);
+}
+
+// sortChatMessages orders the feed by (sender fingerprint, emission
+// seq) with reset epochs, arrival order as tiebreak. Returns a new
+// array; the input is not mutated.
+function sortChatMessages(messages) {
+  const ranks = chatRanks([...messages].sort(compareMessages));
+  return [...messages].sort((first, second) =>
+    compareChatMessages(first, second, ranks));
 }
 
 // messageMatchesPeer: null peer (all view) matches everything; otherwise

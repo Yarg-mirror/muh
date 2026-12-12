@@ -36,6 +36,10 @@ func (fakeSender) Connect(string) error         { return nil }
 type fakeMessages struct{}
 
 func (fakeMessages) Messages(int, int) ([]store.Message, error) { return nil, nil }
+func (fakeMessages) MessagesLimboBySender(string) ([]store.Message, error) {
+	return []store.Message{}, nil
+}
+
 func (fakeMessages) MessagesDesc(int, int) ([]store.Message, error) {
 	return nil, nil
 }

@@ -171,7 +171,10 @@ vers ce pair passent en `failed` définitif — aucun retry, aucun
 `HELLO` de reconnexion.
 
 Les messages limbo ne sont ni publiés sur le flux d'événements ni
-rejoués après un handshake.
+rejoués après un handshake. Ils ne sont lisibles que par la lecture
+dédiée `MessagesLimboBySender`, exposée en
+`GET /api/v1/contact/{id}/limbo-messages` pour la section
+« Demandes » de `/contacts.html`.
 
 ## Fiabilité actuelle
 

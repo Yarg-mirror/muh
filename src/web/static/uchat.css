@@ -787,6 +787,17 @@ body.chat-page {
 
 .compose .status { margin: 0; min-height: 1rem; }
 
+.contact-entry {
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 0;
+}
+
+.contact-entry h3 { margin: 0 0 0.25rem; }
+
+.demandes { margin: 0.5rem 0 0; padding-left: 1.25rem; }
+
+.demande-seq { color: var(--muted); font-size: 0.8rem; }
+
 @media (max-width: 760px) {
   .log-entry { grid-template-columns: 1fr; gap: 0.15rem; }
 

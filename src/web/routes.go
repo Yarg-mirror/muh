@@ -40,6 +40,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 	mux.HandleFunc("/api/v1/contact/{id}/accept", handler.acceptContact)
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
+	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request
@@ -83,6 +84,21 @@ func (handler apiHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, msgs)
+}
+
+// listLimboMessages returns the quarantined messages of one contact
+// (Demandes view), in emission sequence order.
+func (handler apiHandler) listLimboMessages(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	messages, err := handler.messages.MessagesLimboBySender(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, messages)
 }
 
 func (handler apiHandler) listPeers(w http.ResponseWriter, r *http.Request) {

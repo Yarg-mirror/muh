@@ -3,6 +3,7 @@
 const I18N = {
   fr: {
     "common.logs": "Journaux",
+    "common.contacts": "Contacts",
     "common.peers": "Pairs",
     "common.docs": "Documentation",
     "common.back_to_chat": "← Retour au chat",
@@ -53,6 +54,13 @@ const I18N = {
     "chat.checksum": "somme de contrôle : {checksum}",
     "chat.sent_unknown": "envoyé : inconnu",
     "chat.received_at": "reçu : {time}",
+    "contacts.page_title": "uchat — contacts",
+    "contacts.tagline": "Contacts et demandes",
+    "contacts.title": "Contacts",
+    "contacts.demandes": "Demandes",
+    "contacts.no_demandes": "Aucun message en quarantaine.",
+    "contacts.empty": "Aucun contact pour le moment.",
+    "contacts.load_failed": "Échec du chargement des demandes : {error}",
     "peers.page_title": "uchat — pairs",
     "peers.tagline": "Pairs connus",
     "peers.title": "Pairs",

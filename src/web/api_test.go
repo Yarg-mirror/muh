@@ -52,6 +52,10 @@ func (failingBackend) MessagesDesc(int, int) ([]store.Message, error) {
 	return nil, errors.New("secret messages detail")
 }
 
+func (failingBackend) MessagesLimboBySender(string) ([]store.Message, error) {
+	return nil, errors.New("secret messages detail")
+}
+
 func (failingBackend) PeerInfos() []mesh.PeerInfo { return nil }
 func (failingBackend) Connect(string) error {
 	return errors.New("secret peer detail")

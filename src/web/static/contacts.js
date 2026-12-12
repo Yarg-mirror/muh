@@ -1,0 +1,119 @@
+// Contacts page: list, states, accept/refuse, Demandes (limbo messages).
+const statusElement = document.getElementById('status');
+
+function setStatus(text, className) {
+  if (!statusElement) return;
+  statusElement.textContent = text;
+  statusElement.className = 'status ' + className;
+}
+
+function contactStateLabel(state) {
+  if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
+  if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
+  if (state === 'incoming') return t('chat.contact_incoming', 'request received');
+  return state || '';
+}
+
+function contactTitle(contact) {
+  return contact.nickname || contact.name || contact.id;
+}
+function makeActionButton(actionName, label, contactID) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'contact-action-button';
+  button.textContent = label;
+  button.addEventListener('click', () => {
+    runContactAction(actionName, contactID);
+  });
+  return button;
+}
+
+async function runContactAction(actionName, contactID) {
+  try {
+    const response = await fetch('/api/v1/contact/' + contactID + '/' + actionName, { method: 'POST' });
+    if (!response.ok) throw new Error(await response.text());
+    await loadContacts();
+  } catch (err) {
+    setStatus(t('chat.contact_action_failed', 'Action failed: {error}', { error: String(err.message || err) }), 'error');
+  }
+}
+
+function renderDemande(message) {
+  const item = document.createElement('li');
+  item.className = 'demande-item';
+  const seq = document.createElement('span');
+  seq.className = 'demande-seq';
+  seq.textContent = '#' + (message.seq || 0);
+  item.appendChild(seq);
+  item.appendChild(document.createTextNode(' ' + message.message));
+  return item;
+}
+async function loadDemandes(contact, box) {
+  const heading = document.createElement('h3');
+  heading.textContent = t('contacts.demandes', 'Requests');
+  box.appendChild(heading);
+  try {
+    const response = await fetch('/api/v1/contact/' + contact.id + '/limbo-messages');
+    if (!response.ok) throw new Error(await response.text());
+    const messages = await response.json();
+    const list = document.createElement('ul');
+    list.className = 'demandes';
+    for (const message of messages) list.appendChild(renderDemande(message));
+    if (messages.length === 0) {
+      const empty = document.createElement('li');
+      empty.textContent = t('contacts.no_demandes', 'No withheld messages.');
+      list.appendChild(empty);
+    }
+    box.appendChild(list);
+  } catch (err) {
+    setStatus(t('contacts.load_failed', 'Failed to load requests: {error}', { error: String(err.message || err) }), 'error');
+  }
+}
+
+function renderContact(contact) {
+  const entry = document.createElement('section');
+  entry.className = 'contact-entry';
+  const title = document.createElement('h3');
+  title.textContent = contactTitle(contact);
+  entry.appendChild(title);
+  const meta = document.createElement('p');
+  meta.className = 'compose-target';
+  meta.textContent = contact.id + ' · ' + contactStateLabel(contact.state);
+  entry.appendChild(meta);
+  if (contact.state === 'incoming') {
+    entry.appendChild(makeActionButton('accept', t('chat.accept_contact', 'Accept'), contact.id));
+    entry.appendChild(makeActionButton('refuse', t('chat.refuse_contact', 'Refuse'), contact.id));
+    const box = document.createElement('div');
+    entry.appendChild(box);
+    loadDemandes(contact, box);
+  }
+  return entry;
+}
+function renderContacts(contacts) {
+  const list = document.getElementById('contacts-list');
+  if (!list) return;
+  list.replaceChildren();
+  if (!contacts || contacts.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = t('contacts.empty', 'No contacts yet.');
+    list.appendChild(empty);
+    return;
+  }
+  for (const contact of contacts) list.appendChild(renderContact(contact));
+}
+
+async function loadContacts() {
+  try {
+    const response = await fetch('/api/v1/contacts');
+    if (!response.ok) throw new Error(await response.text());
+    renderContacts(await response.json());
+    setStatus('', '');
+  } catch (err) {
+    setStatus(t('contacts.load_failed', 'Failed to load requests: {error}', { error: String(err.message || err) }), 'error');
+  }
+}
+
+(function initContacts() {
+  if (!document.getElementById('contacts-list')) return;
+  loadContacts();
+})();
