@@ -23,16 +23,13 @@ func (s *Server) handleHello(remote *net.UDPAddr, env *envelope.Envelope) {
 	s.finishHandshake(remote, info)
 }
 
-// finishHandshake replays pending messages and sends an initial PING to
-// measure the peer's RTT, shared by HELLO and HELLO_ACK handling.
+// finishHandshake emits PeerLearned and sends an initial PING to measure
+// the peer's RTT, shared by HELLO and HELLO_ACK handling.
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
-	if s.hooks.OnHandshake != nil {
-		s.hooks.OnHandshake(remote, info.name)
+	if s.hooks.OnPeerLearned != nil {
+		s.hooks.OnPeerLearned(remote, info.name)
 	}
 	s.sendPing(remote)
-	if s.hooks.OnHandshakeDone != nil {
-		s.hooks.OnHandshakeDone(remote)
-	}
 }
 
 func (s *Server) handleHelloAck(remote *net.UDPAddr, env *envelope.Envelope) {

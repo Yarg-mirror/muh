@@ -83,11 +83,13 @@ type Server struct {
 // Hooks are the mesh-to-messaging callbacks, installed once by the
 // messaging service at startup. Nil hooks drop the corresponding work.
 type Hooks struct {
-	// OnHandshake runs where pending messages were replayed, before
-	// the initial PING of a finished handshake.
-	OnHandshake func(remote *net.UDPAddr, name string)
-	// OnHandshakeDone runs after that initial PING.
-	OnHandshakeDone func(remote *net.UDPAddr)
+	// OnPeerLearned runs once a HELLO handshake is accepted, before the
+	// initial PING. Messaging replays pending messages and starts offer
+	// work here instead of being called from finishHandshake.
+	OnPeerLearned func(remote *net.UDPAddr, name string)
+	// OnPeerLost runs when a connected peer is removed (GOODBYE or
+	// liveness expiry). Messaging keeps its per-fingerprint state.
+	OnPeerLost func(remote *net.UDPAddr)
 	// OnTick runs on every liveness tick.
 	OnTick func(now time.Time)
 	// OnMessage receives MSG, MSG_ACK, CONTACT_OFFER and

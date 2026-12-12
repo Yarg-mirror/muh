@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 )
 
 // peerEventSpy counts lifecycle hooks.
@@ -21,14 +22,14 @@ func (s *peerEventSpy) hooks() Hooks {
 	}
 }
 
-func helloPacket(t *testing.T, remote string, pub []byte) (string, []byte) {
+func helloPacket(t *testing.T, remote string, id *identity.Identity) (string, []byte) {
 	t.Helper()
-	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, pub)
+	payload, err := envelope.EncodeHello(ModeNode, "bob", 0, id.PublicKey())
 	if err != nil {
 		t.Fatalf("encode hello: %v", err)
 	}
 	addr := mustUDPAddr(t, remote)
-	return addr.String(), buildPacket(t, envelope.HELLO, payload, addr)
+	return addr.String(), forgedEnvelope(t, id, envelope.HELLO, payload)
 }
 
 func TestPeerLearnedHookFiresOnAcceptedHello(t *testing.T) {
@@ -38,7 +39,7 @@ func TestPeerLearnedHookFiresOnAcceptedHello(t *testing.T) {
 	srv.SetHooks(spy.hooks())
 
 	peerID := testIdentity(t)
-	remote, data := helloPacket(t, "127.0.0.1:9501", peerID.PublicKey())
+	remote, data := helloPacket(t, "127.0.0.1:9501", peerID)
 	srv.handleDatagram(mustUDPAddr(t, remote), data)
 
 	if spy.learned != 1 {
@@ -53,11 +54,11 @@ func TestPeerLostHookFiresOnGoodbye(t *testing.T) {
 	srv.SetHooks(spy.hooks())
 
 	peerID := testIdentity(t)
-	remoteText, hello := helloPacket(t, "127.0.0.1:9502", peerID.PublicKey())
+	remoteText, hello := helloPacket(t, "127.0.0.1:9502", peerID)
 	remote := mustUDPAddr(t, remoteText)
 	srv.handleDatagram(remote, hello)
 
-	goodbye := buildPacket(t, envelope.GOODBYE, envelope.EncodeGoodbye(time.Now().UTC()), remote)
+	goodbye := forgedEnvelope(t, peerID, envelope.GOODBYE, envelope.EncodeGoodbye(time.Now().UTC()))
 	srv.handleDatagram(remote, goodbye)
 
 	if spy.lost != 1 {

@@ -341,6 +341,9 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 	}
 	log.Info("peer dropped", "remote", key, "reason", reason)
 	if connected {
+		if s.hooks.OnPeerLost != nil {
+			s.hooks.OnPeerLost(remote)
+		}
 		s.publish(EventPeers, s.PeerInfos())
 	}
 }

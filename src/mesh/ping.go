@@ -48,7 +48,7 @@ func (s *Server) startPing(interval time.Duration) {
 type peerChecks struct {
 	pings          []pingTarget
 	hellos         []*net.UDPAddr
-	removed        []string
+	removed        []*net.UDPAddr
 	removedPending []string
 }
 
@@ -117,7 +117,8 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 	if missed > maxIdleIntervals {
 		delete(s.peers, key)
 		s.connectedCount--
-		checks.removed = append(checks.removed, key)
+		s.unindexPeerLocked(key, peer)
+		checks.removed = append(checks.removed, peer.addr)
 		return
 	}
 	if missed <= peer.missed || now.Before(peer.lastActivity.Add(interval+peer.pingJitter)) {
@@ -140,8 +141,11 @@ func (s *Server) expirePeers(checks peerChecks) {
 	for _, key := range checks.removedPending {
 		log.Debug("pending peer removed", "remote", key)
 	}
-	for _, key := range checks.removed {
-		log.Info("peer removed", "remote", key)
+	for _, remote := range checks.removed {
+		log.Info("peer removed", "remote", remote.String())
+		if s.hooks.OnPeerLost != nil {
+			s.hooks.OnPeerLost(remote)
+		}
 	}
 	if len(checks.removed) > 0 {
 		s.publish(EventPeers, s.PeerInfos())

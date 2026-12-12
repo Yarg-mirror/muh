@@ -92,7 +92,7 @@ func TestCollectPeerChecksDecisionTable(t *testing.T) {
 		srv.connectedCount = 1
 		srv.mu.Unlock()
 		checks := srv.collectPeerChecks(now, interval)
-		if len(checks.removed) != 1 || checks.removed[0] != key {
+		if len(checks.removed) != 1 || checks.removed[0].String() != key {
 			t.Fatalf("removed = %v, want [%s]", checks.removed, key)
 		}
 		if srv.connectedCount != 0 {

@@ -84,10 +84,9 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		retries:       make(map[string]*retryEntry),
 	}
 	meshSrv.SetHooks(mesh.Hooks{
-		OnHandshake:     service.resendPending,
-		OnHandshakeDone: service.maybeOfferContact,
-		OnTick:          service.retryDue,
-		OnMessage:       service.dispatch,
+		OnPeerLearned: service.peerLearned,
+		OnTick:        service.retryDue,
+		OnMessage:     service.dispatch,
 	})
 	return service
 }
@@ -104,4 +103,12 @@ func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []b
 	case envelope.CONTACT_OFFER_ACK:
 		s.handleContactOfferAck(remote, env)
 	}
+}
+
+// peerLearned replays pending messages for a freshly verified peer and
+// starts any pending contact offer. PeerLost is intentionally not wired:
+// per-fingerprint state survives an endpoint change.
+func (s *Service) peerLearned(remote *net.UDPAddr, name string) {
+	s.resendPending(remote, name)
+	s.maybeOfferContact(remote)
 }
