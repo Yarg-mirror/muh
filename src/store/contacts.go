@@ -107,6 +107,10 @@ func (s *Store) UpsertContact(contact Contact) (Contact, error) {
 	if err := validateContactFields(contact); err != nil {
 		return Contact{}, fmt.Errorf("upsert contact: %w", err)
 	}
+	return s.execUpsertContact(contact)
+}
+
+func (s *Store) execUpsertContact(contact Contact) (Contact, error) {
 	const query = `INSERT INTO contact (id, name, nickname, pubkey, lastseen, state, offer_nonce)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET pubkey = excluded.pubkey
