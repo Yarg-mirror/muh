@@ -22,7 +22,7 @@ func TestRecordStoresEnvelopeSequence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if _, _, err := messageStore.Record("alice", "bob", "seq", env.Checksum, "", raw); err != nil {
+	if _, _, err := messageStore.Record("alice", "bob", "seq", env.Checksum.Hex(), "", raw); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	msgs, err := messageStore.Messages(0, 0)

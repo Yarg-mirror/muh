@@ -279,11 +279,10 @@ func TestStorePending(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal %s: %v", text, err)
 		}
-		if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum, "", raw); err != nil {
+		if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum.Hex(), "", raw); err != nil {
 			t.Fatalf("record %s: %v", text, err)
 		}
-		return env.Checksum
-	}
+		return env.Checksum.Hex()	}
 	var bobFingerprint, carolFingerprint [16]byte
 	copy(bobFingerprint[:], "bob-fingerprint0")
 	copy(carolFingerprint[:], "carol-prints-001")

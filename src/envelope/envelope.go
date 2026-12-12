@@ -71,7 +71,7 @@ type Envelope struct {
 	Recipient   string
 	Timestamp   time.Time
 	Seq         uint64
-	Checksum    string
+	Checksum    Checksum
 	SenderID    [16]byte
 	RecipientID [16]byte
 	Nonce       [12]byte

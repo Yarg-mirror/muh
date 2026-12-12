@@ -99,7 +99,7 @@ func TestHandshakeResendsPendingMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode pending message: %v", err)
 	}
-	if _, _, err := alphaStore.Record("alpha", "bravo", text, env.Checksum, "", raw); err != nil {
+	if _, _, err := alphaStore.Record("alpha", "bravo", text, env.Checksum.Hex(), "", raw); err != nil {
 		t.Fatalf("store pending message: %v", err)
 	}
 

@@ -44,10 +44,24 @@ func validEnvelopeType(typ EnvelopeType) bool {
 	return typ >= HELLO && typ <= SEARCH_PEER_ACK
 }
 
-// decodeChecksumHex decodes a hex SHA-256 checksum into its raw bytes.
-func decodeChecksumHex(checksum string) ([sha256.Size]byte, error) {
-	var sum [sha256.Size]byte
-	decoded, err := hex.DecodeString(checksum)
+// Checksum is a SHA-256 digest in raw bytes. The zero value means
+// "not computed yet"; MarshalBinary always sets it.
+type Checksum [sha256.Size]byte
+
+// Hex returns the lowercase hex form of the checksum.
+func (checksum Checksum) Hex() string {
+	return hex.EncodeToString(checksum[:])
+}
+
+// String returns the hex form, for logs and formatting.
+func (checksum Checksum) String() string {
+	return checksum.Hex()
+}
+
+// ParseChecksumHex decodes a hex SHA-256 checksum into its raw bytes.
+func ParseChecksumHex(text string) (Checksum, error) {
+	var sum Checksum
+	decoded, err := hex.DecodeString(text)
 	if err != nil {
 		return sum, fmt.Errorf("decode checksum: %w", err)
 	}
@@ -80,7 +94,7 @@ func (e *Envelope) validateBinaryFields() error {
 	return nil
 }
 
-func (e *Envelope) binaryHeader(checksum [32]byte) []byte {
+func (e *Envelope) binaryHeader(checksum Checksum) []byte {
 	header := make([]byte, BinaryHeaderSize)
 	copy(header[offMagic:offVersion], BinaryMagic)
 	header[offVersion] = BinaryVersion
@@ -97,30 +111,17 @@ func (e *Envelope) binaryHeader(checksum [32]byte) []byte {
 	return header
 }
 
-func (e *Envelope) binaryChecksum() ([32]byte, error) {
+func (e *Envelope) binaryChecksum() (Checksum, error) {
 	if err := e.validateBinaryFields(); err != nil {
-		return [32]byte{}, err
+		return Checksum{}, err
 	}
-	var zero [32]byte
-	header := e.binaryHeader(zero)
+	header := e.binaryHeader(Checksum{})
 	sum := sha256.Sum256(append(header, e.Payload...))
-	return sum, nil
-}
-
-// validateChecksumFormat requires a non-empty 64-hex-char checksum,
-// returning the decoded bytes on success.
-func validateChecksumFormat(checksum string) ([32]byte, error) {
-	if checksum == "" {
-		return [32]byte{}, errors.New("envelope Checksum is empty")
-	}
-	if len(checksum) != checksumHexLen {
-		return [32]byte{}, errors.New("checksum length must be 64 hex characters (SHA-256)")
-	}
-	return decodeChecksumHex(checksum)
+	return Checksum(sum), nil
 }
 
 // compareChecksums compares the stored checksum with the computed one.
-func compareChecksums(stored, computed [32]byte, typ EnvelopeType) error {
+func compareChecksums(stored, computed Checksum, typ EnvelopeType) error {
 	if !bytes.Equal(stored[:], computed[:]) {
 		return fmt.Errorf("binary checksum mismatch for envelope type %s",
 			typ.String())
@@ -130,25 +131,24 @@ func compareChecksums(stored, computed [32]byte, typ EnvelopeType) error {
 
 // ValidateBinary checks that the envelope checksum matches the binary layout.
 func (e *Envelope) ValidateBinary() error {
-	stored, err := validateChecksumFormat(e.Checksum)
-	if err != nil {
-		return err
+	if e.Checksum == (Checksum{}) {
+		return errors.New("envelope Checksum is empty")
 	}
 	computed, err := e.binaryChecksum()
 	if err != nil {
 		return err
 	}
-	return compareChecksums(stored, computed, e.Type)
+	return compareChecksums(e.Checksum, computed, e.Type)
 }
 
 // MarshalBinary encodes the envelope in the fixed binary UDP format.
-// It sets e.Checksum to the computed hex digest (callers rely on it).
+// It sets e.Checksum to the computed digest (callers rely on it).
 func (e *Envelope) MarshalBinary() ([]byte, error) {
 	sum, err := e.binaryChecksum()
 	if err != nil {
 		return nil, err
 	}
-	e.Checksum = hex.EncodeToString(sum[:])
+	e.Checksum = sum
 	header := e.binaryHeader(sum)
 	out := make([]byte, 0, len(header)+len(e.Payload))
 	out = append(out, header...)
@@ -226,7 +226,7 @@ func (e *Envelope) parseHeaderFields(data []byte) {
 	e.Timestamp = time.Unix(0, int64(binary.BigEndian.Uint64(data[offTimestamp:offSeq]))).UTC()
 	e.Seq = binary.BigEndian.Uint64(data[offSeq:offNonce])
 	copy(e.Nonce[:], data[offNonce:offPayloadLen])
-	e.Checksum = hex.EncodeToString(data[offChecksum:BinaryHeaderSize])
+	copy(e.Checksum[:], data[offChecksum:BinaryHeaderSize])
 	e.Payload = append([]byte(nil), data[BinaryHeaderSize:]...)
 	e.Sender = ""
 	e.Recipient = ""

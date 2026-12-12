@@ -46,15 +46,15 @@ func (s *Service) buildMessageEnvelope(recipient, msg string, seq uint64) *envel
 
 // sendPreparedMessage records the message, tracks it for retry, and sends it.
 func (s *Service) sendPreparedMessage(addr *net.UDPAddr, env *envelope.Envelope, data []byte) error {
-	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum,
+	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum.Hex(),
 		env.Timestamp.Format(time.RFC3339Nano), data)
 
-	s.trackRetry(env.Checksum, addr, data)
+	s.trackRetry(env.Checksum.Hex(), addr, data)
 	if _, err := s.mesh.Conn.WriteToUDP(data, addr); err != nil {
-		s.retryAck(env.Checksum)
+		s.retryAck(env.Checksum.Hex())
 		return log.Fail("send message", err, "remote", addr.String(), "peer", env.Recipient)
 	}
-	log.Info("message sent", "remote", addr.String(), "type", env.Type.String(), "peer", env.Recipient, "checksum", env.Checksum, "bytes", len(data))
+	log.Info("message sent", "remote", addr.String(), "type", env.Type.String(), "peer", env.Recipient, "checksum", env.Checksum.Hex(), "bytes", len(data))
 	return nil
 }
 
@@ -177,9 +177,9 @@ func (s *Service) gateFingerprintEmission(text string, fingerprint identity.Fing
 
 // recordFailedEnvelope stores an already-marshaled message as failed.
 func (s *Service) recordFailedEnvelope(env *envelope.Envelope, data []byte) {
-	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum,
+	s.recordIfChat(env.Sender, env.Recipient, string(env.Payload), env.Checksum.Hex(),
 		env.Timestamp.Format(time.RFC3339Nano), data)
-	s.markFailed(env.Checksum)
+	s.markFailed(env.Checksum.Hex())
 }
 
 // peerRejected handles a mesh REJECT: a store-less peer refused our
@@ -212,9 +212,9 @@ func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint
 		log.Error("failed to decode undeliverable message", "error", err)
 		return
 	}
-	s.recordIfChat(s.mesh.Name(), text, msg, stored.Checksum,
+	s.recordIfChat(s.mesh.Name(), text, msg, stored.Checksum.Hex(),
 		env.Timestamp.Format(time.RFC3339Nano), raw)
-	s.markFailed(stored.Checksum)
+	s.markFailed(stored.Checksum.Hex())
 }
 
 // parseFingerprint decodes a 32-hex-character key fingerprint.
@@ -320,7 +320,7 @@ func (s *Service) validatePendingEnvelope(raw []byte, checksum string) error {
 	if err != nil {
 		return fmt.Errorf("decode envelope: %w", err)
 	}
-	if env.Type != envelope.MSG || env.Checksum != checksum {
+	if env.Type != envelope.MSG || env.Checksum.Hex() != checksum {
 		return fmt.Errorf("envelope type or checksum mismatch")
 	}
 	if err := env.ValidateBinary(); err != nil {
@@ -381,7 +381,7 @@ func (s *Service) incomingRecord(env *envelope.Envelope, data []byte, senderID, 
 		Sender:      env.Sender,
 		Recipient:   recipient,
 		Message:     string(env.Payload),
-		Checksum:    env.Checksum,
+		Checksum:    env.Checksum.Hex(),
 		SentAt:      env.Timestamp.Format(time.RFC3339Nano),
 		RawEnvelope: append([]byte(nil), data...),
 		Limbo:       limbo,
@@ -402,12 +402,8 @@ func (s *Service) storeIncomingMessage(remote *net.UDPAddr, env *envelope.Envelo
 	}
 }
 
-func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum string) error {
-	ackData, err := envelope.EncodeAck(checksum)
-	if err != nil {
-		return fmt.Errorf("encode MSG_ACK: %w", err)
-	}
-	return s.mesh.SendPayload(remote, envelope.MSG_ACK, ackData)
+func (s *Service) sendMessageAck(remote *net.UDPAddr, checksum envelope.Checksum) error {
+	return s.mesh.SendPayload(remote, envelope.MSG_ACK, envelope.EncodeAck(checksum))
 }
 
 func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte) {
@@ -425,7 +421,7 @@ func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []
 	if err := s.sendMessageAck(remote, env.Checksum); err != nil {
 		return
 	}
-	s.markDelivered(env.Checksum)
+	s.markDelivered(env.Checksum.Hex())
 }
 
 func (s *Service) handleMsgAck(env *envelope.Envelope) {
@@ -434,7 +430,7 @@ func (s *Service) handleMsgAck(env *envelope.Envelope) {
 		log.Warn("invalid MSG_ACK payload", "error", err)
 		return
 	}
-	s.markDelivered(checksum)
+	s.markDelivered(checksum.Hex())
 }
 
 // addressSeq returns the next emission seq for a peer whose key is

@@ -215,11 +215,11 @@ func TestPongObservedRoundTrip(t *testing.T) {
 }
 
 func TestAckPayloadRoundTrip(t *testing.T) {
-	checksum := strings.Repeat("ab", 32)
-	payload, err := EncodeAck(checksum)
+	checksum, err := ParseChecksumHex(strings.Repeat("ab", 32))
 	if err != nil {
-		t.Fatalf("EncodeAck: %v", err)
+		t.Fatalf("ParseChecksumHex: %v", err)
 	}
+	payload := EncodeAck(checksum)
 	if len(payload) != 32 {
 		t.Fatalf("ack payload = %d bytes, want 32", len(payload))
 	}
@@ -228,16 +228,16 @@ func TestAckPayloadRoundTrip(t *testing.T) {
 		t.Fatalf("DecodeAck: %v", err)
 	}
 	if got != checksum {
-		t.Fatalf("round trip = %q, want %q", got, checksum)
+		t.Fatalf("round trip = %v, want %v", got, checksum)
 	}
 }
 
 func TestAckPayloadErrors(t *testing.T) {
-	if _, err := EncodeAck("not-hex"); err == nil {
-		t.Fatal("non-hex checksum must not encode")
+	if _, err := ParseChecksumHex("not-hex"); err == nil {
+		t.Fatal("non-hex checksum must not parse")
 	}
-	if _, err := EncodeAck("abcd"); err == nil {
-		t.Fatal("short checksum must not encode")
+	if _, err := ParseChecksumHex("abcd"); err == nil {
+		t.Fatal("short checksum must not parse")
 	}
 	if _, err := DecodeAck(make([]byte, 31)); err == nil {
 		t.Fatal("short ack payload must not decode")

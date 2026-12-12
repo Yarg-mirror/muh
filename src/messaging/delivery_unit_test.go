@@ -80,10 +80,11 @@ func TestMarkDeliveredAndHandleMsgAckBranches(t *testing.T) {
 	t.Run("valid ack publishes delivery", func(t *testing.T) {
 		sink := &fakeSink{}
 		service := bareService(newFakeConn(), &fakeStore{}, sink)
-		ackBytes, err := envelope.EncodeAck(strings.Repeat("ab", 32))
+		ackSum, err := envelope.ParseChecksumHex(strings.Repeat("ab", 32))
 		if err != nil {
 			t.Fatal(err)
 		}
+		ackBytes := envelope.EncodeAck(ackSum)
 		service.handleMsgAck(&envelope.Envelope{Type: envelope.MSG_ACK, Payload: ackBytes})
 		if len(sink.events) != 1 || sink.events[0].Type != mesh.EventMessageAck {
 			t.Fatalf("events = %+v, want one EventMessageAck", sink.events)
@@ -108,7 +109,7 @@ func validPendingMessage(t *testing.T) store.Message {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return store.Message{Checksum: env.Checksum, RawEnvelope: raw}
+	return store.Message{Checksum: env.Checksum.Hex(), RawEnvelope: raw}
 }
 
 func TestResendPendingBranches(t *testing.T) {

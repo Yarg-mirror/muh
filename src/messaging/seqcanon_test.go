@@ -57,7 +57,7 @@ func TestNewSeedsSeqCountersFromStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if _, _, err := messageStore.Record("alpha", "bravo", "before restart", env.Checksum, "", raw); err != nil {
+	if _, _, err := messageStore.Record("alpha", "bravo", "before restart", env.Checksum.Hex(), "", raw); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 

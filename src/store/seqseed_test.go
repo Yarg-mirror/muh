@@ -20,7 +20,7 @@ func seqRecord(t *testing.T, messageStore *store.Store, senderID, recipientID [1
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum, "", raw); err != nil {
+	if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum.Hex(), "", raw); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 }
@@ -52,7 +52,7 @@ func TestOutgoingSeqsGroupsMaxByRecipientAndSender(t *testing.T) {
 	}
 	if _, _, err := messageStore.RecordIncoming(store.IncomingMessage{
 		SenderID: bravoHex, RecipientID: alphaHex, Sender: "bob", Recipient: "alice",
-		Message: "incoming", Checksum: env.Checksum, RawEnvelope: raw,
+		Message: "incoming", Checksum: env.Checksum.Hex(), RawEnvelope: raw,
 	}); err != nil {
 		t.Fatalf("record incoming: %v", err)
 	}

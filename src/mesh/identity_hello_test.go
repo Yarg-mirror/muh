@@ -327,7 +327,10 @@ func TestForgedMsgAckRejectedValidAckDelivers(t *testing.T) {
 	spy := &messageSpy{}
 	alice.SetHooks(spy.hooks())
 
-	checksum := strings.Repeat("ab", 32)
+	checksum, err := envelope.ParseChecksumHex(strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatalf("ParseChecksumHex: %v", err)
+	}
 	eveID, err := identity.Generate()
 	if err != nil {
 		t.Fatalf("Generate eve: %v", err)
@@ -338,10 +341,7 @@ func TestForgedMsgAckRejectedValidAckDelivers(t *testing.T) {
 	}
 	defer eve.Close()
 	eve.SetIdentity(eveID)
-	ackBytes, err := envelope.EncodeAck(checksum)
-	if err != nil {
-		t.Fatalf("EncodeAck: %v", err)
-	}
+	ackBytes := envelope.EncodeAck(checksum)
 	forgedAck := &envelope.Envelope{Type: envelope.MSG_ACK, Payload: ackBytes}
 	forgedData, err := eve.encodeEnvelope(bobAddr, forgedAck)
 	if err != nil {
