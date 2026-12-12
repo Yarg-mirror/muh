@@ -141,17 +141,16 @@ func decodeHelloBody(payload []byte, shortLen int) (HelloBody, error) {
 	if !utf8.ValidString(name) {
 		return HelloBody{}, errors.New("name is not valid UTF-8")
 	}
-	pubKey, observed, err := helloKeyAndObserved(payload, shortLen)
-	if err != nil {
-		return HelloBody{}, err
-	}
-	return HelloBody{
+	body := HelloBody{
 		Mode:      mode,
 		Name:      name,
 		PeerCount: int(binary.BigEndian.Uint16(payload[2:4])),
-		PubKey:    pubKey,
-		Observed:  observed,
-	}, nil
+	}
+	body.PubKey, body.Observed, err = helloKeyAndObserved(payload, shortLen)
+	if err != nil {
+		return HelloBody{}, err
+	}
+	return body, nil
 }
 
 func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {

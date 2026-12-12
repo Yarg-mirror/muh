@@ -188,6 +188,10 @@ func validateHeader(data []byte) error {
 	if data[offVersion] != BinaryVersion {
 		return fmt.Errorf("unsupported binary version %d", data[offVersion])
 	}
+	return validateHeaderKind(data)
+}
+
+func validateHeaderKind(data []byte) error {
 	if data[offReserved] != 0 {
 		return fmt.Errorf("binary reserved byte must be zero")
 	}
