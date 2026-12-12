@@ -62,9 +62,9 @@ func decodeChecksumHex(checksum string) ([sha256.Size]byte, error) {
 // public keys in v1.
 func Fingerprint(value string) [16]byte {
 	sum := sha256.Sum256([]byte(value))
-	var id [16]byte
-	copy(id[:], sum[:16])
-	return id
+	var fingerprint [16]byte
+	copy(fingerprint[:], sum[:16])
+	return fingerprint
 }
 
 func (e *Envelope) validateBinaryFields() error {

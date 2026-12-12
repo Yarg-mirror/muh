@@ -131,8 +131,8 @@ func decodePeerRecord(rest []byte) (*net.UDPAddr, int, error) {
 	if len(rest) < peerRecordHeaderSize+size {
 		return nil, 0, errors.New("peer list record truncated")
 	}
-	ip := net.IP(append([]byte(nil), rest[peerRecordHeaderSize:peerRecordHeaderSize+size]...))
-	return &net.UDPAddr{IP: ip, Port: port}, peerRecordHeaderSize + size, nil
+	ipAddr := net.IP(append([]byte(nil), rest[peerRecordHeaderSize:peerRecordHeaderSize+size]...))
+	return &net.UDPAddr{IP: ipAddr, Port: port}, peerRecordHeaderSize + size, nil
 }
 
 func peerRecordIPSize(family byte) (int, error) {

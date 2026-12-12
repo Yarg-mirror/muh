@@ -56,8 +56,8 @@ func requireJSON(w http.ResponseWriter, r *http.Request) bool {
 
 // requireMethod rejects requests whose method is not one of the allowed ones.
 func requireMethod(w http.ResponseWriter, r *http.Request, methods ...string) bool {
-	for _, m := range methods {
-		if r.Method == m {
+	for _, method := range methods {
+		if r.Method == method {
 			return true
 		}
 	}

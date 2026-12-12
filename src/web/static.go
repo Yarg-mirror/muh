@@ -55,8 +55,8 @@ func inject(raw []byte, name string) []byte {
 		{"{{REPLAY_BUFFER_SIZE}}", strconv.Itoa(replayBufferSize)},
 	}
 	out := raw
-	for _, r := range replacements {
-		out = bytes.ReplaceAll(out, []byte(r[0]), []byte(r[1]))
+	for _, replacement := range replacements {
+		out = bytes.ReplaceAll(out, []byte(replacement[0]), []byte(replacement[1]))
 	}
 	if name == "" {
 		return out

@@ -22,6 +22,6 @@ func DecodeGoodbye(payload []byte) (time.Time, error) {
 	if len(payload) != goodbyePayloadSize {
 		return time.Time{}, fmt.Errorf("goodbye payload must be %d bytes, got %d", goodbyePayloadSize, len(payload))
 	}
-	ns := int64(binary.BigEndian.Uint64(payload))
-	return time.Unix(0, ns).UTC(), nil
+	unixNano := int64(binary.BigEndian.Uint64(payload))
+	return time.Unix(0, unixNano).UTC(), nil
 }

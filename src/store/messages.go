@@ -82,11 +82,11 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 // scanMessage scans one row in messageColumns order. Single source for the
 // column order shared by Record and the SELECT queries.
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
-	var m Message
-	if err := row.Scan(&m.ID, &m.ReceivedAt, &m.SentAt, &m.Sender,
-		&m.Recipient, &m.Message, &m.RawEnvelope, &m.Checksum,
-		&m.Delivered, &m.Failed); err != nil {
+	var msg Message
+	if err := row.Scan(&msg.ID, &msg.ReceivedAt, &msg.SentAt, &msg.Sender,
+		&msg.Recipient, &msg.Message, &msg.RawEnvelope, &msg.Checksum,
+		&msg.Delivered, &msg.Failed); err != nil {
 		return Message{}, fmt.Errorf("scan message: %w", err)
 	}
-	return m, nil
+	return msg, nil
 }
