@@ -1,0 +1,552 @@
+'use strict';
+// Behavioural tests for page scripts chat/logs/peers/contacts.
+// Loads uchat.js + one page script per fake-DOM env (DOM/fetch/timers/
+// EventSource stubbed). Shared helpers: see stream_action.test.js.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const staticDir = path.join(__dirname, 'static');
+const realSetTimeout = setTimeout;
+const CHAT_MAX_BYTES = 1252;
+const BINARY_HEADER_SIZE = 102;
+function readStatic(name) {
+  return fs.readFileSync(path.join(staticDir, name), 'utf8');
+}
+const uchatSource = readStatic('uchat.js');
+const sharedSource = uchatSource.slice(uchatSource.indexOf('const PAGE_SIZE'));
+function fakeT(key, fallback, vars) {
+  let text = fallback || key;
+  if (vars) {
+    text = text.replace(/\{(\w+)\}/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match);
+  }
+  return text;
+}
+async function flush() {
+  for (let round = 0; round < 8; round++) {
+    await Promise.resolve();
+    await new Promise((resolve) => realSetTimeout(resolve, 0));
+  }
+}
+function descendantsOf(root, includeSelf) {
+  const found = includeSelf ? [root] : [];
+  for (const child of root.children) {
+    found.push(child, ...descendantsOf(child, true));
+  }
+  return found;
+}
+function matchesPart(element, part) {
+  if (part.startsWith('#')) return element.id === part.slice(1);
+  if (part.startsWith('.')) return element.classes.has(part.slice(1));
+  if (part.startsWith('[')) {
+    const inner = part.slice(1, -1);
+    const eqAt = inner.indexOf('=');
+    if (eqAt < 0) return element.getAttribute(inner) !== null;
+    const want = inner.slice(eqAt + 1).replace(/^"|"$/g, '');
+    return element.getAttribute(inner.slice(0, eqAt)) === want;
+  }
+  return element.tagName === part.toUpperCase();
+}
+function findAll(root, selector, includeSelf) {
+  const parts = selector.trim().split(/\s+/);
+  let current = descendantsOf(root, includeSelf)
+    .filter((element) => matchesPart(element, parts[0]));
+  for (const part of parts.slice(1)) {
+    const next = [];
+    for (const element of current) {
+      for (const candidate of descendantsOf(element, false)) {
+        if (matchesPart(candidate, part)) next.push(candidate);
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+class FakeElement {
+  constructor(tagName) {
+    this.tagName = String(tagName).toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.nodeType = 1;
+    this.ownText = '';
+    this.classes = new Set();
+    this.attributes = {};
+    this.listeners = {};
+    this.style = {};
+    this.value = '';
+    this.disabled = false;
+    this.hidden = false;
+    this.title = '';
+    this.id = '';
+    this.files = [];
+    this.rows = [];
+    this.cells = [];
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+    this.clientHeight = 0;
+    const element = this;
+    this.classList = {
+      add: (...names) => names.forEach((name) => element.classes.add(name)),
+      remove: (...names) => names.forEach((name) => element.classes.delete(name)),
+      toggle: (name, force) => {
+        const active = force === undefined ? !element.classes.has(name) : Boolean(force);
+        if (active) { element.classes.add(name); } else { element.classes.delete(name); }
+        return active;
+      },
+      contains: (name) => element.classes.has(name),
+    };
+  }
+  get className() { return Array.from(this.classes).join(' '); }
+  set className(value) {
+    this.classes = new Set(String(value).split(/\s+/).filter(Boolean));
+  }
+  get textContent() {
+    let text = this.ownText;
+    for (const child of this.children) text += child.textContent || '';
+    return text;
+  }
+  set textContent(value) {
+    this.ownText = value === null || value === undefined ? '' : String(value);
+    this.children = [];
+    this.rows = [];
+    this.cells = [];
+  }
+  appendChild(child) {
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  append(...nodes) {
+    for (const node of nodes) this.appendChild(node);
+  }
+  replaceChildren(...nodes) {
+    this.children = [];
+    this.rows = [];
+    this.cells = [];
+    this.ownText = '';
+    for (const node of nodes) this.appendChild(node);
+  }
+  before(node) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const index = parent.children.indexOf(this);
+    node.parentNode = parent;
+    parent.children.splice(index, 0, node);
+  }
+  remove() {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const index = parent.children.indexOf(this);
+    if (index >= 0) parent.children.splice(index, 1);
+    this.parentNode = null;
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+    if (name === 'id') this.id = String(value);
+  }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+  }
+  addEventListener(kind, callback) {
+    if (!this.listeners[kind]) this.listeners[kind] = [];
+    this.listeners[kind].push(callback);
+  }
+  async dispatch(kind, event) {
+    const evt = event || {};
+    if (!evt.target) evt.target = this;
+    if (!evt.preventDefault) evt.preventDefault = function () {};
+    const callbacks = this.listeners[kind] || [];
+    for (const callback of callbacks) await callback(evt);
+    return evt;
+  }
+  click() { return this.dispatch('click'); }
+  focus() { this.focused = true; }
+  requestSubmit() { return this.dispatch('submit'); }
+  insertRow() {
+    const row = new FakeElement('tr');
+    this.rows.push(row);
+    this.appendChild(row);
+    return row;
+  }
+  insertCell() {
+    const cell = new FakeElement('td');
+    this.cells.push(cell);
+    this.appendChild(cell);
+    return cell;
+  }
+  querySelector(selector) { return findAll(this, selector, false)[0] || null; }
+  querySelectorAll(selector) { return findAll(this, selector, false); }
+}
+class FakeDocument {
+  constructor() {
+    this.body = new FakeElement('body');
+    this.documentElement = new FakeElement('html');
+    this.documentElement.lang = 'en';
+    this.hidden = false;
+    this.listeners = {};
+  }
+  createElement(tagName) { return new FakeElement(tagName); }
+  createTextNode(text) {
+    const node = new FakeElement('#text');
+    node.nodeType = 3;
+    node.ownText = String(text);
+    return node;
+  }
+  getElementById(id) {
+    return findAll(this.body, '#' + id, true)[0] || null;
+  }
+  querySelector(selector) {
+    return findAll(this.body, selector, true)[0] || null;
+  }
+  querySelectorAll(selector) { return findAll(this.body, selector, true); }
+  addEventListener(kind, callback) {
+    if (!this.listeners[kind]) this.listeners[kind] = [];
+    this.listeners[kind].push(callback);
+  }
+  fire(kind, event) {
+    for (const callback of this.listeners[kind] || []) callback(event || {});
+  }
+}
+function fakeResponse(route) {
+  const status = route.status || 200;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => {
+      if (route.jsonError) throw new Error('invalid json');
+      return route.body === undefined ? {} : route.body;
+    },
+    text: async () => (route.text !== undefined ? route.text : JSON.stringify(route.body || '')),
+  };
+}
+function makeEnv(options) {
+  const opts = options || {};
+  const env = {
+    document: new FakeDocument(),
+    fetchCalls: [],
+    routes: new Map(),
+    timeouts: [],
+    intervals: [],
+    eventSources: [],
+    notifications: [],
+    notificationRequests: 0,
+    consoleErrors: [],
+    windowFocused: false,
+    windowListeners: {},
+  };
+  let timerCounter = 0;
+  env.setTimeoutFake = (callback, delay) => {
+    const record = { id: ++timerCounter, callback, delay, cleared: false, fired: false };
+    env.timeouts.push(record);
+    return record.id;
+  };
+  env.clearTimeoutFake = (id) => {
+    const record = env.timeouts.find((entry) => entry.id === id);
+    if (record) record.cleared = true;
+  };
+  env.setIntervalFake = (callback, delay) => {
+    const record = { id: ++timerCounter, callback, delay, cleared: false };
+    env.intervals.push(record);
+    return record.id;
+  };
+  env.clearIntervalFake = (id) => {
+    for (const record of env.intervals) if (record.id === id) record.cleared = true;
+  };
+  env.runTimeouts = () => {
+    const due = env.timeouts.filter((record) => !record.cleared && !record.fired);
+    for (const record of due) {
+      record.fired = true;
+      record.callback();
+    }
+  };
+  env.runIntervals = () => {
+    for (const record of env.intervals) if (!record.cleared) record.callback();
+  };
+  env.route = (url, route) => env.routes.set(url, route);
+  env.fetch = async (url, fetchOptions) => {
+    env.fetchCalls.push({ url: String(url), options: fetchOptions || {} });
+    const route = env.routes.get(String(url));
+    if (!route) return fakeResponse({ status: 404, text: 'no route: ' + url });
+    if (route.handler) return route.handler(url, fetchOptions);
+    if (route.reject) throw route.reject;
+    return fakeResponse(route);
+  };
+  env.callsTo = (url) => env.fetchCalls.filter((call) => call.url === url);
+  if (opts.eventSource === false) {
+    env.eventSourceClass = undefined;
+  } else {
+    env.eventSourceClass = class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.readyState = 0;
+        this.listeners = {};
+        this.closed = false;
+        env.eventSources.push(this);
+      }
+      addEventListener(kind, callback) {
+        if (!this.listeners[kind]) this.listeners[kind] = [];
+        this.listeners[kind].push(callback);
+      }
+      removeEventListener(kind, callback) {
+        const list = this.listeners[kind] || [];
+        const index = list.indexOf(callback);
+        if (index >= 0) list.splice(index, 1);
+      }
+      emit(kind, payload) {
+        const event = { data: typeof payload === 'string' ? payload : JSON.stringify(payload) };
+        for (const callback of this.listeners[kind] || []) callback(event);
+      }
+      open() {
+        this.readyState = 1;
+        if (this.onopen) this.onopen({});
+      }
+      fail() {
+        this.readyState = 0;
+        if (this.onerror) this.onerror({});
+      }
+      close() {
+        this.closed = true;
+        this.readyState = 2;
+      }
+    };
+  }
+  env.window = {
+    addEventListener: (kind, callback) => {
+      if (!env.windowListeners[kind]) env.windowListeners[kind] = [];
+      env.windowListeners[kind].push(callback);
+    },
+    focus: () => { env.windowFocused = true; },
+  };
+  env.fireWindow = (kind) => {
+    for (const callback of env.windowListeners[kind] || []) callback({});
+  };
+  env.consoleFake = {
+    error: (...args) => env.consoleErrors.push(args),
+    log: () => {},
+    warn: () => {},
+  };
+  env.add = (id, tagName, parent) => {
+    const element = new FakeElement(tagName || 'div');
+    element.id = id;
+    element.setAttribute('id', id);
+    (parent || env.document.body).appendChild(element);
+    return element;
+  };
+  env.addClass = (tagName, className, parent) => {
+    const element = new FakeElement(tagName);
+    element.className = className;
+    (parent || env.document.body).appendChild(element);
+    return element;
+  };
+  if (opts.notification === 'none') {
+    env.notificationClass = undefined;
+  } else {
+    env.notificationClass = class FakeNotification {
+      constructor(title, notifyOptions) {
+        this.title = title;
+        this.body = notifyOptions && notifyOptions.body;
+        this.closed = false;
+        env.notifications.push(this);
+      }
+      close() { this.closed = true; }
+      static requestPermission() {
+        env.notificationRequests += 1;
+        return Promise.resolve();
+      }
+    };
+    env.notificationClass.permission = opts.notification || 'default';
+  }
+  return env;
+}
+function loadPage(env, fileName, exportNames) {
+  let source = readStatic(fileName);
+  if (fileName === 'chat.js') {
+    source = source.replace(/\{\{(\w+)\}\}/g, (match, name) => {
+      if (name === 'MAX_MESSAGE_SIZE') return String(CHAT_MAX_BYTES);
+      if (name === 'BINARY_HEADER_SIZE') return String(BINARY_HEADER_SIZE);
+      return '0';
+    });
+  }
+  const combined = sharedSource + '\n' + source;
+  const factory = new Function(
+    'document', 'window', 'fetch', 'EventSource', 'setTimeout', 'clearTimeout',
+    'setInterval', 'clearInterval', 'Notification', 'console', 't',
+    combined + '\nreturn {' + exportNames.join(',') + '};'
+  );
+  return factory(
+    env.document, env.window, env.fetch, env.eventSourceClass,
+    env.setTimeoutFake, env.clearTimeoutFake, env.setIntervalFake,
+    env.clearIntervalFake, env.notificationClass, env.consoleFake, fakeT
+  );
+}
+async function testChatHelpers() {
+  const env = makeEnv();
+  const api = loadPage(env, 'chat.js', [
+    'byteLength', 'loadJSON', 'peerPort', 'deliveryText', 'atBottom',
+    'envelopeBytes', 'updateCounter', 'setDelivery', 'notifyDesktop', 'formatTimestamp',
+  ]);
+  assert.strictEqual(api.byteLength(''), 0);
+  assert.strictEqual(api.byteLength('abc'), 3);
+  assert.strictEqual(api.byteLength('é'), 2);
+  assert.strictEqual(api.byteLength('→'), 3);
+  assert.strictEqual(api.peerPort({ address: '127.0.0.1:3456' }), 3456);
+  assert.strictEqual(api.peerPort({ address: '[::1]:8080' }), 8080);
+  assert.strictEqual(api.peerPort({ address: 'noport' }), 0);
+  assert.strictEqual(api.deliveryText('delivered'), 'delivered');
+  assert.strictEqual(api.deliveryText('failed'), 'retry abandoned');
+  assert.strictEqual(api.deliveryText('retrying'), 'retry in progress');
+  assert.strictEqual(api.deliveryText(undefined), 'retry in progress');
+  assert.strictEqual(api.atBottom({ scrollTop: 90, clientHeight: 10, scrollHeight: 100 }), true);
+  assert.strictEqual(api.atBottom({ scrollTop: 88, clientHeight: 10, scrollHeight: 100 }), false);
+  assert.strictEqual(api.envelopeBytes(''), BINARY_HEADER_SIZE);
+  assert.strictEqual(api.envelopeBytes('abc'), BINARY_HEADER_SIZE + 3);
+  const counter = new FakeElement('span');
+  const smallInput = { value: 'abc' };
+  assert.strictEqual(api.updateCounter(smallInput, counter), true);
+  assert.strictEqual(counter.textContent, (BINARY_HEADER_SIZE + 3) + ' / ' + CHAT_MAX_BYTES + ' envelope bytes');
+  assert.strictEqual(counter.classList.contains('over'), false);
+  const bigText = 'x'.repeat(CHAT_MAX_BYTES - BINARY_HEADER_SIZE + 1);
+  assert.strictEqual(api.updateCounter({ value: bigText }, counter), false);
+  assert.strictEqual(counter.textContent, (CHAT_MAX_BYTES + 1) + ' / ' + CHAT_MAX_BYTES + ' envelope bytes');
+  assert.strictEqual(counter.classList.contains('over'), true);
+  assert.strictEqual(api.formatTimestamp(''), '');
+  assert.strictEqual(api.formatTimestamp('garbage'), '');
+  assert.ok(api.formatTimestamp('2026-01-02T03:04:05').length > 0);
+  assert.doesNotThrow(() => api.setDelivery(null, 'delivered', 'sum', ''));
+  const delivery = new FakeElement('span');
+  api.setDelivery(delivery, 'failed', 'abc123', '2026-01-02T03:04:05');
+  assert.strictEqual(delivery.className, 'delivery failed');
+  assert.strictEqual(delivery.getAttribute('aria-label'), 'retry abandoned');
+  assert.ok(delivery.title.includes('checksum: abc123'));
+  assert.ok(delivery.title.includes('received:'));
+  env.route('/ok', { body: { answer: 1 } });
+  assert.deepStrictEqual(await api.loadJSON('/ok'), { answer: 1 });
+  env.route('/missing', { status: 404, text: 'nope' });
+  await assert.rejects(api.loadJSON('/missing'), /HTTP 404/);
+  api.notifyDesktop('Title', 'Body');
+  assert.strictEqual(env.notifications.length, 0);
+  const grantedEnv = makeEnv({ notification: 'granted' });
+  const grantedApi = loadPage(grantedEnv, 'chat.js', ['notifyDesktop']);
+  grantedApi.notifyDesktop('Hello', 'World');
+  assert.strictEqual(grantedEnv.notifications.length, 1);
+  assert.strictEqual(grantedEnv.notifications[0].title, 'Hello');
+  assert.strictEqual(grantedEnv.notifications[0].body, 'World');
+  grantedEnv.notifications[0].onclick();
+  assert.strictEqual(grantedEnv.windowFocused, true);
+  assert.strictEqual(grantedEnv.notifications[0].closed, true);
+  const noneEnv = makeEnv({ notification: 'none' });
+  const noneApi = loadPage(noneEnv, 'chat.js', ['notifyDesktop']);
+  assert.doesNotThrow(() => noneApi.notifyDesktop('Title', 'Body'));
+}
+function testLogsHelpers() {
+  const env = makeEnv();
+  const statusEl = env.add('status', 'span');
+  const refreshEl = env.add('refresh', 'select');
+  refreshEl.value = '10';
+  const api = loadPage(env, 'logs.js', ['formatTime', 'formatAttr', 'selectedSeconds', 'setStatus']);
+  assert.strictEqual(api.formatTime(''), '');
+  assert.strictEqual(api.formatTime('garbage'), 'garbage');
+  const formatted = api.formatTime('2026-01-02T03:04:05');
+  assert.ok(formatted.length > 0 && formatted !== '2026-01-02T03:04:05');
+  assert.strictEqual(api.formatAttr('plain'), 'plain');
+  assert.strictEqual(api.formatAttr(5), '5');
+  assert.strictEqual(api.formatAttr(null), 'null');
+  assert.strictEqual(api.formatAttr({ a: 1 }), '{"a":1}');
+  assert.strictEqual(api.selectedSeconds(), 10);
+  api.setStatus('hello', 'error');
+  assert.strictEqual(statusEl.textContent, 'hello');
+  assert.strictEqual(statusEl.className, 'status error');
+  const bareEnv = makeEnv();
+  const bareApi = loadPage(bareEnv, 'logs.js', ['selectedSeconds', 'setStatus']);
+  assert.strictEqual(bareApi.selectedSeconds(), 5);
+  assert.doesNotThrow(() => bareApi.setStatus('x', 'ok'));
+}
+function testPeersHelpers() {
+  const env = makeEnv();
+  const statusEl = env.add('status', 'span');
+  const api = loadPage(env, 'peers.js', ['formatMode', 'setStatus', 'addRow', 'setStreamDot']);
+  assert.strictEqual(api.formatMode(null), '-');
+  assert.strictEqual(api.formatMode(''), '-');
+  assert.strictEqual(api.formatMode('headless'), 'server');
+  assert.strictEqual(api.formatMode('person'), 'person');
+  assert.strictEqual(api.formatMode('node'), 'person');
+  api.setStatus('peers down', 'error');
+  assert.strictEqual(statusEl.textContent, 'peers down');
+  assert.strictEqual(statusEl.className, 'status error');
+  const table = new FakeElement('tbody');
+  api.addRow(table, { address: '1.2.3.4:5', name: 'bob', mode: 'headless', peer_count: 3, latency: '2 ms' });
+  assert.strictEqual(table.rows.length, 1);
+  assert.deepStrictEqual(table.rows[0].cells.map((cell) => cell.textContent), ['1.2.3.4:5', 'bob', 'server', '3', '2 ms']);
+  api.addRow(table, { address: 'a:1' });
+  assert.deepStrictEqual(table.rows[1].cells.map((cell) => cell.textContent), ['a:1', '', '-', '-', '-']);
+  assert.doesNotThrow(() => api.setStreamDot(true));
+  const dot = env.add('stream-dot', 'span');
+  api.setStreamDot(true);
+  assert.strictEqual(dot.className, 'status-dot ok');
+  assert.strictEqual(dot.title, 'Live updates connected.');
+  assert.strictEqual(dot.getAttribute('aria-label'), 'Live updates connected.');
+  api.setStreamDot(false);
+  assert.strictEqual(dot.className, 'status-dot error');
+}
+async function testContactsHelpers() {
+  const env = makeEnv();
+  const statusEl = env.add('status', 'span');
+  const api = loadPage(env, 'contacts.js', [
+    'contactStateLabel', 'contactTitle', 'makeActionButton', 'runContactAction',
+    'renderDemande', 'loadDemandes', 'renderContacts',
+  ]);
+  assert.strictEqual(api.contactStateLabel('candidate'), 'to propose');
+  assert.strictEqual(api.contactStateLabel('outgoing'), 'offer sent');
+  assert.strictEqual(api.contactStateLabel('incoming'), 'request received');
+  assert.strictEqual(api.contactStateLabel('accepted'), 'accepted');
+  assert.strictEqual(api.contactStateLabel(''), '');
+  assert.strictEqual(api.contactTitle({ nickname: 'Bobby', name: 'bob', id: 'fp1' }), 'Bobby');
+  assert.strictEqual(api.contactTitle({ name: 'bob', id: 'fp1' }), 'bob');
+  assert.strictEqual(api.contactTitle({ id: 'fp1' }), 'fp1');
+  const demande = api.renderDemande({ seq: 7, message: 'hello' });
+  assert.strictEqual(demande.className, 'demande-item');
+  assert.strictEqual(demande.children[0].className, 'demande-seq');
+  assert.strictEqual(demande.children[0].textContent, '#7');
+  assert.strictEqual(demande.textContent, '#7 hello');
+  assert.strictEqual(api.renderDemande({ message: 'x' }).children[0].textContent, '#0');
+  env.route('/api/v1/contact/fp-bob/accept', { body: {} });
+  env.route('/api/v1/contacts', { body: [] });
+  const button = api.makeActionButton('accept', 'Accept', 'fp-bob');
+  assert.strictEqual(button.type, 'button');
+  assert.strictEqual(button.className, 'contact-action-button');
+  assert.strictEqual(button.textContent, 'Accept');
+  await button.click();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-bob/accept').length, 1);
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-bob/accept')[0].options.method, 'POST');
+  assert.strictEqual(env.callsTo('/api/v1/contacts').length, 1);
+  env.route('/api/v1/contact/fp-bob/refuse', { status: 400, text: 'bad key' });
+  await api.runContactAction('refuse', 'fp-bob');
+  assert.strictEqual(statusEl.textContent, 'Action failed: bad key');
+  assert.strictEqual(statusEl.className, 'status error');
+  const box = new FakeElement('div');
+  env.route('/api/v1/contact/fp-bob/limbo-messages', { body: [{ seq: 2, message: 'second' }, { seq: 1, message: 'first' }] });
+  await api.loadDemandes({ id: 'fp-bob' }, box);
+  assert.strictEqual(box.children[0].textContent, 'Requests');
+  assert.strictEqual(box.children[1].className, 'demandes');
+  assert.strictEqual(box.children[1].children.length, 2);
+  assert.strictEqual(box.children[1].children[0].textContent, '#2 second');
+  const emptyBox = new FakeElement('div');
+  env.route('/api/v1/contact/fp-bob/limbo-messages', { body: [] });
+  await api.loadDemandes({ id: 'fp-bob' }, emptyBox);
+  assert.strictEqual(emptyBox.children[1].children[0].textContent, 'No withheld messages.');
+  const listEl = env.add('contacts-list', 'div');
+  api.renderContacts([]);
+  assert.strictEqual(listEl.children[0].textContent, 'No contacts yet.');
+  api.renderContacts([{ id: 'fp-bob', name: 'bob', state: 'accepted' }]);
+  assert.strictEqual(listEl.children[0].className, 'contact-entry');
+  assert.strictEqual(listEl.children[0].children[0].textContent, 'bob');
+  assert.strictEqual(listEl.children[0].children[1].textContent, 'fp-bob · accepted');
+}
+(async function runHelpers() {
+  await testChatHelpers();
+  testLogsHelpers();
+  testPeersHelpers();
+  await testContactsHelpers();
+  console.log('pages.test.js: helpers (0a) passed');
+})();
