@@ -73,7 +73,9 @@ func tryUPnP(udpServer *server.Server, cfg config) (*upnp.Mapping, error) {
 	if err := udpServer.SetAdvertise(mapping.ExternalEndpoint()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)
-		_ = mapping.Close()
+		if err := mapping.Close(); err != nil {
+			log.Warn("failed to close UPnP mapping", "error", err)
+		}
 		return nil, nil
 	}
 	log.Info("UPnP mapping active", "endpoint", mapping.ExternalEndpoint())

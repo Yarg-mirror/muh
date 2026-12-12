@@ -16,7 +16,8 @@ import (
 const (
 	defaultMessagesLimit  = 50
 	maxMessagesLimit      = 200
-	maxBodySize           = 1024 * 1024 // 1 MiB
+	bytesPerMiB           = 1024 * 1024
+	maxBodySize           = bytesPerMiB // 1 MiB
 	httpReadHeaderTimeout = 10 * time.Second
 	httpReadTimeout       = 30 * time.Second
 	httpWriteTimeout      = 45 * time.Second
@@ -73,8 +74,8 @@ func buildHandler(sender Sender, messages MessageLister, peers PeerLister, logs 
 // registerStaticRoutes and the /api/v1 routes by registerAPIRoutes.
 // When apiOnly is true every path outside /api/ returns 404.
 func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, broker *Broker, name string, apiOnly bool) *http.Server {
-
+	logs LogSource, broker *Broker, name string, apiOnly bool,
+) *http.Server {
 	handler := buildHandler(sender, messages, peers, logs, broker, name, apiOnly)
 
 	return &http.Server{
@@ -89,8 +90,8 @@ func New(addr string, sender Sender, messages MessageLister, peers PeerLister,
 // Start binds the web server, registers broker.Close on shutdown, and serves
 // in a goroutine. It returns the bind error so startup can fail cleanly.
 func Start(addr string, sender Sender, messages MessageLister, peers PeerLister,
-	logs LogSource, broker *Broker, name string, apiOnly bool) (*http.Server, error) {
-
+	logs LogSource, broker *Broker, name string, apiOnly bool,
+) (*http.Server, error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen %s: %w", addr, err)

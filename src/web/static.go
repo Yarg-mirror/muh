@@ -51,7 +51,7 @@ func inject(raw []byte, name string) []byte {
 		{"{{LOG_HISTORY_SIZE}}", strconv.Itoa(log.HistorySize)},
 		{"{{MAX_EVENT_CLIENTS}}", strconv.Itoa(maxEventClients)},
 		{"{{EVENT_HEARTBEAT_S}}", strconv.Itoa(int(eventHeartbeat / time.Second))},
-		{"{{MAX_BODY_MIB}}", strconv.Itoa(maxBodySize / (1024 * 1024))},
+		{"{{MAX_BODY_MIB}}", strconv.Itoa(maxBodySize / bytesPerMiB)},
 		{"{{REPLAY_BUFFER_SIZE}}", strconv.Itoa(replayBufferSize)},
 	}
 	out := raw
