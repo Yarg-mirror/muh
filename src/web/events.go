@@ -24,6 +24,36 @@ const (
 	replayBufferSize   = 256
 )
 
+// subscriptionInitial is the closed initial payload of a
+// subscription: replayed events XOR a reserved snapshot ID,
+// built only by resumeInitial or snapshotInitial.
+type subscriptionInitial struct {
+	replay     []Event
+	snapshotID uint64
+}
+
+func resumeInitial(replay []Event) subscriptionInitial {
+	return subscriptionInitial{replay: replay}
+}
+
+func snapshotInitial(snapshotID uint64) subscriptionInitial {
+	return subscriptionInitial{snapshotID: snapshotID}
+}
+
+// resumed reports whether the initial payload is a replay (possibly empty).
+func (initial subscriptionInitial) resumed() bool {
+	return initial.snapshotID == 0
+}
+
+// subscription is the closed result of registering a subscriber:
+// its live event channel, its idempotent unsubscribe, and exactly
+// one initial payload.
+type subscription struct {
+	events      chan Event
+	unsubscribe func()
+	initial     subscriptionInitial
+}
+
 type subscriber struct {
 	events chan Event
 	inbox  chan Event
@@ -137,8 +167,11 @@ func (b *Broker) removeLocked(sub *subscriber) {
 // Subscribe registers a client. It returns ok=false when the broker is closed
 // or already serves maxEventClients streams. unsubscribe is idempotent.
 func (b *Broker) Subscribe() (ch <-chan Event, unsubscribe func(), ok bool) {
-	events, _, _, _, unsubscribe, ok := b.subscribeReplay(0, false)
-	return events, unsubscribe, ok
+	sub, ok := b.subscribe(0, false)
+	if !ok {
+		return nil, func() {}, false
+	}
+	return sub.events, sub.unsubscribe, true
 }
 
 // registerSubscriber adds a subscriber under lock and starts its
@@ -160,24 +193,40 @@ func (b *Broker) unsubscribeFunc(sub *subscriber) func() {
 	}
 }
 
-// subscribeReplay registers atomically under lock, snapshotting replay
-// for lastID (no gap, no dup); replayOK=false means send the snapshot.
-func (b *Broker) subscribeReplay(lastID uint64, allocateSnapshot bool) (ch <-chan Event, replay []Event, snapshotID uint64, replayOK bool, unsubscribe func(), ok bool) {
+// subscribeReplay registers atomically under lock for a resuming
+// SSE client, snapshotting replay for lastID (no gap, no dup);
+// a gap falls back to a reserved snapshot ID.
+func (b *Broker) subscribeReplay(lastID uint64) (subscription, bool) {
+	return b.subscribe(lastID, true)
+}
+
+// subscribe registers a subscriber under lock. When
+// allocateSnapshot is set and replay is unavailable, a snapshot ID
+// is reserved under the same lock so wire IDs never go backwards.
+func (b *Broker) subscribe(lastID uint64, allocateSnapshot bool) (subscription, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || len(b.conns) >= maxEventClients {
-		return nil, nil, 0, false, func() {}, false
+		return subscription{}, false
 	}
-	sub := b.registerSubscriber()
-	unsubscribe = b.unsubscribeFunc(sub)
+	registered := b.registerSubscriber()
+	initial := resumeInitial(nil)
 	if lastID > 0 {
-		replay, replayOK = b.eventsAfterLocked(lastID)
-	}
-	if !replayOK && allocateSnapshot {
+		if replay, replayOK := b.eventsAfterLocked(lastID); replayOK {
+			initial = resumeInitial(replay)
+		} else if allocateSnapshot {
+			b.nextID++
+			initial = snapshotInitial(b.nextID)
+		}
+	} else if allocateSnapshot {
 		b.nextID++
-		snapshotID = b.nextID
+		initial = snapshotInitial(b.nextID)
 	}
-	return sub.events, replay, snapshotID, replayOK, unsubscribe, true
+	return subscription{
+		events:      registered.events,
+		unsubscribe: b.unsubscribeFunc(registered),
+		initial:     initial,
+	}, true
 }
 
 // eventsAfterLocked returns retained events with ID above lastID.

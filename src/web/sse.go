@@ -19,11 +19,11 @@ var heartbeatFrame = []byte("event: heartbeat\ndata: {}\n\n")
 
 // writeInitialEvents writes replayed events, or the initial-peers snapshot
 // when replay is unavailable. Reports false when the stream must end.
-func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, replay []Event, peers PeerManager, snapshotID uint64, replayOK bool, r *http.Request) bool {
-	if replayOK {
-		return writeReplay(w, flusher, controller, replay, r)
+func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller *http.ResponseController, initial subscriptionInitial, peers PeerManager, r *http.Request) bool {
+	if initial.resumed() {
+		return writeReplay(w, flusher, controller, initial.replay, r)
 	}
-	if err := sendInitialPeers(w, flusher, controller, peers, snapshotID); err != nil {
+	if err := sendInitialPeers(w, flusher, controller, peers, initial.snapshotID); err != nil {
 		log.Warn("event stream initial peers write failed", "remote", r.RemoteAddr, "error", err)
 		return false
 	}
@@ -34,21 +34,21 @@ func writeInitialEvents(w http.ResponseWriter, flusher http.Flusher, controller 
 // then server events, with a heartbeat to detect dead connections.
 func (b *Broker) handleEvents(w http.ResponseWriter, r *http.Request, peers PeerManager) {
 	lastID := parseLastEventID(r.Header.Get("Last-Event-ID"))
-	events, replay, snapshotID, replayOK, unsubscribe, flusher, ok := b.subscribeSSE(w, r, lastID)
+	sub, flusher, ok := b.subscribeSSE(w, r, lastID)
 	if !ok {
 		return
 	}
-	defer unsubscribe()
+	defer sub.unsubscribe()
 	setupSSEHeaders(w)
 	controller := http.NewResponseController(w)
 	if err := writeRetryFrame(w, flusher, controller); err != nil {
 		log.Warn("event stream setup write failed", "remote", r.RemoteAddr, "error", err)
 		return
 	}
-	if !writeInitialEvents(w, flusher, controller, replay, peers, snapshotID, replayOK, r) {
+	if !writeInitialEvents(w, flusher, controller, sub.initial, peers, r) {
 		return
 	}
-	eventLoop(w, flusher, controller, events, r)
+	eventLoop(w, flusher, controller, sub.events, r)
 }
 
 // parseLastEventID extracts the browser's Last-Event-ID resume cursor.
@@ -75,22 +75,22 @@ func writeReplay(w http.ResponseWriter, flusher http.Flusher, controller *http.R
 
 // subscribeSSE validates the request, upgrades to a stream, and registers
 // a subscriber with its replay slice; errors are already written.
-func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (<-chan Event, []Event, uint64, bool, func(), http.Flusher, bool) {
+func (b *Broker) subscribeSSE(w http.ResponseWriter, r *http.Request, lastID uint64) (subscription, http.Flusher, bool) {
 	if !validateSSERequest(w, r, b) {
-		return nil, nil, 0, false, nil, nil, false
+		return subscription{}, nil, false
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return nil, nil, 0, false, nil, nil, false
+		return subscription{}, nil, false
 	}
-	events, replay, snapshotID, replayOK, unsubscribe, ok := b.subscribeReplay(lastID, true)
+	sub, ok := b.subscribeReplay(lastID)
 	if !ok {
 		log.Warn("event stream refused", "remote", r.RemoteAddr, "active", b.subscriberCount(), "limit", maxEventClients)
 		http.Error(w, "too many event streams", http.StatusServiceUnavailable)
-		return nil, nil, 0, false, nil, nil, false
+		return subscription{}, nil, false
 	}
-	return events, replay, snapshotID, replayOK, unsubscribe, flusher, true
+	return sub, flusher, true
 }
 
 func (b *Broker) subscriberCount() int {
