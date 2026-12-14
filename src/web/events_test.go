@@ -51,7 +51,7 @@ func (fakeLogs) Recent(int) []json.RawMessage { return nil }
 
 func newEventWeb(t *testing.T, broker *Broker, peers *fakePeers, apiOnly bool) *http.Server {
 	t.Helper()
-	return New("", fakeSender{}, fakeMessages{}, nil, peers, fakeLogs{},
+	return New("", fakeSender{}, nil, fakeMessages{}, nil, peers, fakeLogs{},
 		broker, "node", apiOnly)
 }
 
@@ -421,7 +421,7 @@ func TestMessagePostPublishesOnce(t *testing.T) {
 	}
 	srv.SetEventSink(broker)
 
-	webServer := New("", service, st, st, srv, fakeLogs{}, broker, "alice", false)
+	webServer := New("", service, service, st, st, srv, fakeLogs{}, broker, "alice", false)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
 		strings.NewReader(`{"address":"127.0.0.1:59999","message":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
