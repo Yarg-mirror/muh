@@ -9,7 +9,9 @@ aucune donnée inventée, aucune image retouchée. La page de
 documentation est capturée en pleine hauteur. Toutes les captures
 ci-dessous ont été régénérées le 2026-12-12 depuis un nœud réel
 (même protocole), après les formulaires pair/contact compacts et
-l’alignement documentaire.
+l’alignement documentaire. `docs-normal.png` seule a été
+régénérée le 2026-12-14 depuis un nœud réel (même protocole),
+après l’ajout des lignes accept/refuse à `/docs.html`.
 
 Pastilles des messages sortants : verte = livré, orange = retry en cours,
 rouge = retry abandonné.
@@ -21,7 +23,7 @@ rouge = retry abandonné.
 | `chat-live.png` | Vue filtrée sur bob, composer rempli non envoyé : entrant de bob, puis sortants d’alice en pastilles verte (livré), rouge (retry abandonné, bob muet) et orange (retry en cours, second message pendant l’absence de bob). Le nœud headless est masqué. |
 | `chat-delivered.png` | Vue filtrée sur bob juste après acquittement : entrant de bob et sortant d’alice à la pastille verte. |
 | `logs-live.png` | Page de logs alimentée par SSE (événements INFO de démarrage d’alice). |
-| `docs-normal.png` | `/docs.html` en mode normal, en pleine hauteur, avec les limites de déploiement. |
+| `docs-normal.png` | `/docs.html` en mode normal, en pleine hauteur, avec les limites de déploiement (régénérée le 2026-12-14). |
 | `peers-live.png` | Page des pairs d’alice : bob et carol (`personne`), relay (`serveur`) — tous les types de pairs y sont gardés — avec le point d’état SSE vert. |
 
 `chat-live.png` et `peers-live.png` sont référencées dans le `README`
