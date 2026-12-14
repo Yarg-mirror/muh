@@ -148,6 +148,38 @@ func TestPendingExhaustionAdvancesToNextCandidate(t *testing.T) {
 	}
 }
 
+// TestPendingExhaustionFallsBackToUntriedLanHead covers the entry
+// created by plain gossip before any LAN plan existed: the public
+// address (last in the plan) fails first, and failover must then
+// try the untried LAN head instead of abandoning the peer.
+func TestPendingExhaustionFallsBackToUntriedLanHead(t *testing.T) {
+	lanAddr := lanTestAddrPort("192.168.1.20", 34568)
+	publicAddr := lanTestAddrPort("203.0.113.7", 34568)
+	now := time.Now()
+	srv := &Server{
+		peers: map[netip.AddrPort]*peer{
+			publicAddr: {
+				addr:         lanTestUDP("203.0.113.7", 34568),
+				helloRetries: maxHelloRetries,
+				lastActivity: now.Add(-time.Hour),
+			},
+		},
+		dialPlans: map[netip.AddrPort]*dialPlan{
+			publicAddr: {addrs: []netip.AddrPort{lanAddr, publicAddr}, next: 0},
+		},
+	}
+	checks := srv.collectPeerChecks(now, 25*time.Second)
+	if len(checks.hellos) != 1 || checks.hellos[0].String() != lanAddr.String() {
+		t.Fatalf("hellos = %v, want LAN head %v", checks.hellos, lanAddr)
+	}
+	if _, exists := srv.peers[lanAddr]; !exists {
+		t.Fatalf("LAN head entry missing")
+	}
+	if plan := srv.dialPlans[publicAddr]; plan == nil || plan.next != 0 {
+		t.Fatalf("plan = %+v, want next=0 kept", plan)
+	}
+}
+
 func TestConnectedDropAdvancesToNextCandidate(t *testing.T) {
 	dead := lanTestAddrPort("192.168.1.20", 34568)
 	good := lanTestAddrPort("203.0.113.7", 34568)
