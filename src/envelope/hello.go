@@ -1,10 +1,12 @@
 package envelope
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 	"unicode/utf8"
 )
 
@@ -14,6 +16,14 @@ const MaxNameSize = 16
 // MaxObservedSize bounds the observed-endpoint suffix carried by
 // HELLO_ACK and PONG payloads.
 const MaxObservedSize = 48
+
+// MaxLanCandidates caps the LAN candidates carried in a HELLO suffix.
+const MaxLanCandidates = 4
+
+const (
+	lanCandidateWireSize  = 6 // 4-byte IPv4 + 2-byte port
+	lanCandidateSeparator = byte(0)
+)
 
 // NodeMode is the closed node mode carried by HELLO payloads.
 // Unknown marks a mode not learned yet; it is never sent on wire.
@@ -66,9 +76,13 @@ func validateHelloFields(mode NodeMode, name string, pubKey []byte) (byte, error
 }
 
 // EncodeHelloObserved builds a HELLO payload with an observed-endpoint
-// suffix after the 32-byte public key.
+// suffix after the 32-byte public key. Optional LAN candidates ride
+// the same suffix after a zero-byte separator (6 bytes each); the
+// total suffix stays within MaxObservedSize so pre-LAN decoders
+// still accept the payload and merely ignore the observed text.
 func EncodeHelloObserved(
 	mode NodeMode, name string, peerCount int, pubKey []byte, observed string,
+	candidates ...[]netip.AddrPort,
 ) ([]byte, error) {
 	modeB, err := validateHelloFields(mode, name, pubKey)
 	if err != nil {
@@ -81,7 +95,67 @@ func EncodeHelloObserved(
 	if err != nil {
 		return nil, err
 	}
-	return assembleHello(modeB, name, count, pubKey, observed), nil
+	suffix, err := helloSuffix(observed, flattenLanCandidates(candidates))
+	if err != nil {
+		return nil, err
+	}
+	return assembleHello(modeB, name, count, pubKey, suffix), nil
+}
+
+func flattenLanCandidates(groups [][]netip.AddrPort) []netip.AddrPort {
+	var flat []netip.AddrPort
+	for _, group := range groups {
+		flat = append(flat, group...)
+	}
+	return flat
+}
+
+func helloSuffix(observed string, candidates []netip.AddrPort) (string, error) {
+	if len(candidates) > MaxLanCandidates {
+		return "", fmt.Errorf("too many LAN candidates: %d", len(candidates))
+	}
+	suffix := []byte(observed)
+	for _, candidate := range candidates {
+		encoded, err := encodeLanCandidate(candidate)
+		if err != nil {
+			return "", err
+		}
+		if len(suffix) == len(observed) {
+			suffix = append(suffix, lanCandidateSeparator)
+		}
+		suffix = append(suffix, encoded...)
+	}
+	if len(suffix) > MaxObservedSize {
+		return "", fmt.Errorf("hello suffix exceeds %d bytes", MaxObservedSize)
+	}
+	return string(suffix), nil
+}
+
+// FitLanCandidates truncates candidates from the end so the total
+// HELLO suffix stays within MaxObservedSize for a given observed
+// endpoint text.
+func FitLanCandidates(observed string,
+	candidates []netip.AddrPort,
+) []netip.AddrPort {
+	count := len(candidates)
+	for count > 0 &&
+		len(observed)+1+lanCandidateWireSize*count > MaxObservedSize {
+		count--
+	}
+	return candidates[:count]
+}
+
+func encodeLanCandidate(candidate netip.AddrPort) ([]byte, error) {
+	if !candidate.Addr().Is4() {
+		return nil, fmt.Errorf("LAN candidate is not IPv4: %v", candidate)
+	}
+	if candidate.Port() == 0 {
+		return nil, fmt.Errorf("LAN candidate has port zero: %v", candidate)
+	}
+	ip4 := candidate.Addr().As4()
+	encoded := make([]byte, 0, lanCandidateWireSize)
+	encoded = append(encoded, ip4[:]...)
+	return binary.BigEndian.AppendUint16(encoded, candidate.Port()), nil
 }
 
 func validateObserved(observed string, pubKey []byte) error {
@@ -123,11 +197,12 @@ func helloShortLen(payload []byte) (int, error) {
 
 // HelloBody is a decoded HELLO or HELLO_ACK payload.
 type HelloBody struct {
-	Mode      NodeMode
-	Name      string
-	PeerCount int
-	PubKey    []byte
-	Observed  string
+	Mode       NodeMode
+	Name       string
+	PeerCount  int
+	PubKey     []byte
+	Observed   string
+	Candidates []netip.AddrPort
 }
 
 // decodeHelloBody decodes mode, name, peer count, the announced
@@ -142,25 +217,64 @@ func decodeHelloBody(payload []byte, shortLen int) (HelloBody, error) {
 		return HelloBody{}, errors.New("name is not valid UTF-8")
 	}
 	body := HelloBody{
-		Mode:      mode,
-		Name:      name,
+		Mode: mode, Name: name,
 		PeerCount: int(binary.BigEndian.Uint16(payload[2:4])),
 	}
-	body.PubKey, body.Observed, err = helloKeyAndObserved(payload, shortLen)
+	pubKey, observed, candidates, err := helloKeyAndObserved(payload, shortLen)
 	if err != nil {
 		return HelloBody{}, err
 	}
+	body.PubKey, body.Observed, body.Candidates = pubKey, observed, candidates
 	return body, nil
 }
 
-func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
+func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, []netip.AddrPort, error) {
 	keyLen := shortLen + ed25519.PublicKeySize
 	pubKey := append([]byte(nil), payload[shortLen:keyLen]...)
 	suffix := payload[keyLen:]
 	if len(suffix) > MaxObservedSize {
-		return nil, "", fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
+		return nil, "", nil, fmt.Errorf("observed endpoint exceeds %d bytes", MaxObservedSize)
 	}
-	return pubKey, string(suffix), nil
+	observed, candidates := splitHelloSuffix(suffix)
+	return pubKey, observed, candidates, nil
+}
+
+// splitHelloSuffix separates the observed endpoint text from the
+// optional binary LAN candidates after the separator byte. A
+// malformed candidate section is ignored, never fatal: identity
+// is proven by the public key, not by the suffix.
+func splitHelloSuffix(suffix []byte) (string, []netip.AddrPort) {
+	index := bytes.IndexByte(suffix, lanCandidateSeparator)
+	if index == -1 {
+		return string(suffix), nil
+	}
+	observed := string(suffix[:index])
+	encoded := suffix[index+1:]
+	if len(encoded) == 0 || len(encoded)%lanCandidateWireSize != 0 {
+		return observed, nil
+	}
+	candidates := make([]netip.AddrPort, 0, MaxLanCandidates)
+	for len(encoded) >= lanCandidateWireSize {
+		if len(candidates) == MaxLanCandidates {
+			break
+		}
+		chunk := encoded[:lanCandidateWireSize]
+		encoded = encoded[lanCandidateWireSize:]
+		if candidate, ok := decodeLanCandidate(chunk); ok {
+			candidates = append(candidates, candidate)
+		}
+	}
+	return observed, candidates
+}
+
+func decodeLanCandidate(chunk []byte) (netip.AddrPort, bool) {
+	port := binary.BigEndian.Uint16(chunk[4:lanCandidateWireSize])
+	if port == 0 {
+		return netip.AddrPort{}, false
+	}
+	var ipBytes [4]byte
+	copy(ipBytes[:], chunk[:4])
+	return netip.AddrPortFrom(netip.AddrFrom4(ipBytes), port), true
 }
 
 // DecodeHello parses a HELLO or HELLO_ACK payload.

@@ -69,6 +69,8 @@ type Server struct {
 	peers map[netip.AddrPort]*peer
 	// directory maps a fingerprint to its peer key.
 	directory      map[identity.Fingerprint]netip.AddrPort
+	lanCandidates  []netip.AddrPort
+	dialPlans      map[netip.AddrPort]*dialPlan
 	searches       map[identity.Fingerprint]*peerSearch
 	hooks          Hooks
 	mu             sync.RWMutex

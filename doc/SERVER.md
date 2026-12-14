@@ -32,6 +32,16 @@ pour l’ordre de sélection de l’endpoint, [`STARTUP.md`](STARTUP.md).
   faux (voir [`STARTUP.md`](STARTUP.md)). Sans UPnP, l’endpoint
   annoncé est auto-appris dès le premier handshake : le « vu » public
   renvoyé par le pair est adopté en mémoire, jamais écrit en config.
+- Deux pairs derrière le même routeur se rejoignent en direct
+  par le LAN : chaque nœud annonce ses adresses IPv4 privées
+  (dans les HELLO, puis relayées par les pairs) et compose
+  d’abord le candidat privé du pair vu avec la même IP
+  publique observée que la sienne — aucun hairpin NAT requis.
+  Le relais de candidats est filtré par cette même IP
+  publique observée (jamais vers un pair d’un autre réseau
+  public), le link-local 169.254 est exclu, et l’endpoint
+  public reste le dernier recours si le candidat LAN ne
+  répond pas.
 - Sans `--network host` (conteneur avec DNAT), l’adresse source
   observée peut différer de l’endpoint public mappé : `--network host`
   reste le cas simple et fiable.

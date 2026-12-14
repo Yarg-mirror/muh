@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/log"
@@ -102,6 +103,7 @@ type helloInfo struct {
 	mode        NodeMode
 	peerCount   int
 	observed    string
+	candidates  []netip.AddrPort
 	fingerprint identity.Fingerprint
 	outcome     peerOutcome
 }
@@ -111,14 +113,19 @@ func (s *Server) learnFromHello(remote *net.UDPAddr, body *envelope.HelloBody) h
 	if body.Name != "" {
 		name = body.Name
 	}
-	return helloInfo{
+	info := helloInfo{
 		name:        name,
 		mode:        body.Mode,
 		peerCount:   body.PeerCount,
 		observed:    body.Observed,
+		candidates:  body.Candidates,
 		fingerprint: helloFingerprint(body.PubKey),
 		outcome:     s.learnPeer(remote, name, body.Mode, body.PeerCount, body.PubKey),
 	}
+	if info.outcome == peerOutcomeAdded || info.outcome == peerOutcomeUpdated {
+		s.learnHelloCandidates(remote, info.candidates)
+	}
+	return info
 }
 
 func helloFingerprint(pubKey []byte) identity.Fingerprint {
@@ -176,7 +183,11 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	if typ == envelope.HELLO_ACK && pubKey != nil {
 		observed = observedText(remote)
 	}
-	payload, err := envelope.EncodeHelloObserved(s.mode, s.name, s.advertisedPeerCount(remote), pubKey, observed)
+	candidates := envelope.FitLanCandidates(observed, s.lanCandidates)
+	if pubKey == nil {
+		candidates = nil
+	}
+	payload, err := envelope.EncodeHelloObserved(s.mode, s.name, s.advertisedPeerCount(remote), pubKey, observed, candidates)
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}

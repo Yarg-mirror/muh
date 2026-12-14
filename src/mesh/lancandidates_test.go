@@ -194,13 +194,13 @@ func TestSharedLanEntriesOnlySamePublicIP(t *testing.T) {
 			pubC: {addrs: []netip.AddrPort{lanC, pubC}},
 		},
 	}
-	sameNet := srv.sharedLanEntries(lanTestUDP("203.0.113.99", 34568))
+	sameNet := srv.sharedLanEntries(lanTestUDP("203.0.113.7", 34569))
 	if len(sameNet) != 1 || sameNet[0].Addr.String() != pubB.String() ||
 		len(sameNet[0].Candidates) != 1 ||
 		sameNet[0].Candidates[0].String() != lanB.String() {
 		t.Fatalf("same public IP entries = %+v, want B with LAN candidate", sameNet)
 	}
-	otherNet := srv.sharedLanEntries(lanTestUDP("198.51.100.99", 34568))
+	otherNet := srv.sharedLanEntries(lanTestUDP("198.51.100.9", 34569))
 	if len(otherNet) != 1 || otherNet[0].Addr.String() != pubC.String() {
 		t.Fatalf("other public IP entries = %+v, want C only", otherNet)
 	}
@@ -227,35 +227,6 @@ func TestLearnPeerRejectsOwnFingerprint(t *testing.T) {
 	if exists {
 		t.Fatalf("own fingerprint created a peer entry")
 	}
-}
-
-func hostLanAddrForTest(t *testing.T) netip.Addr {
-	t.Helper()
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		t.Skipf("interfaces unavailable: %v", err)
-	}
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			ipNet, ok := addr.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			parsed, err := netip.ParseAddr(ipNet.IP.String())
-			if err == nil && parsed.Is4() && isRFC1918Addr(parsed) {
-				return parsed
-			}
-		}
-	}
-	t.Skip("no private LAN interface on test host")
-	return netip.Addr{}
 }
 
 func boundPortForTest(srv *Server) int {
@@ -297,7 +268,6 @@ func waitDirectoryForTest(t *testing.T, srv *Server, fingerprint identity.Finger
 // observed public IP), E relays B's LAN candidates in gossip, and
 // A then dials B over the LAN candidate instead of the public addr.
 func TestLanConnectViaEntryGossip(t *testing.T) {
-	lanIP := hostLanAddrForTest(t)
 	entry, err := New(0, "entry", ModeHeadless)
 	if err != nil {
 		t.Fatalf("New entry: %v", err)
@@ -319,7 +289,10 @@ func TestLanConnectViaEntryGossip(t *testing.T) {
 
 	bPort := boundPortForTest(nodeB)
 	bPublic := lanTestAddrPort("127.0.0.1", uint16(bPort))
-	bLan := netip.AddrPortFrom(lanIP, uint16(bPort))
+	if len(nodeB.lanCandidates) == 0 {
+		t.Skip("no private LAN candidate on test host")
+	}
+	bLan := nodeB.lanCandidates[0]
 	entryAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(boundPortForTest(entry)))
 	if err := nodeB.Connect(entryAddr); err != nil {
 		t.Fatalf("B connect entry: %v", err)
@@ -338,6 +311,11 @@ func TestLanConnectViaEntryGossip(t *testing.T) {
 		}
 	}
 	delete(nodeA.directory, bFingerprint)
+	// Simulate the hairpin case: the public dial never succeeded,
+	// so the plan still points at its LAN head.
+	if plan := nodeA.dialPlans[bPublic]; plan != nil {
+		plan.next = 0
+	}
 	nodeA.mu.Unlock()
 	if err := nodeA.connect(bPublic.String(), true); err != nil {
 		t.Fatalf("A reconnect B: %v", err)

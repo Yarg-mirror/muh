@@ -22,7 +22,26 @@ func (s *Server) sendPeers(remote *net.UDPAddr, ack bool) error {
 	if ack {
 		typ = envelope.PEERS_ACK
 	}
-	return s.sendPayload(remote, typ, payload)
+	if err := s.sendPayload(remote, typ, payload); err != nil {
+		return err
+	}
+	return s.sendPeerLanList(remote)
+}
+
+// sendPeerLanList shares LAN candidates for connected peers whose
+// public address matches the recipient's observed public address
+// (or who are already reachable over the LAN).
+func (s *Server) sendPeerLanList(remote *net.UDPAddr) error {
+	entries := s.sharedLanEntries(remote)
+	if len(entries) == 0 {
+		return nil
+	}
+	payload, err := envelope.EncodePeerListLan(
+		s.advertisedPeerCount(remote), entries)
+	if err != nil {
+		return fmt.Errorf("encode peer LAN list: %w", err)
+	}
+	return s.sendPayload(remote, envelope.PEERS_LAN, payload)
 }
 
 // sharedPeers returns connected peers, excluding remote, sorted by advertised

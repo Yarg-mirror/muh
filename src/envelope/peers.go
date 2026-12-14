@@ -12,6 +12,9 @@ import (
 // At 19 bytes per IPv6 record the payload stays well below BinaryMaxPayload.
 const MaxSharedPeers = 50
 
+// MaxPeerLanPayloadSize bounds a PEERS_LAN payload, LAN entries included.
+const MaxPeerLanPayloadSize = 1000
+
 const ipv6AddrSize = 16
 
 // Peer list payload: [total u16][listed u8][records...].
@@ -73,11 +76,160 @@ func encodePeerRecords(count uint16, records []peerRecord) []byte {
 	binary.BigEndian.PutUint16(out[0:2], count)
 	out[2] = byte(len(records))
 	for _, rec := range records {
-		out = append(out, rec.family)
-		out = binary.BigEndian.AppendUint16(out, uint16(rec.port))
-		out = append(out, rec.ip...)
+		out = append(out, encodePeerRecord(rec)...)
 	}
 	return out
+}
+
+func encodePeerRecord(rec peerRecord) []byte {
+	encoded := []byte{rec.family}
+	encoded = binary.BigEndian.AppendUint16(encoded, uint16(rec.port))
+	return append(encoded, rec.ip...)
+}
+
+func encodePackedPeerRecord(addr *net.UDPAddr) ([]byte, error) {
+	family, ip, err := peerIP(addr)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePeerPort(addr); err != nil {
+		return nil, err
+	}
+	return encodePeerRecord(peerRecord{family: family, ip: ip, port: addr.Port}), nil
+}
+
+// PeerLanEntry is one PEERS_LAN record: a peer's public address
+// plus its announced LAN candidates (possibly none).
+type PeerLanEntry struct {
+	Addr       *net.UDPAddr
+	Candidates []*net.UDPAddr
+}
+
+// EncodePeerListLan builds a PEERS_LAN payload: peer list header,
+// then per entry a public record, a candidate count and candidate
+// records in the same record format.
+func EncodePeerListLan(total int, entries []PeerLanEntry) ([]byte, error) {
+	out, err := peerLanHeader(total, entries)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		encoded, err := encodePeerLanEntry(entry)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, encoded...)
+	}
+	if len(out) > MaxPeerLanPayloadSize {
+		return nil, fmt.Errorf("peer LAN list payload too large: %d bytes", len(out))
+	}
+	return out, nil
+}
+
+func peerLanHeader(total int, entries []PeerLanEntry) ([]byte, error) {
+	count, err := peerCountToU16(total)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > MaxSharedPeers {
+		return nil, fmt.Errorf("peer LAN list exceeds %d entries", MaxSharedPeers)
+	}
+	out := make([]byte, peerListHeaderSize)
+	binary.BigEndian.PutUint16(out[0:2], count)
+	out[2] = byte(len(entries))
+	return out, nil
+}
+
+func encodePeerLanEntry(entry PeerLanEntry) ([]byte, error) {
+	if len(entry.Candidates) > MaxLanCandidates {
+		return nil, fmt.Errorf("peer LAN entry exceeds %d candidates", MaxLanCandidates)
+	}
+	encoded, err := encodePackedPeerRecord(entry.Addr)
+	if err != nil {
+		return nil, err
+	}
+	encoded = append(encoded, byte(len(entry.Candidates)))
+	for _, candidate := range entry.Candidates {
+		record, err := encodePackedPeerRecord(candidate)
+		if err != nil {
+			return nil, err
+		}
+		encoded = append(encoded, record...)
+	}
+	return encoded, nil
+}
+
+// DecodePeerListLan parses a PEERS_LAN payload.
+func DecodePeerListLan(payload []byte) (int, []PeerLanEntry, error) {
+	if !(len(payload) >= peerListHeaderSize) {
+		return 0, nil, fmt.Errorf("peer LAN list payload too short: %d bytes",
+			len(payload))
+	}
+	total := int(binary.BigEndian.Uint16(payload[0:2]))
+	listed := int(payload[2])
+	if listed > MaxSharedPeers {
+		return 0, nil, fmt.Errorf("peer LAN list exceeds %d entries",
+			MaxSharedPeers)
+	}
+	entries, rest, err := decodePeerLanEntries(
+		payload[peerListHeaderSize:], listed)
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(rest) != 0 {
+		return 0, nil, fmt.Errorf("peer LAN list has %d trailing bytes", len(rest))
+	}
+	return total, entries, nil
+}
+
+func decodePeerLanEntries(rest []byte, listed int) ([]PeerLanEntry, []byte, error) {
+	entries := make([]PeerLanEntry, 0, listed)
+	for range listed {
+		entry, consumed, err := decodePeerLanEntry(rest)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries = append(entries, entry)
+		rest = rest[consumed:]
+	}
+	return entries, rest, nil
+}
+
+func decodePeerLanEntry(rest []byte) (PeerLanEntry, int, error) {
+	publicAddr, consumed, err := decodePeerRecord(rest)
+	if err != nil {
+		return PeerLanEntry{}, 0, err
+	}
+	rest = rest[consumed:]
+	if len(rest) == 0 {
+		return PeerLanEntry{}, 0, errors.New("peer LAN entry truncated")
+	}
+	entry := PeerLanEntry{Addr: publicAddr}
+	candidates, used, err := decodeLanCandidates(rest)
+	if err != nil {
+		return PeerLanEntry{}, 0, err
+	}
+	entry.Candidates = candidates
+	return entry, consumed + used, nil
+}
+
+func decodeLanCandidates(rest []byte) ([]*net.UDPAddr, int, error) {
+	candCount := int(rest[0])
+	if candCount > MaxLanCandidates {
+		return nil, 0, fmt.Errorf("peer LAN entry exceeds %d candidates",
+			MaxLanCandidates)
+	}
+	candidates := make([]*net.UDPAddr, 0, candCount)
+	consumed := 1
+	for range candCount {
+		candidate, used, err := decodePeerRecord(rest[consumed:])
+		if err != nil {
+			return nil, 0, err
+		}
+		candidates = append(candidates, candidate)
+		consumed += used
+	}
+	return candidates, consumed, nil
 }
 
 // DecodePeerList parses a PEERS or PEERS_ACK payload.

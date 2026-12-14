@@ -78,6 +78,12 @@ func (s *Server) learnPeer(addr *net.UDPAddr, name string, mode NodeMode, peerCo
 	update := s.upsertPeer(addr, name, mode, peerCount, pubKey)
 	s.logPeerChange(update, name, mode, peerCount, addr)
 	s.publishPeerChange(update)
+	learned := update.outcome == peerOutcomeAdded ||
+		update.outcome == peerOutcomeUpdated
+	addrPort, addrOK := addrPortOf(addr)
+	if learned && addrOK {
+		s.noteDialSuccess(addrPort)
+	}
 	return update.outcome
 }
 
@@ -96,6 +102,12 @@ func validatePeerUpdate(addr *net.UDPAddr, name string, mode NodeMode) bool {
 }
 
 func (s *Server) upsertPeer(addr *net.UDPAddr, name string, mode NodeMode, peerCount int, pubKey []byte) peerUpdate {
+	if len(pubKey) == ed25519.PublicKeySize && s.identity != nil &&
+		helloFingerprint(pubKey) == helloFingerprint(s.identity.PublicKey()) {
+		log.Warn("rejected HELLO carrying own public key",
+			"remote", addr.String())
+		return peerUpdate{outcome: peerOutcomeRejectedInvalid}
+	}
 	peerCount = clampPeerCount(peerCount)
 	if !validatePeerUpdate(addr, name, mode) {
 		return peerUpdate{outcome: peerOutcomeRejectedInvalid}

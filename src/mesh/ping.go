@@ -86,8 +86,7 @@ func (s *Server) collectPendingPeerChecksLocked(now time.Time, checks *peerCheck
 			continue
 		}
 		if peer.helloRetries >= maxHelloRetries {
-			delete(s.peers, key)
-			checks.removedPending = append(checks.removedPending, key)
+			s.abandonPendingPeerLocked(key, peer, now, checks)
 			continue
 		}
 		peer.helloRetries++
@@ -128,9 +127,24 @@ func (s *Server) collectConnectedPeerLocked(now time.Time, interval time.Duratio
 	})
 }
 
-func (s *Server) dropExpiredPeerLocked(key netip.AddrPort, peer *peer, checks *peerChecks) {
+func (s *Server) abandonPendingPeerLocked(key netip.AddrPort, peer *peer,
+	now time.Time, checks *peerChecks,
+) {
+	if next := s.advanceDialPlanLocked(key, peer, now); next != nil {
+		checks.hellos = append(checks.hellos, next)
+		return
+	}
 	delete(s.peers, key)
+	checks.removedPending = append(checks.removedPending, key)
+}
+
+func (s *Server) dropExpiredPeerLocked(key netip.AddrPort, peer *peer, checks *peerChecks) {
 	s.unindexPeerLocked(key, peer)
+	if next := s.advanceDialPlanLocked(key, peer, time.Now()); next != nil {
+		checks.hellos = append(checks.hellos, next)
+		return
+	}
+	delete(s.peers, key)
 	checks.removed = append(checks.removed, peer.addr)
 }
 

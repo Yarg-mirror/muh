@@ -27,6 +27,7 @@ const (
 	CONTACT_OFFER_ACK                     // mutual-acceptation acknowledgement (nonce, pubkey)
 	SEARCH_PEER                           // fingerprint lookup request
 	SEARCH_PEER_ACK                       // fingerprint lookup response
+	PEERS_LAN                             // peer list with LAN candidates
 )
 
 var envelopeTypeNames = [...]string{
@@ -44,11 +45,12 @@ var envelopeTypeNames = [...]string{
 	CONTACT_OFFER_ACK: "CONTACT_OFFER_ACK",
 	SEARCH_PEER:       "SEARCH_PEER",
 	SEARCH_PEER_ACK:   "SEARCH_PEER_ACK",
+	PEERS_LAN:         "PEERS_LAN",
 }
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	if typ < HELLO || typ > SEARCH_PEER_ACK {
+	if typ < HELLO || typ > PEERS_LAN {
 		return "UNKNOWN"
 	}
 	return envelopeTypeNames[typ]

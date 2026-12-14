@@ -42,7 +42,7 @@ func listenUDP(port int) (*net.UDPConn, error) {
 }
 
 func newServerState(port int, conn *net.UDPConn, name string, mode NodeMode, id *identity.Identity) *Server {
-	return &Server{
+	srv := &Server{
 		Port:      port,
 		Conn:      conn,
 		peers:     make(map[netip.AddrPort]*peer),
@@ -55,6 +55,9 @@ func newServerState(port int, conn *net.UDPConn, name string, mode NodeMode, id 
 		identity:  id,
 		jitterMax: defaultPingJitterMax,
 	}
+	listenPort := uint16(conn.LocalAddr().(*net.UDPAddr).Port)
+	srv.lanCandidates = collectLanCandidates(listenPort)
+	return srv
 }
 
 // SetIdentity remplace l'identité éphémère de New par l'identité durable.
@@ -80,7 +83,7 @@ func (s *Server) connect(endpoint string, fromGossip bool) error {
 		return fmt.Errorf("%w: cannot connect to self", ErrInvalidPeerAddress)
 	}
 
-	target, known, err := s.registerPeer(addr)
+	target, known, err := s.registerPeer(s.plannedDialAddr(addr))
 	if err != nil {
 		return err
 	}
