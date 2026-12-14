@@ -305,6 +305,7 @@ func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	}
 	nextAddr := plan.addrs[nextIndex]
 	plan.next = nextIndex
+	s.unindexPeerLocked(key, oldPeer)
 	delete(s.peers, key)
 	return s.insertFallbackPeerLocked(nextAddr, oldPeer, now)
 }

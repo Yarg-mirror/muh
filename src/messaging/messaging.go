@@ -117,8 +117,7 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 	addr, present := s.mesh.RemoteByFingerprint(text)
 	if !present {
 		s.mesh.SearchFingerprint(text)
-		s.recordFailedSend(text, fingerprint, msg)
-		return fmt.Errorf("%w: %w", ErrRecordedOffline, mesh.ErrPeerNotFound)
+		return s.recordOfflineSend(text, fingerprint, msg)
 	}
 	env, data, err := s.encodeFingerprintMessage(addr, text, fingerprint, msg)
 	if err != nil {
@@ -212,25 +211,41 @@ func (s *Service) peerRejected(remote *net.UDPAddr, reason uint8) {
 // shows it immediately instead of a pending row that can never resolve.
 // The stored raw is signed (no remote endpoint: MSG carries none) so
 // the revival resend at the next handshake passes verification.
-func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint, msg string) {
+func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint, msg string) error {
 	env := s.buildMessageEnvelope(text, msg, s.nextSeq(text))
 	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
 		env.SenderID = ownFingerprint
 	}
 	env.RecipientID = fingerprint
+	raw, stored, err := s.encodeUndeliverable(env)
+	if err != nil {
+		return err
+	}
+	if err := s.recordIfChat(s.mesh.Name(), text, msg, stored.Checksum.Hex(),
+		env.Timestamp.Format(time.RFC3339Nano), raw); err != nil {
+		return fmt.Errorf("record undeliverable message: %w", err)
+	}
+	s.markFailed(stored.Checksum.Hex())
+	return nil
+}
+
+func (s *Service) encodeUndeliverable(env *envelope.Envelope) ([]byte, *envelope.Envelope, error) {
 	raw, err := s.mesh.EncodeEnvelope(nil, env)
 	if err != nil {
-		log.Error("failed to encode undeliverable message", "error", err)
-		return
+		return nil, nil, fmt.Errorf("encode undeliverable message: %w", err)
 	}
 	stored, err := mesh.DecodeEnvelope(raw)
 	if err != nil {
-		log.Error("failed to decode undeliverable message", "error", err)
-		return
+		return nil, nil, fmt.Errorf("decode undeliverable message: %w", err)
 	}
-	s.recordIfChat(s.mesh.Name(), text, msg, stored.Checksum.Hex(),
-		env.Timestamp.Format(time.RFC3339Nano), raw)
-	s.markFailed(stored.Checksum.Hex())
+	return raw, stored, nil
+}
+
+func (s *Service) recordOfflineSend(text string, fingerprint identity.Fingerprint, msg string) error {
+	if err := s.recordFailedSend(text, fingerprint, msg); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrRecordedOffline, mesh.ErrPeerNotFound)
 }
 
 // parseFingerprint decodes a 32-hex-character key fingerprint.
@@ -292,18 +307,19 @@ func (s *Service) failStoredMessage(checksum string) bool {
 	return changed
 }
 
-func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {
+func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) error {
 	if !s.hasStore() {
-		return
+		return nil
 	}
 	stored, inserted, err := s.store.Record(
 		sender, recipient, message, checksum, sentAt, raw)
 	if err != nil {
-		return // store already logged the failure
+		return err // callers that promise storage must propagate
 	}
 	if inserted {
 		s.mesh.Publish(mesh.EventMessage, stored)
 	}
+	return nil
 }
 
 // resendPending replays undelivered outgoing messages after a handshake.
@@ -380,11 +396,18 @@ func (s *Service) validatePendingEnvelope(raw []byte, checksum string) error {
 	if err != nil {
 		return fmt.Errorf("decode envelope: %w", err)
 	}
+	return validateDecodedPending(env, raw, checksum)
+}
+
+func validateDecodedPending(env *envelope.Envelope, raw []byte, checksum string) error {
 	if env.Type != envelope.MSG || env.Checksum.Hex() != checksum {
 		return fmt.Errorf("envelope type or checksum mismatch")
 	}
 	if err := env.ValidateBinary(); err != nil {
 		return fmt.Errorf("binary validation: %w", err)
+	}
+	if env.Flags&envelope.FlagsSigned == 0 {
+		return fmt.Errorf("envelope is not signed")
 	}
 	if len(raw) > mesh.MaxMessageSize {
 		return fmt.Errorf("envelope exceeds max size: %d > %d", len(raw), mesh.MaxMessageSize)

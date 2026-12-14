@@ -105,7 +105,12 @@ func validPendingMessage(t *testing.T) store.Message {
 	env := envelope.New(envelope.MSG)
 	env.Payload = []byte("pending hello")
 	env.SenderID = envelope.Fingerprint("127.0.0.1:9301")
-	raw, err := env.MarshalBinary()
+	signer, err := mesh.New(0, "signer", mesh.ModeNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer signer.Close()
+	raw, err := signer.EncodeEnvelope(nil, env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,9 +192,14 @@ func TestValidatePendingEnvelopeTable(t *testing.T) {
 		})
 	}
 	t.Run("tampered payload fails binary validation", func(t *testing.T) {
-		raw := append([]byte(nil), valid.RawEnvelope...)
+		env := envelope.New(envelope.MSG)
+		env.Payload = []byte("pending hello")
+		raw, err := env.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
 		raw[len(raw)-1] ^= 0xFF
-		if err := service.validatePendingEnvelope(raw, valid.Checksum); err == nil ||
+		if err := service.validatePendingEnvelope(raw, env.Checksum.Hex()); err == nil ||
 			!strings.Contains(err.Error(), "binary validation") {
 			t.Fatalf("error = %v, want binary validation failure", err)
 		}
