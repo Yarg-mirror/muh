@@ -204,15 +204,17 @@ func (s *Service) peerRejected(remote *net.UDPAddr, reason uint8) {
 
 // recordFailedSend stores an undeliverable message as failed so the UI
 // shows it immediately instead of a pending row that can never resolve.
+// The stored raw is signed (no remote endpoint: MSG carries none) so
+// the revival resend at the next handshake passes verification.
 func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint, msg string) {
 	env := s.buildMessageEnvelope(text, msg, s.nextSeq(text))
 	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
 		env.SenderID = ownFingerprint
 	}
 	env.RecipientID = fingerprint
-	raw, err := env.MarshalBinary()
+	raw, err := s.mesh.EncodeEnvelope(nil, env)
 	if err != nil {
-		log.Error("failed to marshal undeliverable message", "error", err)
+		log.Error("failed to encode undeliverable message", "error", err)
 		return
 	}
 	stored, err := mesh.DecodeEnvelope(raw)
