@@ -180,6 +180,40 @@ func TestContactRefusedReofferWithNewNonceReprompts(t *testing.T) {
 	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
 }
 
+// TestRefusedOfferRejectsAndPeerDropsOutgoing pins the bounded
+// refusal signal: a resent offer carrying the refused nonce draws
+// one REJECT, and the requester silently drops its outgoing row.
+func TestRefusedOfferRejectsAndPeerDropsOutgoing(t *testing.T) {
+	pair := newContactPair(t, mesh.ModeNode)
+	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice propose: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
+	if err := pair.bob.RefuseContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("bob refuse: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice re-propose: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, found, err := pair.aliceStore.GetContact(pair.bobIDHex)
+		if err != nil {
+			t.Fatalf("alice contact lookup: %v", err)
+		}
+		if !found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("alice outgoing row still present after refused reject")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
+}
+
 func TestUnrefuseContactDeletesRefusedRow(t *testing.T) {
 	pair := newContactPair(t, mesh.ModeNode)
 	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")

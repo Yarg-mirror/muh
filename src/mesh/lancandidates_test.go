@@ -20,6 +20,20 @@ func lanTestUDP(ip string, port int) *net.UDPAddr {
 	return &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 }
 
+func TestOwnLanCandidatesOverrideAndDynamic(t *testing.T) {
+	override := []netip.AddrPort{lanTestAddrPort("192.168.1.20", 34568)}
+	srv := &Server{lanCandidates: override}
+	if got := srv.ownLanCandidates(); len(got) != 1 || got[0] != override[0] {
+		t.Fatalf("override candidates = %v, want %v", got, override)
+	}
+	dynamic := &Server{Port: 34568}
+	for _, candidate := range dynamic.ownLanCandidates() {
+		if !isRFC1918Addr(candidate.Addr()) || candidate.Port() != 34568 {
+			t.Fatalf("dynamic candidate %v violates filter or port", candidate)
+		}
+	}
+}
+
 func TestLanCandidatesFromAddrsFiltersAndCaps(t *testing.T) {
 	addrs := []netip.Addr{
 		netip.MustParseAddr("127.0.0.1"),
@@ -357,10 +371,11 @@ func TestLanConnectViaEntryGossip(t *testing.T) {
 
 	bPort := boundPortForTest(nodeB)
 	bPublic := lanTestAddrPort("127.0.0.1", uint16(bPort))
-	if len(nodeB.lanCandidates) == 0 {
+	nodeBCandidates := nodeB.ownLanCandidates()
+	if len(nodeBCandidates) == 0 {
 		t.Skip("no private LAN candidate on test host")
 	}
-	bLan := nodeB.lanCandidates[0]
+	bLan := nodeBCandidates[0]
 	entryAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(boundPortForTest(entry)))
 	if err := nodeB.Connect(entryAddr); err != nil {
 		t.Fatalf("B connect entry: %v", err)
