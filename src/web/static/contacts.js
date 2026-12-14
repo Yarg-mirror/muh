@@ -84,19 +84,28 @@ function renderContact(contact) {
   meta.className = 'compose-target';
   meta.textContent = contact.id + ' · ' + contactStateLabel(contact.state);
   entry.appendChild(meta);
+  appendContactAction(entry, contact);
+  return entry;
+}
+
+function appendContactAction(entry, contact) {
   if (contact.state === 'refused') {
     entry.appendChild(makeActionButton('unrefuse',
       t('contacts.unrefuse', 'Cancel refusal'), contact.id));
-    return entry;
+    return;
   }
-  if (contact.state === 'incoming') {
-    entry.appendChild(makeActionButton('accept', t('chat.accept_contact', 'Accept'), contact.id));
-    entry.appendChild(makeActionButton('refuse', t('chat.refuse_contact', 'Refuse'), contact.id));
-    const box = document.createElement('div');
-    entry.appendChild(box);
-    loadDemandes(contact, box);
+  appendIncomingAction(entry, contact);
+}
+
+function appendIncomingAction(entry, contact) {
+  if (contact.state !== 'incoming') {
+    return;
   }
-  return entry;
+  entry.appendChild(makeActionButton('accept', t('chat.accept_contact', 'Accept'), contact.id));
+  entry.appendChild(makeActionButton('refuse', t('chat.refuse_contact', 'Refuse'), contact.id));
+  const box = document.createElement('div');
+  entry.appendChild(box);
+  loadDemandes(contact, box);
 }
 function renderContacts(contacts) {
   const list = document.getElementById('contacts-list');

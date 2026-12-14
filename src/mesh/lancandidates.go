@@ -318,6 +318,17 @@ func (s *Server) noteDialSuccess(addr netip.AddrPort) {
 // or the one after the failing address when they coincide (an
 // entry dialed by plain gossip sits on the public tail while the
 // LAN head is still untried).
+func nextDialIndex(plan *dialPlan, index int) (int, bool) {
+	nextIndex := plan.next
+	if nextIndex == index {
+		nextIndex++
+	}
+	if nextIndex >= len(plan.addrs) {
+		return 0, false
+	}
+	return nextIndex, true
+}
+
 func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	now time.Time,
 ) *net.UDPAddr {
@@ -325,11 +336,8 @@ func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	if !ok {
 		return nil
 	}
-	nextIndex := plan.next
-	if nextIndex == index {
-		nextIndex++
-	}
-	if nextIndex >= len(plan.addrs) {
+	nextIndex, hasNext := nextDialIndex(plan, index)
+	if !hasNext {
 		delete(s.dialPlans, publicAddr)
 		return nil
 	}

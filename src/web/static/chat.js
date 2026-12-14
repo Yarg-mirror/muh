@@ -1015,6 +1015,15 @@ function markMessageSent(state, peer, address, queued) {
   showChatStatus(state.elements.statusElement, text, 'status ok');
 }
 
+async function postChatMessage(target, message) {
+  const response = await postJSON('/api/v1/message', {
+    address: target.address, message });
+  const result = await response.json().catch(function () {
+    return {};
+  });
+  return result.status === 'queued';
+}
+
 async function onSendSubmit(state, event) {
   event.preventDefault();
   const target = sendTarget(state);
@@ -1023,13 +1032,8 @@ async function onSendSubmit(state, event) {
   if (!message) return;
   if (!checkChatMessageSize(state)) return;
   try {
-    const response = await postJSON('/api/v1/message', {
-      address: target.address, message });
-    const result = await response.json().catch(function () {
-      return {};
-    });
-    markMessageSent(state, target.peer, target.address,
-      result.status === 'queued');
+    const queued = await postChatMessage(target, message);
+    markMessageSent(state, target.peer, target.address, queued);
     if (!state.stream.isOpen()) {
       await loadMessages(state);
     }
