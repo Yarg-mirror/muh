@@ -299,6 +299,7 @@ func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt stri
 }
 
 // resendPending replays undelivered outgoing messages after a handshake.
+// Retry-exhausted messages to the same peer revive and replay too.
 func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 	if !s.hasStore() || fingerprint == "" {
 		return
@@ -315,6 +316,42 @@ func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 	}
 	for _, message := range pending {
 		s.resendOne(remote, message)
+	}
+	s.reviveFailed(remote, fingerprint)
+}
+
+// reviveFailed re-queues this peer's retry-exhausted outgoing
+// messages and replays them like pending ones. The receiver
+// dedups by checksum and re-acks, terminating retries for good.
+func (s *Service) reviveFailed(remote *net.UDPAddr, fingerprint string) {
+	failed, err := s.store.FailedOutgoingTo(fingerprint)
+	if err != nil {
+		log.Error("failed to list failed messages", "remote", remote.String(),
+			"error", err)
+		return
+	}
+	for _, message := range failed {
+		s.reviveOne(remote, message)
+	}
+}
+
+func (s *Service) reviveOne(remote *net.UDPAddr, message store.Message) {
+	if err := s.validatePendingEnvelope(message.RawEnvelope, message.Checksum); err != nil {
+		log.Warn("failed message not revivable", "remote", remote.String(),
+			"checksum", message.Checksum, "error", err)
+		return
+	}
+	changed, err := s.store.Revive(message.Checksum)
+	if err != nil {
+		log.Error("failed to revive message", "remote", remote.String(),
+			"checksum", message.Checksum, "error", err)
+		return
+	}
+	if !changed {
+		return
+	}
+	if err := s.resendValidatedEnvelope(remote, message.Checksum, message.RawEnvelope); err != nil {
+		return
 	}
 }
 

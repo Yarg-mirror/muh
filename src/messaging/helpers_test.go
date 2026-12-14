@@ -243,6 +243,14 @@ func (f *fakeStore) Pending(_ string) ([]store.Message, error) {
 	return f.pending, f.pendingErr
 }
 
+func (f *fakeStore) FailedOutgoingTo(_ string) ([]store.Message, error) {
+	return nil, nil
+}
+
+func (f *fakeStore) Revive(_ string) (bool, error) {
+	return false, nil
+}
+
 // fakeSink captures published events.
 type fakeSink struct{ events []mesh.Event }
 
@@ -293,6 +301,14 @@ func (r *recordingStore) Fail(string) (bool, error) { return true, nil }
 
 func (r *recordingStore) Pending(_ string) ([]store.Message, error) {
 	return nil, nil
+}
+
+func (r *recordingStore) FailedOutgoingTo(_ string) ([]store.Message, error) {
+	return nil, nil
+}
+
+func (r *recordingStore) Revive(_ string) (bool, error) {
+	return false, nil
 }
 
 func (r *recordingStore) snapshot() []string {

@@ -50,6 +50,8 @@ type Store interface {
 	Deliver(checksum string) error
 	Fail(checksum string) (bool, error)
 	Pending(recipientID string) ([]store.Message, error)
+	FailedOutgoingTo(recipientID string) ([]store.Message, error)
+	Revive(checksum string) (bool, error)
 }
 
 // ContactStore is the contact persistence used by the offer exchange.

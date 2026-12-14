@@ -60,3 +60,26 @@ func (s *Store) Pending(recipientID string) ([]Message, error) {
 	}
 	return out, nil
 }
+
+// FailedOutgoingTo returns retry-exhausted outgoing messages for a
+// recipient key fingerprint. Incoming rows carry the node's own
+// fingerprint as recipient, so the recipient filter selects only
+// outgoing rows. They revive at the next handshake with the peer.
+func (s *Store) FailedOutgoingTo(recipientID string) ([]Message, error) {
+	const query = `SELECT ` + messageColumns + `
+		FROM message
+		WHERE status = 'failed' AND checksum != '' AND recipient_id = ?
+		ORDER BY received_at ASC, id ASC`
+	rows, err := s.db.Query(query, recipientID)
+	if err != nil {
+		return nil, log.Fail("query failed outgoing messages", err,
+			"recipient_id", recipientID)
+	}
+	defer rows.Close()
+
+	out, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
