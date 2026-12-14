@@ -1,6 +1,8 @@
 package mesh
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"net"
 	"net/netip"
 	"strconv"
@@ -177,6 +179,40 @@ func TestPendingExhaustionFallsBackToUntriedLanHead(t *testing.T) {
 	}
 	if plan := srv.dialPlans[publicAddr]; plan == nil || plan.next != 0 {
 		t.Fatalf("plan = %+v, want next=0 kept", plan)
+	}
+}
+
+// TestPendingAbandonUnindexesDirectory pins the directory
+// cleanup on plan advance: a stale fingerprint mapping would
+// block SEARCH_PEER and misroute fingerprint sends.
+func TestPendingAbandonUnindexesDirectory(t *testing.T) {
+	dead := lanTestAddrPort("192.168.1.20", 34568)
+	good := lanTestAddrPort("203.0.113.7", 34568)
+	pubKey := ed25519.PublicKey(bytes.Repeat([]byte{3}, ed25519.PublicKeySize))
+	fingerprint := identity.FingerprintOf(pubKey)
+	now := time.Now()
+	srv := &Server{
+		peers: map[netip.AddrPort]*peer{
+			dead: {
+				addr:         lanTestUDP("192.168.1.20", 34568),
+				pubKey:       pubKey,
+				helloRetries: maxHelloRetries,
+				lastActivity: now.Add(-time.Hour),
+			},
+		},
+		directory: map[identity.Fingerprint]netip.AddrPort{
+			fingerprint: dead,
+		},
+		dialPlans: map[netip.AddrPort]*dialPlan{
+			good: {addrs: []netip.AddrPort{dead, good}, next: 0},
+		},
+	}
+	checks := srv.collectPeerChecks(now, 25*time.Second)
+	if len(checks.hellos) != 1 || checks.hellos[0].String() != good.String() {
+		t.Fatalf("hellos = %v, want advance to %v", checks.hellos, good)
+	}
+	if _, exists := srv.directory[fingerprint]; exists {
+		t.Fatalf("directory still maps abandoned peer fingerprint")
 	}
 }
 

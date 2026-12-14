@@ -214,10 +214,14 @@ type fakeStore struct {
 	deliverErr   error
 	pending      []store.Message
 	pendingErr   error
+	recordErr    error
 	recordedRaws [][]byte
 }
 
 func (f *fakeStore) Record(_, _, _, _, _ string, raw []byte) (store.Message, bool, error) {
+	if f.recordErr != nil {
+		return store.Message{}, false, f.recordErr
+	}
 	f.recordedRaws = append(f.recordedRaws, raw)
 	return store.Message{}, true, nil
 }
