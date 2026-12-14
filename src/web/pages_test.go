@@ -349,7 +349,7 @@ func TestWebStaticAssetsServedNoCache(t *testing.T) {
 			t.Fatalf("%s status=%d, want 200", path, rec.Code)
 		}
 		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
-			t.Fatalf("%s Cache-Control=%q, want no-cache (testing convenience, see UPDATE.md note)", path, got)
+			t.Fatalf("%s Cache-Control=%q, want no-cache (testing convenience, see CACHE_ASSETS_PRODUCTION proposition)", path, got)
 		}
 	}
 }
