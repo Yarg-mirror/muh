@@ -208,15 +208,17 @@ func waitPeerInfo(t *testing.T, meshSrv *mesh.Server, name string) mesh.PeerInfo
 
 // fakeStore is a scripted Store for delivery branch tests.
 type fakeStore struct {
-	failErr     error
-	failChanged bool
-	failCalls   int
-	deliverErr  error
-	pending     []store.Message
-	pendingErr  error
+	failErr      error
+	failChanged  bool
+	failCalls    int
+	deliverErr   error
+	pending      []store.Message
+	pendingErr   error
+	recordedRaws [][]byte
 }
 
-func (f *fakeStore) Record(_, _, _, _, _ string, _ []byte) (store.Message, bool, error) {
+func (f *fakeStore) Record(_, _, _, _, _ string, raw []byte) (store.Message, bool, error) {
+	f.recordedRaws = append(f.recordedRaws, raw)
 	return store.Message{}, true, nil
 }
 
