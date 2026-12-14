@@ -153,8 +153,8 @@ func (s *Server) insertNewPeerLocked(key netip.AddrPort, addr *net.UDPAddr) {
 
 func (s *Server) Close() error {
 	s.serveMu.Lock()
-	s.closed = true
-	serving := s.serving
+	serving := s.lifecycle == lifecycleServing
+	s.lifecycle = lifecycleClosed
 	s.serveMu.Unlock()
 
 	s.goodbyeOnce.Do(s.sendGoodbyes)

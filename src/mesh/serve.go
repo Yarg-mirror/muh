@@ -14,10 +14,10 @@ import (
 func (s *Server) beginServing() bool {
 	s.serveMu.Lock()
 	defer s.serveMu.Unlock()
-	if s.closed || s.serving {
+	if s.lifecycle != lifecycleNew {
 		return false
 	}
-	s.serving = true
+	s.lifecycle = lifecycleServing
 	return true
 }
 

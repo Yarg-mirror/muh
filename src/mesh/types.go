@@ -53,6 +53,16 @@ type peer struct {
 	rtt          time.Duration
 }
 
+// serverLifecycle is the Serve/Close state machine; zero is new:
+// Serve runs at most once, Close is terminal.
+type serverLifecycle int
+
+const (
+	lifecycleNew serverLifecycle = iota
+	lifecycleServing
+	lifecycleClosed
+)
+
 type Server struct {
 	Port  int
 	Conn  udpSocket
@@ -71,8 +81,7 @@ type Server struct {
 	pingWG         sync.WaitGroup
 	serveMu        sync.Mutex
 	serveDone      chan struct{}
-	closed         bool
-	serving        bool
+	lifecycle      serverLifecycle
 	name           string
 	mode           NodeMode
 	identity       *identity.Identity

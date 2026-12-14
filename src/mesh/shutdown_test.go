@@ -34,7 +34,7 @@ func waitServing(t *testing.T, srv *Server) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		srv.serveMu.Lock()
-		serving := srv.serving
+		serving := srv.lifecycle == lifecycleServing
 		srv.serveMu.Unlock()
 		if serving {
 			return
