@@ -37,12 +37,29 @@ func recordScanResult(err error, sender, recipient, checksum string) (handled bo
 	return false, nil
 }
 
+// messageInsert is one message row to insert; grouping the fields
+// keeps the same-typed strings order-proof at call sites.
+type messageInsert struct {
+	sender      string
+	recipient   string
+	message     string
+	checksum    string
+	sentAt      string
+	rawEnvelope []byte
+	senderID    string
+	recipientID string
+	limbo       bool
+}
+
 // Record inserts an outgoing chat message; a non-empty checksum is unique
 // and a duplicate is ignored (inserted=false).
 func (s *Store) Record(sender, recipient, message, checksum, sentAt string, raw []byte) (Message, bool, error) {
 	senderID, recipientID := envelopeIDs(raw)
-	return s.insertMessage(sender, recipient, message, checksum, sentAt, raw,
-		senderID, recipientID, false)
+	return s.insertMessage(messageInsert{
+		sender: sender, recipient: recipient, message: message,
+		checksum: checksum, sentAt: sentAt, rawEnvelope: raw,
+		senderID: senderID, recipientID: recipientID,
+	})
 }
 
 // IncomingMessage is a received MSG whose sender and recipient key
@@ -62,14 +79,18 @@ type IncomingMessage struct {
 
 // RecordIncoming inserts a received MSG with its authenticated key IDs.
 func (s *Store) RecordIncoming(incoming IncomingMessage) (Message, bool, error) {
-	return s.insertMessage(incoming.Sender, incoming.Recipient, incoming.Message,
-		incoming.Checksum, incoming.SentAt, incoming.RawEnvelope,
-		incoming.SenderID, incoming.RecipientID, incoming.Limbo)
+	return s.insertMessage(messageInsert{
+		sender: incoming.Sender, recipient: incoming.Recipient,
+		message: incoming.Message, checksum: incoming.Checksum,
+		sentAt: incoming.SentAt, rawEnvelope: incoming.RawEnvelope,
+		senderID: incoming.SenderID, recipientID: incoming.RecipientID,
+		limbo: incoming.Limbo,
+	})
 }
 
 // insertMessage inserts one row; a non-empty checksum is unique and a
 // duplicate is ignored (inserted=false).
-func (s *Store) insertMessage(sender, recipient, message, checksum, sentAt string, raw []byte, senderID, recipientID string, limbo bool) (Message, bool, error) {
+func (s *Store) insertMessage(insert messageInsert) (Message, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
@@ -78,13 +99,16 @@ func (s *Store) insertMessage(sender, recipient, message, checksum, sentAt strin
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
 		RETURNING ` + messageColumns
-	m, err := scanMessage(s.db.QueryRow(query, timestamp(), sentAt, sender, recipient, message, raw,
-		checksum, envelopeSeq(raw), senderID, recipientID, insertStatus(limbo),
-		checksum, checksum))
-	if handled, resultErr := recordScanResult(err, sender, recipient, checksum); handled {
+	m, err := scanMessage(s.db.QueryRow(query, timestamp(), insert.sentAt,
+		insert.sender, insert.recipient, insert.message, insert.rawEnvelope,
+		insert.checksum, envelopeSeq(insert.rawEnvelope), insert.senderID,
+		insert.recipientID, insertStatus(insert.limbo),
+		insert.checksum, insert.checksum))
+	if handled, resultErr := recordScanResult(err, insert.sender,
+		insert.recipient, insert.checksum); handled {
 		return Message{}, false, resultErr
 	}
-	log.Debug("message recorded", "sender", sender,
-		"recipient", recipient, "checksum", checksum)
+	log.Debug("message recorded", "sender", insert.sender,
+		"recipient", insert.recipient, "checksum", insert.checksum)
 	return m, true, nil
 }
