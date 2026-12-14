@@ -255,8 +255,12 @@ et fiabilité :
 [`doc/PROTOCOL.md`](doc/PROTOCOL.md).
 
 ```text
-src/main.go        point d’entrée, démarrage et arrêt propre
-src/config.go      analyse des options en ligne de commande
+src/main.go        point d'entrée (config, journal, lancement)
+src/startup.go     assemblage des services et démarrage
+src/shutdown.go    arrêt propre sur signal
+src/endpoints.go   endpoints UDP initiaux et UPnP
+src/services.go    services messagerie, web et bootstrap
+src/config/        analyse des options (flags, env, JSON)
 src/envelope/      format binaire et codecs d’enveloppes
 src/identity/      paire de clés Ed25519 du nœud
 src/mesh/          maillage UDP : handshake, vivacité, pairs, endpoint
