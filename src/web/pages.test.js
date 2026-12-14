@@ -880,6 +880,32 @@ async function testChatPage() {
   assert.ok(env.intervals.length >= 1);
   assert.ok(env.intervals.some((record) => record.delay === 60000));
 }
+async function testChatOfflineQueuedSend() {
+  const built = buildChatEnv();
+  const env = built.env;
+  const els = built.els;
+  env.route('/api/v1/peers', { body: [
+    { id: 'fp-carol', address: '127.0.0.1:3457', name: 'carol', mode: 'person', peer_count: 0, latency: '' },
+  ] });
+  loadPage(env, 'chat.js', []);
+  await flush();
+  const bobButton = peerButton(els, 'fp-bob');
+  assert.ok(bobButton);
+  await bobButton.click();
+  els.messageInput.value = 'hello offline';
+  await els.messageInput.dispatch('input');
+  assert.strictEqual(els.sendButton.disabled, false);
+  env.route('/api/v1/message', { body: { status: 'queued' } });
+  await els.sendForm.dispatch('submit');
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/message').length, 1);
+  assert.deepStrictEqual(
+    JSON.parse(env.callsTo('/api/v1/message')[0].options.body),
+    { address: 'fp-bob', message: 'hello offline' });
+  assert.strictEqual(els.status.textContent,
+    'Message queued for bob — will be sent when they reconnect.');
+  assert.strictEqual(els.messageInput.value, '');
+}
 async function testChatPageGuard() {
   const env = makeEnv();
   loadPage(env, 'chat.js', []);
@@ -899,6 +925,7 @@ async function testChatPageGuard() {
   await testLogsPageErrors();
   await testLogsPageUnsupported();
   await testChatPage();
+  await testChatOfflineQueuedSend();
   await testChatPageGuard();
   console.log('pages.test.js: all page suites (0a+0b+0c+0d) passed');
 })();

@@ -1,6 +1,8 @@
 package messaging
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"net"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
@@ -82,5 +85,37 @@ func TestSendToUnknownFingerprintStoresFailedRow(t *testing.T) {
 	}
 	if msgs[0].Status != store.StatusFailed || msgs[0].RecipientID != unknown {
 		t.Fatalf("failed row = %+v, want failed with recipient_id %s", msgs[0], unknown)
+	}
+}
+
+// TestSendByFingerprintOfflineRecordsQueued covers an accepted
+// contact absent from the mesh directory: the send records a
+// failed row for revival and reports ErrRecordedOffline, which
+// the web layer maps to a queued response instead of an error.
+func TestSendByFingerprintOfflineRecordsQueued(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	alphaMesh, alpha := newServiceNode(t, "alpha", alphaStore)
+	go alphaMesh.Serve()
+	defer alphaMesh.Close()
+
+	bravoFingerprint := identity.FingerprintOf(
+		ed25519.PublicKey(bytes.Repeat([]byte{9}, ed25519.PublicKeySize)))
+	seedContact(t, alphaStore, bravoFingerprint.Hex(), "accepted")
+
+	err = alpha.SendMsg(bravoFingerprint.Hex(), "queued while offline")
+	if !errors.Is(err, ErrRecordedOffline) {
+		t.Fatalf("SendMsg offline = %v, want ErrRecordedOffline", err)
+	}
+	msgs, err := alphaStore.Messages(0, 0)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("messages = %v err=%v, want one failed row", msgs, err)
+	}
+	if msgs[0].Status != store.StatusFailed ||
+		msgs[0].RecipientID != bravoFingerprint.Hex() {
+		t.Fatalf("queued row = %+v, want failed for offline contact", msgs[0])
 	}
 }

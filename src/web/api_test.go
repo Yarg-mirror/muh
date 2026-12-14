@@ -18,6 +18,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/messaging"
 	"github.com/Yarg-mirror/muh/src/store"
 	"github.com/Yarg-mirror/muh/src/web"
 )
@@ -635,5 +636,63 @@ func TestWebAPILimboMessagesByContact(t *testing.T) {
 	}
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("unknown limbo-messages body = %q, want []", rec.Body.String())
+	}
+}
+
+type queuedOfflineSender struct{ recordingSender }
+
+func (queuedOfflineSender) SendMsg(string, string) error {
+	return fmt.Errorf("offline: %w", messaging.ErrRecordedOffline)
+}
+
+type peerNotFoundSender struct{ recordingSender }
+
+func (peerNotFoundSender) SendMsg(string, string) error {
+	return mesh.ErrPeerNotFound
+}
+
+func newMessageServers(t *testing.T) (*http.Server, *http.Server, *store.Store) {
+	t.Helper()
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	logs := log.NewStore(log.HistorySize)
+	broker := web.NewBroker()
+	t.Cleanup(broker.Close)
+	queued := &queuedOfflineSender{}
+	queuedServer := web.New("localhost:8080", queued, queued, messageStore,
+		messageStore, fullPeers{}, logs, broker, "test", false)
+	notFound := &peerNotFoundSender{}
+	notFoundServer := web.New("localhost:8080", notFound, notFound,
+		messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	return queuedServer, notFoundServer, messageStore
+}
+
+func TestWebAPISendMessageQueuedOffline(t *testing.T) {
+	queuedServer, notFoundServer, messageStore := newMessageServers(t)
+	defer messageStore.Close()
+	body := `{"address":"00112233445566778899aabbccddeeff","message":"hi"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/message",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	queuedServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queued send status: got %d, want 200 (%s)",
+			rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"status":"queued"`) {
+		t.Fatalf("queued send body = %q, want queued status", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/message",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	notFoundServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("not-found send status: got %d, want 404 (%s)",
+			rec.Code, rec.Body.String())
 	}
 }
