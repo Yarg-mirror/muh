@@ -137,7 +137,7 @@ func TestContactOfferAcceptConvergesBothSides(t *testing.T) {
 	waitContactState(t, pair.aliceStore, pair.bobIDHex, store.ContactStateAccepted)
 }
 
-func TestContactOfferRefusedStaysDeletedOnReplay(t *testing.T) {
+func TestContactOfferRefusedPersistsAndIgnoresReplay(t *testing.T) {
 	pair := newContactPair(t, mesh.ModeNode)
 	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
 	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
@@ -147,15 +147,58 @@ func TestContactOfferRefusedStaysDeletedOnReplay(t *testing.T) {
 	if err := pair.bob.RefuseContact(pair.aliceIDHex); err != nil {
 		t.Fatalf("bob refuse: %v", err)
 	}
-	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
-		t.Fatalf("bob contact after refuse: found=%v err=%v", found, err)
-	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
 	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
 		t.Fatalf("alice re-propose: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
+	contact, found, err := pair.bobStore.GetContact(pair.aliceIDHex)
+	if err != nil || !found || contact.State != store.ContactStateRefused {
+		t.Fatalf("bob contact after replay: %+v found=%v err=%v, want refused",
+			contact, found, err)
+	}
+}
+
+func TestContactRefusedReofferWithNewNonceReprompts(t *testing.T) {
+	pair := newContactPair(t, mesh.ModeNode)
+	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice propose: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
+	if err := pair.bob.RefuseContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("bob refuse: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
+	if err := pair.aliceStore.DeleteContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice delete outgoing row: %v", err)
+	}
+	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice re-propose new nonce: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
+}
+
+func TestUnrefuseContactDeletesRefusedRow(t *testing.T) {
+	pair := newContactPair(t, mesh.ModeNode)
+	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
+	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
+		t.Fatalf("alice propose: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateIncoming)
+	if err := pair.bob.RefuseContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("bob refuse: %v", err)
+	}
+	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
+	if err := pair.bob.UnrefuseContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("bob unrefuse: %v", err)
+	}
 	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
-		t.Fatalf("bob contact after replay: found=%v err=%v", found, err)
+		t.Fatalf("bob contact after unrefuse: found=%v err=%v, want deleted", found, err)
+	}
+	if err := pair.bob.UnrefuseContact(pair.aliceIDHex); err == nil {
+		t.Fatalf("second unrefuse: want error, got nil")
 	}
 }
 

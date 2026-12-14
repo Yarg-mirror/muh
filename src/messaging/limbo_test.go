@@ -224,8 +224,10 @@ func TestRefuseContactPurgesLimboMessages(t *testing.T) {
 	if err := service.RefuseContact(contactID); err != nil {
 		t.Fatalf("refuse contact: %v", err)
 	}
-	if _, found, err := messageStore.GetContact(contactID); err != nil || found {
-		t.Fatalf("contact after refusal: found=%v err=%v", found, err)
+	contact, found, err := messageStore.GetContact(contactID)
+	if err != nil || !found || contact.State != store.ContactStateRefused {
+		t.Fatalf("contact after refusal: %+v found=%v err=%v, want persisted refused",
+			contact, found, err)
 	}
 	if got := countMessageRows(t, dbPath, contactID); got != 0 {
 		t.Fatalf("stored rows = %d, want purge", got)

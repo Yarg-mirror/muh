@@ -25,14 +25,19 @@ import (
 
 // recordingSender records offer attempts triggered by contact adds.
 type recordingSender struct {
-	offeredIDs []string
-	offerErr   error
+	offeredIDs   []string
+	unrefusedIDs []string
+	offerErr     error
 }
 
 func (sender *recordingSender) SendMsg(string, string) error { return nil }
 func (sender *recordingSender) Connect(string) error         { return nil }
 func (sender *recordingSender) AcceptContact(string) error   { return nil }
 func (sender *recordingSender) RefuseContact(string) error   { return nil }
+func (sender *recordingSender) UnrefuseContact(contactID string) error {
+	sender.unrefusedIDs = append(sender.unrefusedIDs, contactID)
+	return nil
+}
 
 func (sender *recordingSender) OfferContact(contactID string) error {
 	sender.offeredIDs = append(sender.offeredIDs, contactID)
@@ -694,5 +699,24 @@ func TestWebAPISendMessageQueuedOffline(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("not-found send status: got %d, want 404 (%s)",
 			rec.Code, rec.Body.String())
+	}
+}
+
+func TestWebAPIUnrefuseContact(t *testing.T) {
+	sender := &recordingSender{}
+	webServer, messageStore := newOfferRecordingServer(t, sender)
+	defer messageStore.Close()
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/contact/fp-eve/unrefuse", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unrefuse status: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"status":"unrefused"`) {
+		t.Fatalf("unrefuse body = %q, want unrefused status", rec.Body.String())
+	}
+	if len(sender.unrefusedIDs) != 1 || sender.unrefusedIDs[0] != "fp-eve" {
+		t.Fatalf("unrefused ids = %v, want [fp-eve]", sender.unrefusedIDs)
 	}
 }

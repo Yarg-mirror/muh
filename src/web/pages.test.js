@@ -906,6 +906,28 @@ async function testChatOfflineQueuedSend() {
     'Message queued for bob — will be sent when they reconnect.');
   assert.strictEqual(els.messageInput.value, '');
 }
+async function testContactsRefusedSection() {
+  const env = makeEnv();
+  const listEl = env.add('contacts-list', 'div');
+  env.add('status', 'span');
+  env.route('/api/v1/contacts', { body: [
+    { id: 'fp-bob', name: 'bob', state: 'accepted' },
+    { id: 'fp-eve', name: 'eve', state: 'refused' },
+  ] });
+  loadPage(env, 'contacts.js', []);
+  await flush();
+  assert.strictEqual(listEl.children.length, 3);
+  assert.strictEqual(listEl.children[1].textContent, 'Refused contacts');
+  const eveEntry = listEl.children[2];
+  assert.strictEqual(eveEntry.children[0].textContent, 'eve');
+  const unrefuseButton = eveEntry.children.find(
+    (child) => child.textContent === 'Cancel refusal');
+  assert.ok(unrefuseButton);
+  env.route('/api/v1/contact/fp-eve/unrefuse', { body: {} });
+  await unrefuseButton.click();
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-eve/unrefuse').length, 1);
+}
 async function testChatPageGuard() {
   const env = makeEnv();
   loadPage(env, 'chat.js', []);
@@ -921,6 +943,7 @@ async function testChatPageGuard() {
   await testPeersPage();
   await testPeersPageErrors();
   await testContactsPage();
+  await testContactsRefusedSection();
   await testLogsPage();
   await testLogsPageErrors();
   await testLogsPageUnsupported();
