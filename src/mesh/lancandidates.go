@@ -283,6 +283,11 @@ func (s *Server) noteDialSuccess(addr netip.AddrPort) {
 	}
 }
 
+// advanceDialPlanLocked abandons the failed entry and inserts the
+// next untried candidate from its plan: the remembered try index,
+// or the one after the failing address when they coincide (an
+// entry dialed by plain gossip sits on the public tail while the
+// LAN head is still untried).
 func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	now time.Time,
 ) *net.UDPAddr {
@@ -290,12 +295,16 @@ func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	if !ok {
 		return nil
 	}
-	if index+1 >= len(plan.addrs) {
+	nextIndex := plan.next
+	if nextIndex == index {
+		nextIndex++
+	}
+	if nextIndex >= len(plan.addrs) {
 		delete(s.dialPlans, publicAddr)
 		return nil
 	}
-	nextAddr := plan.addrs[index+1]
-	plan.next = index + 1
+	nextAddr := plan.addrs[nextIndex]
+	plan.next = nextIndex
 	delete(s.peers, key)
 	return s.insertFallbackPeerLocked(nextAddr, oldPeer, now)
 }
