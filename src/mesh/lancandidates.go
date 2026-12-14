@@ -297,6 +297,12 @@ func (s *Server) advanceDialPlanLocked(key netip.AddrPort, oldPeer *peer,
 	nextAddr := plan.addrs[index+1]
 	plan.next = index + 1
 	delete(s.peers, key)
+	return s.insertFallbackPeerLocked(nextAddr, oldPeer, now)
+}
+
+func (s *Server) insertFallbackPeerLocked(nextAddr netip.AddrPort,
+	oldPeer *peer, now time.Time,
+) *net.UDPAddr {
 	if _, exists := s.peers[nextAddr]; exists {
 		return nil
 	}
@@ -362,17 +368,19 @@ func (s *Server) isOwnGossipAddr(publicAddr netip.AddrPort) bool {
 	if slices.Contains(s.lanCandidates, publicAddr) {
 		return true
 	}
-	if advertised := s.advertisedAddr(); advertised != nil {
-		if own, ok := addrPortOf(advertised); ok && own == publicAddr {
-			return true
-		}
+	own, ownOK := addrPortOf(s.advertisedAddr())
+	if ownOK && own == publicAddr {
+		return true
 	}
-	if publicAddr.Addr().IsLoopback() && s.Conn != nil {
-		if bound, ok := addrPortOf(s.Conn.LocalAddr().(*net.UDPAddr)); ok {
-			return bound.Port() == publicAddr.Port()
-		}
+	if !publicAddr.Addr().IsLoopback() || s.Conn == nil {
+		return false
 	}
-	return false
+	localAddr, isUDP := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !isUDP {
+		return false
+	}
+	bound, boundOK := addrPortOf(localAddr)
+	return boundOK && bound.Port() == publicAddr.Port()
 }
 
 func (s *Server) learnLanGossipEntry(remote *net.UDPAddr,
@@ -452,6 +460,14 @@ func (s *Server) sharedLanEntriesLocked(
 	if !ok {
 		return nil
 	}
+	entries := s.collectLanEntriesLocked(recipientAddr)
+	sortLanEntries(entries)
+	return entries
+}
+
+func (s *Server) collectLanEntriesLocked(
+	recipientAddr netip.AddrPort,
+) []envelope.PeerLanEntry {
 	entries := make([]envelope.PeerLanEntry, 0, len(s.dialPlans))
 	size := lanListHeaderSize
 	for publicAddr, plan := range s.dialPlans {
@@ -466,6 +482,5 @@ func (s *Server) sharedLanEntriesLocked(
 		}
 		entries = append(entries, entry)
 	}
-	sortLanEntries(entries)
 	return entries
 }

@@ -161,15 +161,9 @@ func encodePeerLanEntry(entry PeerLanEntry) ([]byte, error) {
 
 // DecodePeerListLan parses a PEERS_LAN payload.
 func DecodePeerListLan(payload []byte) (int, []PeerLanEntry, error) {
-	if !(len(payload) >= peerListHeaderSize) {
-		return 0, nil, fmt.Errorf("peer LAN list payload too short: %d bytes",
-			len(payload))
-	}
-	total := int(binary.BigEndian.Uint16(payload[0:2]))
-	listed := int(payload[2])
-	if listed > MaxSharedPeers {
-		return 0, nil, fmt.Errorf("peer LAN list exceeds %d entries",
-			MaxSharedPeers)
+	total, listed, err := peerLanListHeader(payload)
+	if err != nil {
+		return 0, nil, err
 	}
 	entries, rest, err := decodePeerLanEntries(
 		payload[peerListHeaderSize:], listed)
@@ -180,6 +174,20 @@ func DecodePeerListLan(payload []byte) (int, []PeerLanEntry, error) {
 		return 0, nil, fmt.Errorf("peer LAN list has %d trailing bytes", len(rest))
 	}
 	return total, entries, nil
+}
+
+func peerLanListHeader(payload []byte) (int, int, error) {
+	if !(len(payload) >= peerListHeaderSize) {
+		return 0, 0, fmt.Errorf("peer LAN list payload too short: %d bytes",
+			len(payload))
+	}
+	total := int(binary.BigEndian.Uint16(payload[0:2]))
+	listed := int(payload[2])
+	if listed > MaxSharedPeers {
+		return 0, 0, fmt.Errorf("peer LAN list exceeds %d entries",
+			MaxSharedPeers)
+	}
+	return total, listed, nil
 }
 
 func decodePeerLanEntries(rest []byte, listed int) ([]PeerLanEntry, []byte, error) {

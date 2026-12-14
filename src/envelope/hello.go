@@ -84,22 +84,44 @@ func EncodeHelloObserved(
 	mode NodeMode, name string, peerCount int, pubKey []byte, observed string,
 	candidates ...[]netip.AddrPort,
 ) ([]byte, error) {
-	modeB, err := validateHelloFields(mode, name, pubKey)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateObserved(observed, pubKey); err != nil {
-		return nil, err
-	}
-	count, err := peerCountToU16(peerCount)
-	if err != nil {
-		return nil, err
-	}
-	suffix, err := helloSuffix(observed, flattenLanCandidates(candidates))
+	modeB, count, suffix, err := helloEncodeParts(mode, name, peerCount,
+		pubKey, observed, candidates)
 	if err != nil {
 		return nil, err
 	}
 	return assembleHello(modeB, name, count, pubKey, suffix), nil
+}
+
+func helloEncodeParts(mode NodeMode, name string, peerCount int,
+	pubKey []byte, observed string,
+	candidates [][]netip.AddrPort,
+) (byte, uint16, string, error) {
+	modeB, err := validateHelloFields(mode, name, pubKey)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	if err := validateObserved(observed, pubKey); err != nil {
+		return 0, 0, "", err
+	}
+	count, suffix, err := helloCountSuffix(peerCount, observed, candidates)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	return modeB, count, suffix, nil
+}
+
+func helloCountSuffix(peerCount int, observed string,
+	candidates [][]netip.AddrPort,
+) (uint16, string, error) {
+	count, err := peerCountToU16(peerCount)
+	if err != nil {
+		return 0, "", err
+	}
+	suffix, err := helloSuffix(observed, flattenLanCandidates(candidates))
+	if err != nil {
+		return 0, "", err
+	}
+	return count, suffix, nil
 }
 
 func flattenLanCandidates(groups [][]netip.AddrPort) []netip.AddrPort {
@@ -249,9 +271,12 @@ func splitHelloSuffix(suffix []byte) (string, []netip.AddrPort) {
 		return string(suffix), nil
 	}
 	observed := string(suffix[:index])
-	encoded := suffix[index+1:]
+	return observed, decodeLanCandidateSection(suffix[index+1:])
+}
+
+func decodeLanCandidateSection(encoded []byte) []netip.AddrPort {
 	if len(encoded) == 0 || len(encoded)%lanCandidateWireSize != 0 {
-		return observed, nil
+		return nil
 	}
 	candidates := make([]netip.AddrPort, 0, MaxLanCandidates)
 	for len(encoded) >= lanCandidateWireSize {
@@ -264,7 +289,7 @@ func splitHelloSuffix(suffix []byte) (string, []netip.AddrPort) {
 			candidates = append(candidates, candidate)
 		}
 	}
-	return observed, candidates
+	return candidates
 }
 
 func decodeLanCandidate(chunk []byte) (netip.AddrPort, bool) {
