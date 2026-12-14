@@ -91,6 +91,14 @@ excepté), jamais écrit en config.
   répond `PEERS_ACK` (liste triée croissant, sans réponse ensuite).
   Les pairs pending ne sont jamais annoncés ; un pair annonçant 200 ne
   reçoit ni `PEERS` ni `PEERS_ACK`.
+- En complément, `PEERS_LAN` partage les **candidats LAN** des pairs
+  connectés (adresses IPv4 privées annoncées dans le suffixe du
+  `HELLO`, voir `FORMAT.md`) : un nœud ne les relaie qu’entre pairs vus
+  avec la même IP publique observée — ou déjà joints en LAN —, et le
+  récepteur compose le candidat partageant le plus long préfixe commun
+  avec ses interfaces en premier, l’adresse publique en dernier. Deux
+  pairs derrière le même routeur se rejoignent ainsi en direct, sans
+  hairpin NAT ; le link-local n’est jamais annoncé.
 
 ## Recherche d'un pair par fingerprint
 Quand un fingerprint manque à l'annuaire local, `SEARCH_PEER` est envoyé
@@ -166,7 +174,12 @@ expéditeur :
   refus passe le contact en `refused` (persisté) et purge ses
   messages limbo ;
 - un serveur sans store de messages répond `REJECT` code 2
-  (`unknown_sender`) au lieu d'acquitter.
+  (`unknown_sender`) au lieu d'acquitter ;
+- un destinataire qui a refusé une demande de contact répond
+  `REJECT` code 3 (`contact_refused`) quand le demandeur renvoie
+  l’offre refusée avec le même nonce ; à la réception, le demandeur
+  supprime sa ligne `outgoing` en silence (aucun état refusé affiché
+  de son côté) et cesse de renvoyer l’offre.
 
 Symétriquement à l'émission : aucun `MSG` n'est envoyé vers un pair
 sans ligne contact locale pour sa clé (tout état accepté, échec

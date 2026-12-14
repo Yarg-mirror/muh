@@ -67,6 +67,7 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 11 | `CONTACT_OFFER_ACK` | `[nonce 16][pubkey 32]` signé |
 | 12 | `SEARCH_PEER` | `[fingerprint 16]` signé |
 | 13 | `SEARCH_PEER_ACK` | `[fingerprint 16][endpoint texte optionnel]` signé |
+| 14 | `PEERS_LAN` | `[total u16][listed u8][entrées]` : adresses publiques + candidats LAN |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -79,7 +80,7 @@ Payload binaire :
 | 2 | 2 | `peer_count` : nombre de pairs connectés, `uint16` big-endian |
 | 4 | … | `name` UTF-8, `name_len` octets |
 | 4+name_len | 32 | `pubkey` Ed25519 |
-| 4+name_len+32 | ≤48 | `vu` : `ip:port` source observé par l’émetteur (HELLO_ACK seul, optionnel) |
+| 4+name_len+32 | ≤48 | suffixe : `vu` `ip:port` source observé (HELLO_ACK seul, optionnel), suivi d’un séparateur `0x00` et des candidats LAN optionnels (voir ci-dessous) |
 
 `name_len` vaut au maximum **16**. `peer_count` est le nombre de pairs
 connectés que le nœud possède au moment de l'envoi ; c'est une information
@@ -88,7 +89,12 @@ Un payload dont `name_len` ne correspond pas à la longueur reçue (suffixe
 `vu` au-delà de la clé : tout dépassement de 48 octets est ignoré, pas
 rejeté), dont le mode est inconnu ou dont le nom n'est pas de l'UTF-8
 valide est rejeté. Le `vu` n’existe qu’après une clé publique : un
-`HELLO_ACK` sans clé ne porte donc jamais de `vu`.
+`HELLO_ACK` sans clé ne porte donc jamais de `vu`. Un suffixe portant
+des candidats LAN commence par le `vu` (vide pour un `HELLO` initial),
+puis un octet `0x00`, puis **4 candidats maximum de 6 octets**
+(`IPv4 4o + port u16`) : le suffixe total reste borné à 48 octets, donc
+un décodeur antérieur accepte le payload et ignore le `vu` devenu
+illisible, sans perdre le handshake.
 
 Les noms ne sont pas répétés dans le header. Pour un `HELLO`/`HELLO_ACK`
 signé, l'enveloppe est signée avec la clé privée annoncée : le récepteur
@@ -123,6 +129,7 @@ Le payload est un code `u8` :
 | 0 | `unknown_peer` |
 | 1 | `full` : le nœud a déjà `maxPeers` pairs ; le demandeur retire l'entrée pending sans réessayer |
 | 2 | `unknown_sender` : nœud sans store de messages ; le `MSG` n'est ni stocké ni acquitté ; côté émetteur, les envois en attente vers ce pair passent en `failed`, sans retry ni `HELLO` |
+| 3 | `contact_refused` : offre de contact refusée par le destinataire ; le demandeur supprime sa ligne `outgoing` en silence et cesse de renvoyer l’offre |
 
 ### `PEERS` et `PEERS_ACK`
 
@@ -144,6 +151,22 @@ le nœud lui-même, et sont tronquées à 50 entrées ; `total` reste le compte
 complet. Un `PEERS_ACK` ne déclenche aucune réponse. On n'envoie `PEERS` que
 si le pair annonce strictement moins de pairs que nous ; s'il annonce
 `total == 200` (plein), on n'envoie ni `PEERS` ni `PEERS_ACK`.
+
+### `PEERS_LAN`
+
+Payload : même en-tête que `PEERS`, puis par entrée : le record de
+l’adresse publique du pair, un compteur `u8` (≤ 4), puis autant de
+records candidats (même format). Seules les entrées avec candidats
+partent dans ce type ; il est envoyé en plus de `PEERS` aux mêmes
+déclencheurs, borné à 1000 octets. Un nœud ne relaie les candidats
+d’un pair que vers un destinataire vu avec la même IP publique
+observée que ce pair, ou déjà joint en adresse privée. Le récepteur
+enregistre les candidats par adresse publique, compose d’abord le
+candidat partageant le plus long préfixe commun avec ses propres
+interfaces, puis les suivants, puis l’adresse publique en dernier.
+Les candidats non privés, loopback et ses propres adresses sont
+filtrés à la réception ; les adresses link-local ne sont jamais
+annoncées.
 
 ### `GOODBYE`
 
