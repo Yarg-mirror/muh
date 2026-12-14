@@ -40,6 +40,7 @@ const I18N = {
     "chat.envelope_bytes": "enveloppe : {bytes} / {max} octets",
     "chat.too_large": "Enveloppe trop volumineuse : {bytes} octets (max {max}).",
     "chat.sent_to": "Message envoyé à {peer}.",
+    "chat.queued_to": "Message mis en file pour {peer} — envoyé à la reconnexion.",
     "chat.send_failed": "Échec de l'envoi : {error}",
     "chat.refresh": "Rafraîchir",
     "chat.live": "Mises à jour en direct connectées.",

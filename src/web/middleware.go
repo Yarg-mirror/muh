@@ -106,7 +106,7 @@ func mapErrorToStatus(err error) (int, string) {
 
 // handleMutation runs the mutation pipeline: method check, JSON decode,
 // validation, execution, error mapping, JSON response.
-func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, request *messageRequest, validateFn func(*messageRequest) error, executeFn func() error, onSuccess any) {
+func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, request *messageRequest, validateFn func(*messageRequest) error, executeFn func() (any, error)) {
 	if !requireMethod(w, r, methods...) {
 		return
 	}
@@ -117,10 +117,11 @@ func handleMutation(w http.ResponseWriter, r *http.Request, methods []string, re
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := executeFn(); err != nil {
+	payload, err := executeFn()
+	if err != nil {
 		status, msg := mapErrorToStatus(err)
 		http.Error(w, msg, status)
 		return
 	}
-	writeJSON(w, onSuccess)
+	writeJSON(w, payload)
 }

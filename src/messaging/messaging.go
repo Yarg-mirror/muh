@@ -3,6 +3,7 @@ package messaging
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -59,6 +60,11 @@ func (s *Service) sendPreparedMessage(addr *net.UDPAddr, env *envelope.Envelope,
 
 // SendMsg sends a message to a known peer, pending or connected. A message
 // sent to a pending peer is stored and replayed after its handshake.
+// ErrRecordedOffline marks a fingerprint send recorded as failed
+// for a currently unreachable accepted contact: the message is
+// stored and revives at the next handshake, it is not lost.
+var ErrRecordedOffline = errors.New("message recorded for offline peer")
+
 func (s *Service) SendMsg(server string, msg string) error {
 	if err := validateMessageContent(msg); err != nil {
 		return err
@@ -112,7 +118,7 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 	if !present {
 		s.mesh.SearchFingerprint(text)
 		s.recordFailedSend(text, fingerprint, msg)
-		return mesh.ErrPeerNotFound
+		return fmt.Errorf("%w: %w", ErrRecordedOffline, mesh.ErrPeerNotFound)
 	}
 	env, data, err := s.encodeFingerprintMessage(addr, text, fingerprint, msg)
 	if err != nil {

@@ -124,8 +124,10 @@ func (handler apiHandler) addPeer(w http.ResponseWriter, r *http.Request) {
 	var request messageRequest
 	handleMutation(w, r, []string{http.MethodPost, http.MethodPut}, &request,
 		validatePeerRequest,
-		func() error { return handler.peers.Connect(request.Address) },
-		map[string]string{"status": "added"})
+		func() (any, error) {
+			err := handler.peers.Connect(request.Address)
+			return map[string]string{"status": "added"}, err
+		})
 }
 
 func (handler apiHandler) listContacts(w http.ResponseWriter, r *http.Request) {
@@ -277,31 +279,44 @@ func validateMessageRequest(req *messageRequest) error {
 	return nil
 }
 
-func executeSendMessage(sender Sender, address, message string) error {
+func executeSendMessage(sender Sender, address, message string) (string, error) {
 	if len(message) > envelope.BinaryMaxPayload {
 		log.Warn("web api message too large", "bytes", len(message), "max", envelope.BinaryMaxPayload)
-		return fmt.Errorf("message too large: %w", mesh.ErrMessageTooLarge)
+		return "", fmt.Errorf("message too large: %w", mesh.ErrMessageTooLarge)
 	}
 	err := sender.SendMsg(address, message)
-	if err != nil {
-		switch {
-		case errors.Is(err, mesh.ErrInvalidPeerAddress):
-			log.Warn("web api message invalid address", "address", address)
-		case errors.Is(err, mesh.ErrPeerNotFound):
-			log.Warn("web api message unknown peer", "address", address)
-		default:
-			log.Error("web api message send error", "address", address, "error", err)
-		}
+	if errors.Is(err, messaging.ErrRecordedOffline) {
+		log.Info("web api message queued for offline peer", "address", address)
+		return "queued", nil
 	}
-	return err
+	if err != nil {
+		warnSendMessageError(err, address)
+		return "", err
+	}
+	return "sent", nil
+}
+
+func warnSendMessageError(err error, address string) {
+	switch {
+	case errors.Is(err, mesh.ErrInvalidPeerAddress):
+		log.Warn("web api message invalid address", "address", address)
+	case errors.Is(err, mesh.ErrPeerNotFound):
+		log.Warn("web api message unknown peer", "address", address)
+	default:
+		log.Error("web api message send error", "address", address, "error", err)
+	}
 }
 
 func (handler apiHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var request messageRequest
 	handleMutation(w, r, []string{http.MethodPost}, &request,
 		validateMessageRequest,
-		func() error {
-			return executeSendMessage(handler.sender, request.Address, request.Message)
-		},
-		map[string]string{"status": "sent"})
+		func() (any, error) {
+			status, err := executeSendMessage(handler.sender,
+				request.Address, request.Message)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"status": status}, nil
+		})
 }

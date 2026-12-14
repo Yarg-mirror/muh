@@ -183,6 +183,19 @@ function selectedPeer(state) {
   return peer;
 }
 
+// sendTarget is the connected peer, or an accepted offline
+// contact addressed by fingerprint. A known headless-mode peer
+// stays excluded from chat targets.
+function sendTarget(state) {
+  const peer = selectedPeer(state);
+  if (peer) return { address: peer.address, peer };
+  const contact = selectedContact(state);
+  if (!contact || contact.state !== 'accepted') return null;
+  const known = state.peerList.find((item) => item.id === contact.id);
+  if (known) return null;
+  return { address: contact.id, peer: contact };
+}
+
 function messageFilterPeer(state) {
   const contact = selectedContact(state);
   if (!contact) return null;
@@ -788,7 +801,7 @@ function updateSendButton(state) {
   const messageInput = state.elements.messageInput;
   const message = messageInput.value.trim();
   const bytes = envelopeBytes(messageInput.value);
-  const disabled = !selectedPeer(state) || !message || bytes > MAX_BYTES;
+  const disabled = !sendTarget(state) || !message || bytes > MAX_BYTES;
   state.elements.sendButton.disabled = disabled;
 }
 
@@ -825,7 +838,7 @@ function updateChatHeadings(state, contact, peer, label) {
 function updateCompose(state) {
   const contact = selectedContact(state);
   const peer = selectedPeer(state);
-  const enabled = Boolean(peer);
+  const enabled = Boolean(sendTarget(state));
   const label = contact ? displayContactName(contact) : '';
   updateMessagePlaceholder(state, enabled);
   updateComposeTarget(state, enabled, label);
@@ -985,7 +998,7 @@ function checkChatMessageSize(state) {
   return false;
 }
 
-function markMessageSent(state, peer, address) {
+function markMessageSent(state, peer, address, queued) {
   const messageInput = state.elements.messageInput;
   messageInput.value = '';
   updateCounter(messageInput, state.elements.counterElement);
@@ -994,24 +1007,29 @@ function markMessageSent(state, peer, address) {
   const peerLabel = selectedView
     ? displayContactName(selectedView)
     : peer.name || address;
-  showChatStatus(
-    state.elements.statusElement,
-    t('chat.sent_to', 'Message sent to {peer}.', { peer: peerLabel }),
-    'status ok'
-  );
+  const text = queued
+    ? t('chat.queued_to',
+        'Message queued for {peer} — will be sent when they reconnect.',
+        { peer: peerLabel })
+    : t('chat.sent_to', 'Message sent to {peer}.', { peer: peerLabel });
+  showChatStatus(state.elements.statusElement, text, 'status ok');
 }
 
 async function onSendSubmit(state, event) {
   event.preventDefault();
-  const peer = selectedPeer(state);
-  if (!peer) return;
-  const address = peer.address;
+  const target = sendTarget(state);
+  if (!target) return;
   const message = state.elements.messageInput.value.trim();
   if (!message) return;
   if (!checkChatMessageSize(state)) return;
   try {
-    await postJSON('/api/v1/message', { address, message });
-    markMessageSent(state, peer, address);
+    const response = await postJSON('/api/v1/message', {
+      address: target.address, message });
+    const result = await response.json().catch(function () {
+      return {};
+    });
+    markMessageSent(state, target.peer, target.address,
+      result.status === 'queued');
     if (!state.stream.isOpen()) {
       await loadMessages(state);
     }
