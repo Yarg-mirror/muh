@@ -50,6 +50,14 @@ func (s *Service) refusedOffer(contactID string, offerNonce []byte) bool {
 	return refused
 }
 
+func (s *Service) forgetRefused(contactID string) {
+	for key := range s.refusedOffers {
+		if key.contactID == contactID {
+			delete(s.refusedOffers, key)
+		}
+	}
+}
+
 func (s *Service) rememberRefused(contact store.Contact) {
 	nonce, ok := contactOfferNonce(contact)
 	if !ok {

@@ -63,6 +63,7 @@ function translatedContactState(state) {
   if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
   if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
   if (state === 'incoming') return t('chat.contact_incoming', 'request received');
+  if (state === 'refused') return t('chat.contact_refused', 'refused');
   return '';
 }
 

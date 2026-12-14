@@ -97,8 +97,10 @@ func (s *Service) ackAcceptedOffer(contactID string, offerNonce OfferNonce, nonc
 	return nil
 }
 
-// RefuseContact silently deletes an incoming contact. The refused nonce
-// is remembered for this session so a replayed offer does not re-prompt.
+// RefuseContact marks an incoming contact refused: the row and its
+// offer nonce persist so a replayed offer stays refused across
+// restarts, while limbo messages are purged. A fresh offer with a
+// new nonce re-prompts as incoming; UnrefuseContact deletes the row.
 func (s *Service) RefuseContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
@@ -107,22 +109,46 @@ func (s *Service) RefuseContact(contactID string) error {
 		return err
 	}
 	s.rememberRefused(contact)
-	if err := s.purgeRefusedContact(contact); err != nil {
+	if err := s.purgeRefusedMessages(contactID); err != nil {
+		return err
+	}
+	contact.State = store.ContactStateRefused
+	updated, err := s.contacts.UpdateContact(contact)
+	if err != nil {
+		return err
+	}
+	s.publishContact(updated)
+	return nil
+}
+
+func (s *Service) purgeRefusedMessages(contactID string) error {
+	if !s.hasStore() {
+		return nil
+	}
+	return s.store.DeleteMessagesBySender(contactID)
+}
+
+// UnrefuseContact deletes a refused contact row and forgets its
+// refused nonces, so the next offer from that peer starts fresh.
+func (s *Service) UnrefuseContact(contactID string) error {
+	s.contactMu.Lock()
+	defer s.contactMu.Unlock()
+	contact, found, err := s.lookupContact(contactID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrContactNotFound
+	}
+	if contact.State != store.ContactStateRefused {
+		return ErrInvalidContactState
+	}
+	s.forgetRefused(contactID)
+	if err := s.contacts.DeleteContact(contactID); err != nil {
 		return err
 	}
 	s.publishContact(contact)
 	return nil
-}
-
-func (s *Service) purgeRefusedContact(contact store.Contact) error {
-	var deleteErr error
-	if s.hasStore() {
-		deleteErr = s.store.DeleteMessagesBySender(contact.ID)
-	}
-	if deleteErr != nil {
-		return deleteErr
-	}
-	return s.contacts.DeleteContact(contact.ID)
 }
 
 // handshakeContact returns the stored contact authenticated by the
@@ -313,6 +339,8 @@ func (s *Service) handleOfferForContact(remote *net.UDPAddr, contactID string, c
 	switch {
 	case !stored:
 		s.insertIncomingContact(contactID, publicKey, announcedName, offerNonce)
+	case contact.State == store.ContactStateRefused:
+		s.handleRefusedOffer(contact, offerNonce, announcedName)
 	case contact.State == store.ContactStateAccepted:
 		s.writeOfferAckLogged(remote, offerNonce)
 	case contact.State == store.ContactStateOutgoing:
@@ -396,6 +424,24 @@ func (s *Service) acceptCrossedOffer(remote *net.UDPAddr, contact store.Contact,
 	if _, updated := s.updateAndPublishContact(contact); updated {
 		s.writeOfferAckLogged(remote, offerNonce)
 	}
+}
+
+// handleRefusedOffer ignores a replay of the refused offer nonce
+// and re-prompts as incoming when the peer offers again with a
+// fresh nonce.
+func (s *Service) handleRefusedOffer(contact store.Contact, offerNonce []byte, announcedName string) {
+	storedNonce, storedOK := contactOfferNonce(contact)
+	offeredNonce, offeredOK := offerNonceFromBytes(offerNonce)
+	if storedOK && offeredOK && storedNonce == offeredNonce {
+		return
+	}
+	contact.State = store.ContactStateIncoming
+	contact.OfferNonce = offerNonceHex(offerNonce)
+	if announcedName != "" {
+		contact.Name = announcedName
+	}
+	contact.LastSeen = contactTimestamp()
+	s.updateAndPublishContact(contact)
 }
 
 func (s *Service) refreshIncomingOffer(contact store.Contact, announcedName string, offerNonce []byte) {

@@ -132,8 +132,12 @@ qu’après un échange signé : `CONTACT_OFFER` (nonce, clé, nom annoncé)
 à l’initiative de l’ajouteur : envoyée dès l’ajout si le
 pair est connecté, sinon au premier handshake suivant.
 Décision locale du destinataire
-(`incoming`, boutons Accepter/Refuser dans l’UI ; le refus supprime
-la ligne en silence), puis `CONTACT_OFFER_ACK` signé reprenant le
+(`incoming`, boutons Accepter/Refuser dans l’UI ; le refus passe
+la ligne en `refused`, persistée avec le nonce de l’offre refusée :
+un rejeu de la même offre reste refusé sans re-proposer, une offre
+avec un nonce frais re-propose en `incoming`, et l’UI liste les
+contact refusés avec annulation du refus qui supprime la ligne),
+puis `CONTACT_OFFER_ACK` signé reprenant le
 nonce. Les deux côtés convergent en `accepted` ; le nonce stocké est
 effacé dès l’acceptation.
 
@@ -159,7 +163,8 @@ expéditeur :
   limbo par clé d'expéditeur ; au-delà, drop sans stockage ni
   `MSG_ACK` ;
 - l'acceptation du contact rend ses messages limbo lisibles ; le
-  refus supprime le contact et tous ses messages ;
+  refus passe le contact en `refused` (persisté) et purge ses
+  messages limbo ;
 - un serveur sans store de messages répond `REJECT` code 2
   (`unknown_sender`) au lieu d'acquitter.
 

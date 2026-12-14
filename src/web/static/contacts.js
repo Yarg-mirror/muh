@@ -84,6 +84,11 @@ function renderContact(contact) {
   meta.className = 'compose-target';
   meta.textContent = contact.id + ' · ' + contactStateLabel(contact.state);
   entry.appendChild(meta);
+  if (contact.state === 'refused') {
+    entry.appendChild(makeActionButton('unrefuse',
+      t('contacts.unrefuse', 'Cancel refusal'), contact.id));
+    return entry;
+  }
   if (contact.state === 'incoming') {
     entry.appendChild(makeActionButton('accept', t('chat.accept_contact', 'Accept'), contact.id));
     entry.appendChild(makeActionButton('refuse', t('chat.refuse_contact', 'Refuse'), contact.id));
@@ -103,7 +108,20 @@ function renderContacts(contacts) {
     list.appendChild(empty);
     return;
   }
-  for (const contact of contacts) list.appendChild(renderContact(contact));
+  const refused = contacts.filter((contact) => contact.state === 'refused');
+  for (const contact of contacts) {
+    if (contact.state !== 'refused') list.appendChild(renderContact(contact));
+  }
+  appendRefusedContacts(list, refused);
+}
+
+function appendRefusedContacts(list, refused) {
+  if (refused.length === 0) return;
+  const heading = document.createElement('h3');
+  heading.className = 'contacts-refused-title';
+  heading.textContent = t('contacts.refused_title', 'Refused contacts');
+  list.appendChild(heading);
+  for (const contact of refused) list.appendChild(renderContact(contact));
 }
 
 async function loadContacts() {

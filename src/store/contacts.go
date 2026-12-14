@@ -20,13 +20,14 @@ const (
 	ContactStateOutgoing  ContactState = "outgoing"
 	ContactStateIncoming  ContactState = "incoming"
 	ContactStateAccepted  ContactState = "accepted"
+	ContactStateRefused   ContactState = "refused"
 )
 
 // Valid reports whether state is one of the four exchange states.
 func (state ContactState) Valid() bool {
 	switch state {
 	case ContactStateCandidate, ContactStateOutgoing,
-		ContactStateIncoming, ContactStateAccepted:
+		ContactStateIncoming, ContactStateAccepted, ContactStateRefused:
 		return true
 	default:
 		return false
@@ -46,8 +47,9 @@ type Contact struct {
 
 // validateContactFields checks the state/nonce coupling before a
 // write: candidate and accepted never carry a nonce, outgoing
-// always carries a hex nonce, incoming carries one only when the
-// contact was created by an offer (a first message leaves it empty).
+// always carries a hex nonce, incoming and refused carry one only
+// when the contact came from an offer (a first message leaves it
+// empty); refused keeps the refused offer nonce for replay matching.
 func validateContactFields(contact Contact) error {
 	if !contact.State.Valid() {
 		return fmt.Errorf("invalid contact state %q", contact.State)
@@ -61,7 +63,7 @@ func validateContactFields(contact Contact) error {
 		if !validOfferNonceHex(contact.OfferNonce) {
 			return fmt.Errorf("outgoing contact requires a hex offer nonce")
 		}
-	case ContactStateIncoming:
+	case ContactStateIncoming, ContactStateRefused:
 		if contact.OfferNonce != "" && !validOfferNonceHex(contact.OfferNonce) {
 			return fmt.Errorf("incoming contact offer nonce must be hex")
 		}

@@ -39,6 +39,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 	mux.HandleFunc("/api/v1/contact/{id}/accept", handler.acceptContact)
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
+	mux.HandleFunc("/api/v1/contact/{id}/unrefuse", handler.unrefuseContact)
 	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
 }
 
@@ -224,6 +225,12 @@ func contactFromPubkey(pubkeyText string) (store.Contact, error) {
 func (handler apiHandler) acceptContact(w http.ResponseWriter, r *http.Request) {
 	contactAction(w, r, handler.contactManager, "accepted", func(manager ContactManager, contactID string) error {
 		return manager.AcceptContact(contactID)
+	})
+}
+
+func (handler apiHandler) unrefuseContact(w http.ResponseWriter, r *http.Request) {
+	contactAction(w, r, handler.contactManager, "unrefused", func(manager ContactManager, contactID string) error {
+		return manager.UnrefuseContact(contactID)
 	})
 }
 

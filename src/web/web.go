@@ -46,6 +46,7 @@ type ContactManager interface {
 	OfferContact(contactID string) error
 	AcceptContact(contactID string) error
 	RefuseContact(contactID string) error
+	UnrefuseContact(contactID string) error
 }
 
 // PeerManager is the mesh surface used by the web: list connected peers
