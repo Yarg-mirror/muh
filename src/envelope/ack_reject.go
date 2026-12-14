@@ -12,6 +12,9 @@ const (
 	// RejectUnknownSender marks a node without message storage refusing
 	// a message it cannot keep (code 2).
 	RejectUnknownSender = 2
+	// RejectContactRefused marks a refused contact offer: the
+	// requester silently drops its outgoing row (code 3).
+	RejectContactRefused = 3
 )
 
 // EncodeAck builds a MSG_ACK payload from a checksum.
@@ -30,7 +33,7 @@ func DecodeAck(payload []byte) (Checksum, error) {
 }
 
 func EncodeReject(reason uint8) ([]byte, error) {
-	if reason > RejectUnknownSender {
+	if reason > RejectContactRefused {
 		return nil, fmt.Errorf("unknown reject reason %d", reason)
 	}
 	return []byte{reason}, nil
@@ -40,7 +43,7 @@ func DecodeReject(payload []byte) (uint8, error) {
 	if len(payload) != 1 {
 		return 0, fmt.Errorf("reject payload must be 1 byte, got %d", len(payload))
 	}
-	if payload[0] > RejectUnknownSender {
+	if payload[0] > RejectContactRefused {
 		return 0, fmt.Errorf("invalid reject reason %d", payload[0])
 	}
 	return payload[0], nil
@@ -55,6 +58,8 @@ func RejectReasonName(reason uint8) string {
 		return "unknown_sender"
 	case RejectFull:
 		return "full"
+	case RejectContactRefused:
+		return "contact_refused"
 	default:
 		return fmt.Sprintf("unknown(%d)", reason)
 	}

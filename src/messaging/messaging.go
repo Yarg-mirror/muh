@@ -199,12 +199,50 @@ func (s *Service) recordFailedEnvelope(env *envelope.Envelope, data []byte, reci
 // messages for unknown sender, so every pending send to it fails and
 // its retry is cancelled. The mesh sends no HELLO back.
 func (s *Service) peerRejected(remote *net.UDPAddr, reason uint8) {
+	if reason == envelope.RejectContactRefused {
+		s.dropRefusedOutgoing(remote)
+		return
+	}
 	if reason != envelope.RejectUnknownSender {
 		return
 	}
 	for _, checksum := range s.checksumsTo(remote) {
 		s.markFailed(checksum)
 	}
+}
+
+// dropRefusedOutgoing silently deletes our outgoing or candidate
+// row for a peer that answered a resent offer with a refusal
+// reject: the requester stops resending, with no refusal shown.
+func (s *Service) dropRefusedOutgoing(remote *net.UDPAddr) {
+	if !s.hasContacts() {
+		return
+	}
+	publicKey, found := s.mesh.PubKeyByAddr(remote)
+	if !found {
+		return
+	}
+	contactID := mesh.FingerprintHex(publicKey)
+	s.contactMu.Lock()
+	defer s.contactMu.Unlock()
+	s.dropOutgoingContactLocked(contactID)
+}
+
+func (s *Service) dropOutgoingContactLocked(contactID string) {
+	contact, stored, err := s.contacts.GetContact(contactID)
+	if err != nil {
+		log.Error("contact lookup failed", "id", contactID, "error", err)
+		return
+	}
+	if !stored || !pendingOfferState(contact.State) {
+		return
+	}
+	if err := s.contacts.DeleteContact(contactID); err != nil {
+		log.Error("delete refused outgoing contact failed", "id", contactID, "error", err)
+		return
+	}
+	delete(s.offerSentAt, contactID)
+	s.publishContact(contact)
 }
 
 // recordFailedSend stores an undeliverable message as failed so the UI

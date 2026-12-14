@@ -267,7 +267,7 @@ func TestRejectPayloadRoundTrip(t *testing.T) {
 }
 
 func TestRejectPayloadErrors(t *testing.T) {
-	if _, err := EncodeReject(RejectUnknownSender + 1); err == nil {
+	if _, err := EncodeReject(RejectContactRefused + 1); err == nil {
 		t.Fatal("unknown reject reason must not encode")
 	}
 	if _, err := DecodeReject(nil); err == nil {

@@ -68,7 +68,8 @@ type Server struct {
 	Conn  udpSocket
 	peers map[netip.AddrPort]*peer
 	// directory maps a fingerprint to its peer key.
-	directory      map[identity.Fingerprint]netip.AddrPort
+	directory map[identity.Fingerprint]netip.AddrPort
+	// lanCandidates overrides dynamic collection when set (tests).
 	lanCandidates  []netip.AddrPort
 	dialPlans      map[netip.AddrPort]*dialPlan
 	searches       map[identity.Fingerprint]*peerSearch

@@ -82,6 +82,36 @@ func collectLanCandidates(port uint16) []netip.AddrPort {
 	return lanCandidatesFromAddrs(addrs, port)
 }
 
+// listenPort returns the bound UDP port, falling back to the
+// requested port for sockets without a bound local address.
+func (s *Server) listenPort() uint16 {
+	if s.Conn == nil {
+		return s.fallbackPort()
+	}
+	udpAddr, ok := s.Conn.LocalAddr().(*net.UDPAddr)
+	if !ok || udpAddr.Port == 0 {
+		return s.fallbackPort()
+	}
+	return uint16(udpAddr.Port)
+}
+
+func (s *Server) fallbackPort() uint16 {
+	if s.Port == 0 || s.Port > 65535 {
+		return 0
+	}
+	return uint16(s.Port)
+}
+
+// ownLanCandidates returns the announced LAN candidates: the
+// test override when set, otherwise a fresh interface scan so
+// address changes apply without a restart.
+func (s *Server) ownLanCandidates() []netip.AddrPort {
+	if s.lanCandidates != nil {
+		return s.lanCandidates
+	}
+	return collectLanCandidates(s.listenPort())
+}
+
 func interfaceAddrs(iface net.Interface) []netip.Addr {
 	if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 		return nil
@@ -186,7 +216,7 @@ func udpAddrsToAddrPorts(addrs []*net.UDPAddr) []netip.AddrPort {
 
 func (s *Server) ownIPs() []netip.Addr {
 	ips := make([]netip.Addr, 0, len(s.lanCandidates))
-	for _, candidate := range s.lanCandidates {
+	for _, candidate := range s.ownLanCandidates() {
 		ips = append(ips, candidate.Addr())
 	}
 	return ips
@@ -228,7 +258,7 @@ func (s *Server) rememberDialPlanLocked(publicAddr netip.AddrPort,
 	if s.dialPlans == nil {
 		s.dialPlans = make(map[netip.AddrPort]*dialPlan)
 	}
-	filtered := filterLanCandidates(candidates, s.lanCandidates)
+	filtered := filterLanCandidates(candidates, s.ownLanCandidates())
 	merged := mergeDialCandidates(s.dialPlans[publicAddr], filtered)
 	merged = slices.DeleteFunc(merged, func(candidate netip.AddrPort) bool {
 		return candidate == publicAddr
@@ -375,7 +405,7 @@ func (s *Server) handlePeerListLan(remote *net.UDPAddr,
 // of this node's own addresses (advertised, LAN candidate, or
 // loopback bound port), so relayed self-entries never dial home.
 func (s *Server) isOwnGossipAddr(publicAddr netip.AddrPort) bool {
-	if slices.Contains(s.lanCandidates, publicAddr) {
+	if slices.Contains(s.ownLanCandidates(), publicAddr) {
 		return true
 	}
 	own, ownOK := addrPortOf(s.advertisedAddr())

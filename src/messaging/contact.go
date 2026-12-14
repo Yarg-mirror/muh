@@ -325,6 +325,7 @@ func (s *Service) routeContactOffer(remote *net.UDPAddr, contactID string, offer
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
 	if s.refusedOffer(contactID, offerNonce) {
+		s.mesh.SendReject(remote, envelope.RejectContactRefused)
 		return
 	}
 	contact, stored, getErr := s.contacts.GetContact(contactID)
@@ -340,7 +341,7 @@ func (s *Service) handleOfferForContact(remote *net.UDPAddr, contactID string, c
 	case !stored:
 		s.insertIncomingContact(contactID, publicKey, announcedName, offerNonce)
 	case contact.State == store.ContactStateRefused:
-		s.handleRefusedOffer(contact, offerNonce, announcedName)
+		s.handleRefusedOffer(remote, contact, offerNonce, announcedName)
 	case contact.State == store.ContactStateAccepted:
 		s.writeOfferAckLogged(remote, offerNonce)
 	case contact.State == store.ContactStateOutgoing:
@@ -429,10 +430,11 @@ func (s *Service) acceptCrossedOffer(remote *net.UDPAddr, contact store.Contact,
 // handleRefusedOffer ignores a replay of the refused offer nonce
 // and re-prompts as incoming when the peer offers again with a
 // fresh nonce.
-func (s *Service) handleRefusedOffer(contact store.Contact, offerNonce []byte, announcedName string) {
+func (s *Service) handleRefusedOffer(remote *net.UDPAddr, contact store.Contact, offerNonce []byte, announcedName string) {
 	storedNonce, storedOK := contactOfferNonce(contact)
 	offeredNonce, offeredOK := offerNonceFromBytes(offerNonce)
 	if storedOK && offeredOK && storedNonce == offeredNonce {
+		s.mesh.SendReject(remote, envelope.RejectContactRefused)
 		return
 	}
 	contact.State = store.ContactStateIncoming

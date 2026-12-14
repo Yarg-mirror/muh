@@ -55,11 +55,13 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 		s.dropPeer(remote, reasonName)
 		return
 	}
-	if reason != envelope.RejectUnknownSender {
+	if reason != envelope.RejectUnknownSender &&
+		reason != envelope.RejectContactRefused {
 		s.reconnectWithHello(remote, reasonName)
 		return
 	}
-	log.Info("peer refused message, unknown sender", "remote", remote.String())
+	log.Info("peer rejected envelope", "remote", remote.String(),
+		"reason", reasonName)
 	if s.hooks.OnReject != nil {
 		s.hooks.OnReject(remote, reason)
 	}
@@ -183,7 +185,7 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	if typ == envelope.HELLO_ACK && pubKey != nil {
 		observed = observedText(remote)
 	}
-	candidates := envelope.FitLanCandidates(observed, s.lanCandidates)
+	candidates := envelope.FitLanCandidates(observed, s.ownLanCandidates())
 	if pubKey == nil {
 		candidates = nil
 	}

@@ -55,8 +55,6 @@ func newServerState(port int, conn *net.UDPConn, name string, mode NodeMode, id 
 		identity:  id,
 		jitterMax: defaultPingJitterMax,
 	}
-	listenPort := uint16(conn.LocalAddr().(*net.UDPAddr).Port)
-	srv.lanCandidates = collectLanCandidates(listenPort)
 	return srv
 }
 
