@@ -94,7 +94,7 @@ func TestSeedConfigFileIfAbsent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	cfg := Config{Port: 40001, Name: "seeded", PingInterval: 25 * time.Second}
-	written, err := seedConfigFileIfAbsent(path, cfg, "/some/dir", true)
+	written, err := seedConfigFileIfAbsent(path, cfg, testExeDir("/some/dir"))
 	if err != nil {
 		t.Fatalf("seedConfigFileIfAbsent: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestSeedConfigFileIfAbsent(t *testing.T) {
 	if loaded.Name == nil || *loaded.Name != "seeded" {
 		t.Fatalf("seeded name = %v, want seeded", loaded.Name)
 	}
-	written, err = seedConfigFileIfAbsent(path, cfg, "/some/dir", true)
+	written, err = seedConfigFileIfAbsent(path, cfg, testExeDir("/some/dir"))
 	if err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestSeedConfigFileIfAbsent(t *testing.T) {
 
 func TestParseFlagsFromSeedsAbsentConfigFile(t *testing.T) {
 	dir := t.TempDir()
-	cfg, err := parseFlagsFrom([]string{"-port", "40001", "-name", "seeded"}, dir, true)
+	cfg, err := parseFlagsFrom([]string{"-port", "40001", "-name", "seeded"}, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestParseFlagsFromSeedsAbsentConfigFile(t *testing.T) {
 	if loaded.DBPath != nil {
 		t.Fatalf("seeded db = %q, want absent (recomputed default)", *loaded.DBPath)
 	}
-	again, err := parseFlagsFrom(nil, dir, true)
+	again, err := parseFlagsFrom(nil, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("second parse without flags: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestParseFlagsFromSeedsAbsentConfigFile(t *testing.T) {
 func TestParseFlagsFromFilePriority(t *testing.T) {
 	dir := t.TempDir()
 	writeConfigFile(t, dir, "{\"port\": 40002, \"name\": \"fromfile\"}\n")
-	cfg, err := parseFlagsFrom([]string{"-name", "fromflag"}, dir, true)
+	cfg, err := parseFlagsFrom([]string{"-name", "fromflag"}, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestParseFlagsFromExplicitMissingConfigSeedsWithFlags(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "absent.json")
 	args := []string{"-config", missing, "-port", "40004", "-name", "explicitseed"}
-	cfg, err := parseFlagsFrom(args, dir, true)
+	cfg, err := parseFlagsFrom(args, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("missing explicit config must seed, not fail: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestParseFlagsFromExplicitMissingConfigSeedsWithFlags(t *testing.T) {
 func TestParseFlagsFromInvalidFileFails(t *testing.T) {
 	dir := t.TempDir()
 	writeConfigFile(t, dir, "{\"port\": \"not-a-number\"}\n")
-	if _, err := parseFlagsFrom(nil, dir, true); err == nil {
+	if _, err := parseFlagsFrom(nil, testExeDir(dir)); err == nil {
 		t.Fatal("invalid config file must fail")
 	}
 }
@@ -198,7 +198,7 @@ func TestParseFlagsFromInvalidFileFails(t *testing.T) {
 func TestParseFlagsFromUnstartableConfigFails(t *testing.T) {
 	dir := t.TempDir()
 	args := []string{"-headless", "-api-only"}
-	if _, err := parseFlagsFrom(args, dir, true); err == nil {
+	if _, err := parseFlagsFrom(args, testExeDir(dir)); err == nil {
 		t.Fatal("merged config that cannot start must fail")
 	}
 	path := filepath.Join(dir, "config.json")
@@ -213,7 +213,7 @@ func TestParseFlagsFromEnvOverridesFileButFlagWins(t *testing.T) {
 	path := writeConfigFile(t, dir, "{\"port\": 40002, \"name\": \"fromfile\"}\n")
 	t.Setenv("UCHAT_PORT", "40005")
 	t.Setenv("UCHAT_NAME", "envname")
-	cfg, err := parseFlagsFrom([]string{"-name", "flagname"}, dir, true)
+	cfg, err := parseFlagsFrom([]string{"-name", "flagname"}, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestParseFlagsFromEnvDeclaredDisablesSeed(t *testing.T) {
 	unsetConfigEnv(t)
 	dir := t.TempDir()
 	t.Setenv("UCHAT_PORT", "40006")
-	cfg, err := parseFlagsFrom(nil, dir, true)
+	cfg, err := parseFlagsFrom(nil, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestParseFlagsFromExplicitMissingWithEnvDoesNotSeed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UCHAT_PORT", "40007")
 	missing := filepath.Join(dir, "absent.json")
-	cfg, err := parseFlagsFrom([]string{"-config", missing}, dir, true)
+	cfg, err := parseFlagsFrom([]string{"-config", missing}, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestParseFlagsFromEnvConfigPathSeedsWhenAbsent(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "from-env.json")
 	t.Setenv("UCHAT_CONFIG", missing)
-	cfg, err := parseFlagsFrom(nil, dir, true)
+	cfg, err := parseFlagsFrom(nil, testExeDir(dir))
 	if err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestParseFlagsFromArgConfigPathWinsOverEnvPath(t *testing.T) {
 	envPath := filepath.Join(dir, "from-env.json")
 	argPath := filepath.Join(dir, "from-arg.json")
 	t.Setenv("UCHAT_CONFIG", envPath)
-	if _, err := parseFlagsFrom([]string{"-config", argPath}, dir, true); err != nil {
+	if _, err := parseFlagsFrom([]string{"-config", argPath}, testExeDir(dir)); err != nil {
 		t.Fatalf("parseFlagsFrom: %v", err)
 	}
 	if _, err := loadFileConfig(argPath); err != nil {

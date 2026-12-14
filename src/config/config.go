@@ -167,12 +167,19 @@ func codedDefaults() Config {
 	}
 }
 
-func executableDir() (string, bool) {
+// executableDirectory carries the binary directory and whether it
+// could be determined; unfound means bare filenames (cwd-relative).
+type executableDirectory struct {
+	path  string
+	found bool
+}
+
+func currentExecutableDirectory() executableDirectory {
 	exePath, err := os.Executable()
 	if err != nil {
-		return ".", false
+		return executableDirectory{path: ".", found: false}
 	}
-	return filepath.Dir(exePath), true
+	return executableDirectory{path: filepath.Dir(exePath), found: true}
 }
 
 // finalizeConfig is the single config construction point: computed
@@ -183,8 +190,7 @@ func executableDir() (string, bool) {
 // Finalize applies computed defaults then validates, resolving the
 // executable directory itself. Idempotent on finalized configs.
 func (cfg Config) Finalize() (Config, error) {
-	exeDir, exeOK := executableDir()
-	return finalizeConfig(cfg, exeDir, exeOK)
+	return finalizeConfig(cfg, currentExecutableDirectory())
 }
 
 func validateConfig(cfg Config) error {
@@ -206,20 +212,20 @@ func validateConfig(cfg Config) error {
 	return nil
 }
 
-func finalizeConfig(cfg Config, exeDir string, exeOK bool) (Config, error) {
-	merged := withDefaults(cfg, exeDir, exeOK)
+func finalizeConfig(cfg Config, exeDir executableDirectory) (Config, error) {
+	merged := withDefaults(cfg, exeDir)
 	if err := validateConfig(merged); err != nil {
 		return Config{}, err
 	}
 	return merged, nil
 }
 
-func withDefaults(cfg Config, exeDir string, exeOK bool) Config {
+func withDefaults(cfg Config, exeDir executableDirectory) Config {
 	if cfg.PingInterval < pingMinimalInterval {
 		cfg.PingInterval = pingMinimalInterval
 	}
 	if cfg.DBPath == "" {
-		cfg.DBPath = defaultDBPath(cfg.Port, exeDir, exeOK)
+		cfg.DBPath = defaultDBPath(cfg.Port, exeDir)
 	}
 	if cfg.Name == "" {
 		cfg.Name = generateRandomName()
@@ -227,12 +233,12 @@ func withDefaults(cfg Config, exeDir string, exeOK bool) Config {
 	return cfg
 }
 
-func defaultDBPath(port int, exeDir string, exeOK bool) string {
+func defaultDBPath(port int, exeDir executableDirectory) string {
 	fileName := fmt.Sprintf("uchat_%d.db", port)
-	if !exeOK {
+	if !exeDir.found {
 		return fileName
 	}
-	return filepath.Join(exeDir, fileName)
+	return filepath.Join(exeDir.path, fileName)
 }
 
 func generateRandomName() string {

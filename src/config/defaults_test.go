@@ -6,8 +6,13 @@ import (
 	"time"
 )
 
+// testExeDir builds a found executable directory for tests.
+func testExeDir(path string) executableDirectory {
+	return executableDirectory{path: path, found: true}
+}
+
 func TestWithDefaultsClampsAndFills(t *testing.T) {
-	cfg := withDefaults(Config{Port: 34568, PingInterval: time.Second}, "/some/dir", true)
+	cfg := withDefaults(Config{Port: 34568, PingInterval: time.Second}, testExeDir("/some/dir"))
 	if cfg.PingInterval != pingMinimalInterval {
 		t.Fatalf("ping = %v, want clamp to %v", cfg.PingInterval, pingMinimalInterval)
 	}
@@ -21,14 +26,14 @@ func TestWithDefaultsClampsAndFills(t *testing.T) {
 
 func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
 	in := Config{Port: 1, PingInterval: 30 * time.Second, DBPath: "custom.db", Name: "alice"}
-	out := withDefaults(in, "/some/dir", true)
+	out := withDefaults(in, testExeDir("/some/dir"))
 	if out != in {
 		t.Fatalf("withDefaults(explicit) = %+v, want unchanged %+v", out, in)
 	}
 }
 
 func TestDefaultDBPathWithoutExecutableDir(t *testing.T) {
-	if got := defaultDBPath(1234, "/ignored", false); got != "uchat_1234.db" {
+	if got := defaultDBPath(1234, executableDirectory{path: "/ignored"}); got != "uchat_1234.db" {
 		t.Fatalf("defaultDBPath no-exe = %q, want bare filename", got)
 	}
 }

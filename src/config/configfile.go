@@ -68,14 +68,14 @@ func configEqualsValue(argument string) (string, bool) {
 
 // resolveConfigPath returns the explicit path when set, otherwise
 // config.json next to the binary (plain name when unknown).
-func resolveConfigPath(explicitPath, exeDir string, exeOK bool) string {
+func resolveConfigPath(explicitPath string, exeDir executableDirectory) string {
 	if explicitPath != "" {
 		return explicitPath
 	}
-	if !exeOK {
+	if !exeDir.found {
 		return "config.json"
 	}
-	return filepath.Join(exeDir, "config.json")
+	return filepath.Join(exeDir.path, "config.json")
 }
 
 // loadFileConfig decodes the JSON config at path. Unknown fields
@@ -232,7 +232,7 @@ func loadConfigLayer(path string, explicit bool) (*fileConfig, bool, error) {
 // toFileConfig snapshots an effective config as file values. The
 // database path is omitted when empty or the computed default, so
 // a seeded file stays valid if the binary moves directory.
-func toFileConfig(cfg Config, exeDir string, exeOK bool) fileConfig {
+func toFileConfig(cfg Config, exeDir executableDirectory) fileConfig {
 	pingValue := cfg.PingInterval.String()
 	apiOnly, headless := cfg.Mode.flags()
 	fileCfg := fileConfig{
@@ -245,14 +245,14 @@ func toFileConfig(cfg Config, exeDir string, exeOK bool) fileConfig {
 		UPnPExternalPort: &cfg.UPnPExternalPort,
 	}
 	if cfg.DBPath != "" &&
-		cfg.DBPath != defaultDBPath(cfg.Port, exeDir, exeOK) {
+		cfg.DBPath != defaultDBPath(cfg.Port, exeDir) {
 		fileCfg.DBPath = &cfg.DBPath
 	}
 	return fileCfg
 }
 
-func marshalFileConfig(cfg Config, exeDir string, exeOK bool) ([]byte, error) {
-	content, err := json.MarshalIndent(toFileConfig(cfg, exeDir, exeOK), "", "  ")
+func marshalFileConfig(cfg Config, exeDir executableDirectory) ([]byte, error) {
+	content, err := json.MarshalIndent(toFileConfig(cfg, exeDir), "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal config file: %w", err)
 	}
@@ -262,8 +262,8 @@ func marshalFileConfig(cfg Config, exeDir string, exeOK bool) ([]byte, error) {
 // seedConfigFileIfAbsent creates path with cfg serialized when it
 // does not exist yet, reporting whether it wrote the file. An
 // existing file is never overwritten.
-func seedConfigFileIfAbsent(path string, cfg Config, exeDir string, exeOK bool) (bool, error) {
-	content, err := marshalFileConfig(cfg, exeDir, exeOK)
+func seedConfigFileIfAbsent(path string, cfg Config, exeDir executableDirectory) (bool, error) {
+	content, err := marshalFileConfig(cfg, exeDir)
 	if err != nil {
 		return false, err
 	}
@@ -297,7 +297,7 @@ func writeSeedFile(path string, file *os.File, content []byte) (bool, error) {
 // fallback, parses args, applies the usual computed defaults and
 // validates the result. Explicit flags therefore win over the
 // file values already folded into defaults.
-func parseWithDefaults(args []string, defaults Config, configPath, exeDir string, exeOK bool) (Config, error) {
+func parseWithDefaults(args []string, defaults Config, configPath string, exeDir executableDirectory) (Config, error) {
 	flagSet := flag.NewFlagSet("uchat", flag.ContinueOnError)
 	flagSet.String("config", configPath,
 		"path to JSON config file (default: config.json next to the binary)")
@@ -310,7 +310,7 @@ func parseWithDefaults(args []string, defaults Config, configPath, exeDir string
 	if err != nil {
 		return Config{}, err
 	}
-	return finalizeConfig(built, exeDir, exeOK)
+	return finalizeConfig(built, exeDir)
 }
 
 func resolveConfigSelection(args []string) (string, bool, error) {
@@ -337,12 +337,12 @@ func applyConfigLayers(fileCfg *fileConfig) (Config, bool, error) {
 	return defaults, envDeclared, nil
 }
 
-func resolveDefaults(args []string, exeDir string, exeOK bool) (Config, string, bool, error) {
+func resolveDefaults(args []string, exeDir executableDirectory) (Config, string, bool, error) {
 	explicitPath, explicit, err := resolveConfigSelection(args)
 	if err != nil {
 		return Config{}, "", false, err
 	}
-	configPath := resolveConfigPath(explicitPath, exeDir, exeOK)
+	configPath := resolveConfigPath(explicitPath, exeDir)
 	fileCfg, seedAfter, err := loadConfigLayer(configPath, explicit)
 	if err != nil {
 		return Config{}, "", false, err
@@ -361,18 +361,18 @@ func resolveDefaults(args []string, exeDir string, exeOK bool) (Config, string, 
 // then environment under the flag defaults, parses, validates,
 // and seeds the file when none existed and no parameter
 // environment variable was declared.
-func parseFlagsFrom(args []string, exeDir string, exeOK bool) (Config, error) {
-	defaults, configPath, seedAfter, err := resolveDefaults(args, exeDir, exeOK)
+func parseFlagsFrom(args []string, exeDir executableDirectory) (Config, error) {
+	defaults, configPath, seedAfter, err := resolveDefaults(args, exeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	merged, err := parseWithDefaults(args, defaults, configPath, exeDir, exeOK)
+	merged, err := parseWithDefaults(args, defaults, configPath, exeDir)
 	if err != nil {
 		return Config{}, err
 	}
 	var seedErr error
 	if seedAfter {
-		_, seedErr = seedConfigFileIfAbsent(configPath, merged, exeDir, exeOK)
+		_, seedErr = seedConfigFileIfAbsent(configPath, merged, exeDir)
 	}
 	if seedErr != nil {
 		return Config{}, seedErr
@@ -383,8 +383,8 @@ func parseFlagsFrom(args []string, exeDir string, exeOK bool) (Config, error) {
 // ParseFlags is the process entry point: it parses os.Args and
 // exits like the standard flag package on error or -h.
 func ParseFlags() Config {
-	exeDir, exeOK := executableDir()
-	cfg, err := parseFlagsFrom(os.Args[1:], exeDir, exeOK)
+	exeDir := currentExecutableDirectory()
+	cfg, err := parseFlagsFrom(os.Args[1:], exeDir)
 	if err == nil {
 		return cfg
 	}
