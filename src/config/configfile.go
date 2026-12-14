@@ -301,10 +301,15 @@ func parseWithDefaults(args []string, defaults Config, configPath string, exeDir
 	flagSet := flag.NewFlagSet("uchat", flag.ContinueOnError)
 	flagSet.String("config", configPath,
 		"path to JSON config file (default: config.json next to the binary)")
+	versionFlag := flagSet.Bool("version", false,
+		"print version information and exit")
 	network := registerNetworkFlags(flagSet, defaults)
 	node := registerNodeFlags(flagSet, defaults)
 	if err := flagSet.Parse(args); err != nil {
 		return Config{}, err
+	}
+	if *versionFlag {
+		return Config{}, errVersionRequested
 	}
 	built, err := buildConfig(network, node)
 	if err != nil {
@@ -387,6 +392,10 @@ func ParseFlags() Config {
 	cfg, err := parseFlagsFrom(os.Args[1:], exeDir)
 	if err == nil {
 		return cfg
+	}
+	if errors.Is(err, errVersionRequested) {
+		fmt.Print(buildVersionText())
+		os.Exit(0)
 	}
 	if errors.Is(err, flag.ErrHelp) {
 		os.Exit(0)

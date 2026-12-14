@@ -177,6 +177,7 @@ derniers événements en mémoire, toujours aussi sur stderr.
 | `-api-only` | `false` | ne sert que `/api/*`, sans interface web |
 | `-headless` | `false` | nœud UDP seul (incompatible avec `-api-only`) |
 | `-name` | aléatoire (16 car.) | nom du nœud, 16 octets UTF-8 max |
+| `-version` | — | affiche module, version, commit et date, puis sort (code 0) |
 
 Au premier démarrage sans fichier, `config.json` est créé avec
 les paramètres effectifs : ensuite `./uchat` seul suffit.
@@ -186,6 +187,8 @@ déclarée, aucun fichier absent n’est seedé. Absent explicite =
 WARN + seed ; inconnu = erreur loggée + ignoré ; invalide =
 refusé.
 Détail : [`doc/STARTUP.md`](doc/STARTUP.md).
+Exploitation en service (données, sauvegarde, proxy) :
+[`doc/DEPLOY.md`](doc/DEPLOY.md).
 
 ## Commandes Makefile
 
