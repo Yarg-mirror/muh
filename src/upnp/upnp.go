@@ -105,10 +105,10 @@ func firstMapping(responders *discovery, localPort, externalPort uint16, timeout
 	var lastErr error
 	for {
 		candidate, err := responders.next()
+		if err != nil && lastErr != nil {
+			return nil, lastErr
+		}
 		if err != nil {
-			if lastErr != nil {
-				return nil, lastErr
-			}
 			return nil, err
 		}
 		mapping, err := mapCandidate(localPort, externalPort, timeout, candidate)

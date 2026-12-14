@@ -27,11 +27,11 @@ func (s *Server) handleHello(remote *net.UDPAddr, body *envelope.HelloBody) {
 // finishHandshake emits PeerLearned and sends an initial PING to measure
 // the peer's RTT, shared by HELLO and HELLO_ACK handling.
 func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
+	fingerprintText := ""
+	if !info.fingerprint.IsZero() {
+		fingerprintText = info.fingerprint.Hex()
+	}
 	if s.hooks.OnPeerLearned != nil {
-		fingerprintText := ""
-		if !info.fingerprint.IsZero() {
-			fingerprintText = info.fingerprint.Hex()
-		}
 		s.hooks.OnPeerLearned(remote, info.name, fingerprintText)
 	}
 	s.sendPing(remote)
@@ -54,14 +54,14 @@ func (s *Server) handleReject(remote *net.UDPAddr, reason uint8) {
 		s.dropPeer(remote, reasonName)
 		return
 	}
-	if reason == envelope.RejectUnknownSender {
-		log.Info("peer refused message, unknown sender", "remote", remote.String())
-		if s.hooks.OnReject != nil {
-			s.hooks.OnReject(remote, reason)
-		}
+	if reason != envelope.RejectUnknownSender {
+		s.reconnectWithHello(remote, reasonName)
 		return
 	}
-	s.reconnectWithHello(remote, reasonName)
+	log.Info("peer refused message, unknown sender", "remote", remote.String())
+	if s.hooks.OnReject != nil {
+		s.hooks.OnReject(remote, reason)
+	}
 }
 
 func (s *Server) reconnectWithHello(remote *net.UDPAddr, reasonName string) {

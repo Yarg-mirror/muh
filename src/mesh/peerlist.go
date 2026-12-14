@@ -46,11 +46,12 @@ type sharedPeerEntry struct {
 
 func sortSharedPeers(list []sharedPeerEntry, ascending bool) []*net.UDPAddr {
 	slices.SortFunc(list, func(a, b sharedPeerEntry) int {
+		firstCount, secondCount := a.count, b.count
+		if !ascending {
+			firstCount, secondCount = b.count, a.count
+		}
 		if a.count != b.count {
-			if ascending {
-				return cmp.Compare(a.count, b.count)
-			}
-			return cmp.Compare(b.count, a.count)
+			return cmp.Compare(firstCount, secondCount)
 		}
 		return strings.Compare(a.addr.String(), b.addr.String())
 	})

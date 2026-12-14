@@ -115,10 +115,12 @@ func (s *Service) RefuseContact(contactID string) error {
 }
 
 func (s *Service) purgeRefusedContact(contact store.Contact) error {
+	var deleteErr error
 	if s.hasStore() {
-		if err := s.store.DeleteMessagesBySender(contact.ID); err != nil {
-			return err
-		}
+		deleteErr = s.store.DeleteMessagesBySender(contact.ID)
+	}
+	if deleteErr != nil {
+		return deleteErr
 	}
 	return s.contacts.DeleteContact(contact.ID)
 }

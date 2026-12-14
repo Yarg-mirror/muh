@@ -60,14 +60,15 @@ func (s *Server) encodeEnvelope(remote *net.UDPAddr, env *envelope.Envelope) ([]
 	if err != nil {
 		return nil, err
 	}
-	if signed {
-		var signature envelope.Signature
-		copy(signature[:], s.identity.Sign(data))
-		env.Signature = &signature
-		data, err = appendEnvelopeSignature(data, signature[:])
-		if err != nil {
-			return nil, err
-		}
+	if !signed {
+		return data, nil
+	}
+	var signature envelope.Signature
+	copy(signature[:], s.identity.Sign(data))
+	env.Signature = &signature
+	data, err = appendEnvelopeSignature(data, signature[:])
+	if err != nil {
+		return nil, err
 	}
 	return data, nil
 }

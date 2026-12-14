@@ -262,19 +262,26 @@ func (s *Service) markFailed(checksum string) {
 		return
 	}
 	s.retryAck(checksum)
-	if s.hasStore() {
-		changed, err := s.store.Fail(checksum)
-		if err != nil {
-			log.Error("failed to mark message failed", "checksum", checksum,
-				"error", err)
-			return
-		}
-		if !changed {
-			return
-		}
+	if !s.failStoredMessage(checksum) {
+		return
 	}
 	log.Warn("message delivery failed", "checksum", checksum)
 	s.mesh.Publish(mesh.EventMessageFailed, ackPayload{Checksum: checksum, Delivered: false})
+}
+
+// failStoredMessage records the failure in the store and reports
+// whether the failure event should be published.
+func (s *Service) failStoredMessage(checksum string) bool {
+	if !s.hasStore() {
+		return true
+	}
+	changed, err := s.store.Fail(checksum)
+	if err != nil {
+		log.Error("failed to mark message failed", "checksum", checksum,
+			"error", err)
+		return false
+	}
+	return changed
 }
 
 func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt string, raw []byte) {

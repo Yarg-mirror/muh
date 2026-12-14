@@ -109,17 +109,17 @@ func decodeBase64File(path string) ([]byte, error) {
 // LoadOrCreate charge la paire, ou en génère une si aucun fichier n'existe.
 // Paire à moitié présente ou corrompue = erreur, jamais régénérée.
 func LoadOrCreate(base string) (*Identity, error) {
-	if !exists(keyPath(base)) && !exists(pubPath(base)) {
-		id, err := Generate()
-		if err != nil {
-			return nil, err
-		}
-		if err := Save(id, base); err != nil {
-			return nil, err
-		}
-		return id, nil
+	if exists(keyPath(base)) || exists(pubPath(base)) {
+		return Load(base)
 	}
-	return Load(base)
+	id, err := Generate()
+	if err != nil {
+		return nil, err
+	}
+	if err := Save(id, base); err != nil {
+		return nil, err
+	}
+	return id, nil
 }
 
 func exists(path string) bool {

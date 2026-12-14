@@ -24,10 +24,16 @@ func waitForShutdown(webServer *http.Server, udpServer *mesh.Server) {
 	if webServer != nil {
 		shutdownWeb(webServer)
 	}
-	if udpServer != nil {
-		if err := udpServer.Close(); err != nil {
-			log.Error("UDP server shutdown error", "error", err)
-		}
+	closeUDPServer(udpServer)
+}
+
+// closeUDPServer closes the UDP server when present.
+func closeUDPServer(udpServer *mesh.Server) {
+	if udpServer == nil {
+		return
+	}
+	if err := udpServer.Close(); err != nil {
+		log.Error("UDP server shutdown error", "error", err)
 	}
 }
 

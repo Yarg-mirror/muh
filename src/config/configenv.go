@@ -82,13 +82,12 @@ func applyNodeEnvDefaults(defaults *Config, state *envOverlayState) {
 		"UCHAT_API_ONLY", strconv.ParseBool)
 	applyEnvOverlay(state, &headless,
 		"UCHAT_HEADLESS", strconv.ParseBool)
-	if state.err == nil {
-		mode, err := parseWebMode(apiOnly, headless)
-		if err != nil {
-			state.err = err
-		} else {
-			defaults.Mode = mode
-		}
+	mode, modeErr := parseWebMode(apiOnly, headless)
+	if state.err == nil && modeErr != nil {
+		state.err = modeErr
+	}
+	if state.err == nil && modeErr == nil {
+		defaults.Mode = mode
 	}
 	applyEnvOverlay(state, &defaults.Name, "UCHAT_NAME", parseEnvString)
 	applyEnvOverlay(state, &defaults.UPnPEnabled,

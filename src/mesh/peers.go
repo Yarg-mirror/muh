@@ -85,11 +85,12 @@ func validatePeerUpdate(addr *net.UDPAddr, name string, mode NodeMode) bool {
 	if name == "" && mode == ModeUnknown {
 		return false
 	}
-	if name != "" {
-		if err := ValidateName(name); err != nil {
-			log.Warn("invalid peer name", "remote", addr.String(), "error", err)
-			return false
-		}
+	if name == "" {
+		return true
+	}
+	if err := ValidateName(name); err != nil {
+		log.Warn("invalid peer name", "remote", addr.String(), "error", err)
+		return false
 	}
 	return true
 }
@@ -142,11 +143,12 @@ func applyPeerFieldUpdates(peer *peer, name string, mode NodeMode, peerCount int
 // learnPeerPubKeyLocked learns or validates the peer public key under
 // TOFU: a differing key rejects the update entirely. Caller must hold s.mu.
 func learnPeerPubKeyLocked(peerAddr string, peer *peer, pubKey []byte) (pubLearned, rejected bool) {
+	keyMatches := len(pubKey) == ed25519.PublicKeySize && bytes.Equal(peer.pubKey, pubKey)
+	if peer.pubKey != nil && len(pubKey) == ed25519.PublicKeySize && !keyMatches {
+		log.Warn("HELLO rejected: peer public key changed", "remote", peerAddr)
+		return false, true
+	}
 	if peer.pubKey != nil {
-		if len(pubKey) == ed25519.PublicKeySize && !bytes.Equal(peer.pubKey, pubKey) {
-			log.Warn("HELLO rejected: peer public key changed", "remote", peerAddr)
-			return false, true
-		}
 		return false, false
 	}
 	if len(pubKey) == ed25519.PublicKeySize {
@@ -309,12 +311,13 @@ func (s *Server) dropPeer(remote *net.UDPAddr, reason string) {
 		return
 	}
 	log.Info("peer dropped", "remote", key, "reason", reason)
-	if connected {
-		if s.hooks.OnPeerLost != nil {
-			s.hooks.OnPeerLost(remote)
-		}
-		s.publish(EventPeers, s.PeerInfos())
+	if !connected {
+		return
 	}
+	if s.hooks.OnPeerLost != nil {
+		s.hooks.OnPeerLost(remote)
+	}
+	s.publish(EventPeers, s.PeerInfos())
 }
 
 // touchPeer refreshes liveness; allowPending lets pre-handshake peers talk.

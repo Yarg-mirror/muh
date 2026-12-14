@@ -29,10 +29,9 @@ func handlerOptions(level string) *slog.HandlerOptions {
 	return &slog.HandlerOptions{
 		Level: parseLevel(level),
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.LevelKey {
-				if lvl, ok := a.Value.Any().(slog.Level); ok && lvl == LevelGrave {
-					return slog.String(slog.LevelKey, "GRAVE")
-				}
+			levelValue, isLevel := a.Value.Any().(slog.Level)
+			if a.Key == slog.LevelKey && isLevel && levelValue == LevelGrave {
+				return slog.String(slog.LevelKey, "GRAVE")
 			}
 			return a
 		},

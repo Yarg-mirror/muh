@@ -165,14 +165,14 @@ func helloKeyAndObserved(payload []byte, shortLen int) ([]byte, string, error) {
 
 // DecodeHello parses a HELLO or HELLO_ACK payload.
 func DecodeHello(payload []byte) (HelloBody, error) {
-	if len(payload) >= helloHeaderSize {
-		shortLen, err := helloShortLen(payload)
-		if err != nil {
-			return HelloBody{}, err
-		}
-		return decodeHelloBody(payload, shortLen)
+	if !(len(payload) >= helloHeaderSize) {
+		return HelloBody{}, fmt.Errorf("hello payload too short: %d bytes", len(payload))
 	}
-	return HelloBody{}, fmt.Errorf("hello payload too short: %d bytes", len(payload))
+	shortLen, err := helloShortLen(payload)
+	if err != nil {
+		return HelloBody{}, err
+	}
+	return decodeHelloBody(payload, shortLen)
 }
 
 func modeByte(mode NodeMode) (uint8, error) {

@@ -588,15 +588,14 @@ function updateDelivered(state, checksum, delivered) {
   let receivedAt = '';
   let deliveryStatus = 'retrying';
   for (const message of state.allMessages) {
-    if (message.checksum === checksum) {
-      if (delivered) {
-        message.status = 'delivered';
-      } else if (message.status === 'delivered') {
-        message.status = 'pending';
-      }
-      receivedAt = message.received_at;
-      deliveryStatus = deliveryState(message);
+    if (message.checksum !== checksum) continue;
+    if (delivered) {
+      message.status = 'delivered';
+    } else if (message.status === 'delivered') {
+      message.status = 'pending';
     }
+    receivedAt = message.received_at;
+    deliveryStatus = deliveryState(message);
   }
   const entry = state.messageIndex.get(checksum);
   if (entry && entry.delivery) {

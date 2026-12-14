@@ -25,10 +25,10 @@ func (s *Server) beginServing() bool {
 // stop=true ends the loop; oversized returns nil remote with stop=false.
 func (s *Server) nextDatagram(buffer []byte) (remote *net.UDPAddr, packet []byte, stop bool) {
 	bytesRead, remote, err := s.Conn.ReadFromUDP(buffer)
+	if err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Error("UDP read error", "error", err)
+	}
 	if err != nil {
-		if !errors.Is(err, net.ErrClosed) {
-			log.Error("UDP read error", "error", err)
-		}
 		return nil, nil, true
 	}
 	if bytesRead > MaxMessageSize {
@@ -65,23 +65,45 @@ type decodedBodies struct {
 
 func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedBodies, bool) {
 	var bodies decodedBodies
+	hello, helloOK := decodeRemoteHelloBody(remote, env)
+	if !helloOK {
+		return bodies, false
+	}
 	if isHelloType(env.Type) {
-		body, err := envelope.DecodeHello(env.Payload)
-		if err != nil {
-			log.Debug("undecodable HELLO payload", "remote", remote.String(), "error", err)
-			return bodies, false
-		}
-		bodies.hello = &body
+		bodies.hello = &hello
+	}
+	goodbyeAt, goodbyeOK := decodeRemoteGoodbyeBody(remote, env)
+	if !goodbyeOK {
+		return bodies, false
 	}
 	if env.Type == envelope.GOODBYE {
-		ts, err := envelope.DecodeGoodbye(env.Payload)
-		if err != nil {
-			log.Warn("invalid GOODBYE payload", "remote", remote.String(), "error", err)
-			return bodies, false
-		}
-		bodies.goodbyeAt = ts
+		bodies.goodbyeAt = goodbyeAt
 	}
 	return bodies, true
+}
+
+func decodeRemoteHelloBody(remote *net.UDPAddr, env *envelope.Envelope) (envelope.HelloBody, bool) {
+	if !isHelloType(env.Type) {
+		return envelope.HelloBody{}, true
+	}
+	body, err := envelope.DecodeHello(env.Payload)
+	if err != nil {
+		log.Debug("undecodable HELLO payload", "remote", remote.String(), "error", err)
+		return envelope.HelloBody{}, false
+	}
+	return body, true
+}
+
+func decodeRemoteGoodbyeBody(remote *net.UDPAddr, env *envelope.Envelope) (time.Time, bool) {
+	if env.Type != envelope.GOODBYE {
+		return time.Time{}, true
+	}
+	timestamp, err := envelope.DecodeGoodbye(env.Payload)
+	if err != nil {
+		log.Warn("invalid GOODBYE payload", "remote", remote.String(), "error", err)
+		return time.Time{}, false
+	}
+	return timestamp, true
 }
 
 func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {

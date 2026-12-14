@@ -52,11 +52,12 @@ func signedShapeOK(remote *net.UDPAddr, env *envelope.Envelope) bool {
 }
 
 func (s *Server) signingPubKey(remote *net.UDPAddr, env *envelope.Envelope, helloBody *envelope.HelloBody) (ed25519.PublicKey, bool) {
-	if isHelloType(env.Type) {
-		if helloBody == nil {
-			return nil, false
-		}
+	helloType := isHelloType(env.Type)
+	if helloType && helloBody != nil {
 		return ed25519.PublicKey(helloBody.PubKey), true
+	}
+	if helloType {
+		return nil, false
 	}
 	learned, ok := s.learnedPubKey(remote)
 	if !ok {

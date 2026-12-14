@@ -213,14 +213,14 @@ function bindNamedHandlers(state, source) {
 }
 
 function startStream(state) {
-  if (typeof EventSource === 'undefined') {
-    if (state.options.onUnsupported) state.options.onUnsupported();
-    startFallbackPolling(state);
+  if (typeof EventSource !== 'undefined') {
+    state.eventSource = new EventSource('/api/v1/events');
+    bindStreamHandlers(state, state.eventSource);
+    bindNamedHandlers(state, state.eventSource);
     return;
   }
-  state.eventSource = new EventSource('/api/v1/events');
-  bindStreamHandlers(state, state.eventSource);
-  bindNamedHandlers(state, state.eventSource);
+  if (state.options.onUnsupported) state.options.onUnsupported();
+  startFallbackPolling(state);
 }
 
 // A stream closed while the tab was hidden (throttled or discarded by

@@ -215,10 +215,14 @@ func (sink streamSink) writeEvent(event Event) error {
 // writeFrame writes and flushes one frame under a short write deadline. The
 // deadline is cleared afterwards so an idle stream never keeps a stale one.
 func (sink streamSink) writeFrame(frame []byte) error {
+	var deadlineErr error
 	if sink.controller != nil {
-		if err := sink.controller.SetWriteDeadline(time.Now().Add(eventWriteTimeout)); err != nil {
-			return err
-		}
+		deadlineErr = sink.controller.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
+	}
+	if deadlineErr != nil {
+		return deadlineErr
+	}
+	if sink.controller != nil {
 		defer sink.controller.SetWriteDeadline(time.Time{})
 	}
 	if _, err := sink.w.Write(frame); err != nil {

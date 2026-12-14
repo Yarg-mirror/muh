@@ -96,16 +96,18 @@ func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
 // loadNodeIdentity loads the durable key pair beside the DB (binary dir
 // by default); an in-memory DB gets a fresh ephemeral identity.
 func loadNodeIdentity(dbPath string) (*identity.Identity, error) {
+	var nodeIdentity *identity.Identity
+	var err error
 	if dbPath == ":memory:" {
-		id, err := identity.Generate()
-		if err != nil {
-			return nil, fmt.Errorf("generate node identity: %w", err)
-		}
-		return id, nil
+		nodeIdentity, err = identity.Generate()
+	} else {
+		nodeIdentity, err = identity.LoadOrCreate(dbPath)
 	}
-	id, err := identity.LoadOrCreate(dbPath)
+	if err != nil && dbPath == ":memory:" {
+		return nil, fmt.Errorf("generate node identity: %w", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("load node identity: %w", err)
 	}
-	return id, nil
+	return nodeIdentity, nil
 }

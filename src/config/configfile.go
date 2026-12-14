@@ -43,10 +43,11 @@ func scanConfigFlag(args []string) (string, bool) {
 		if argument == "--" {
 			break
 		}
-		if argument == "-config" || argument == "--config" {
-			if index+1 == len(args) {
-				break
-			}
+		configFlag := argument == "-config" || argument == "--config"
+		if configFlag && index+1 == len(args) {
+			break
+		}
+		if configFlag {
 			foundPath, found = args[index+1], true
 		}
 		if value, matched := configEqualsValue(argument); matched {
@@ -158,18 +159,27 @@ func applyNetworkFileDefaults(defaults Config, fileCfg *fileConfig) (Config, err
 	}
 	overlayValue(&defaults.Port, fileCfg.Port)
 	overlayValue(&defaults.Bootstrap, fileCfg.Bootstrap)
-	if fileCfg.PingInterval != nil {
-		pingInterval, err := time.ParseDuration(*fileCfg.PingInterval)
-		if err != nil {
-			return Config{}, fmt.Errorf("invalid ping-interval in config file: %w", err)
-		}
-		defaults.PingInterval = pingInterval
+	if err := overlayPingInterval(&defaults, fileCfg.PingInterval); err != nil {
+		return Config{}, err
 	}
 	overlayValue(&defaults.WebPort, fileCfg.WebPort)
 	overlayValue(&defaults.WebAddr, fileCfg.WebAddr)
 	overlayValue(&defaults.DBPath, fileCfg.DBPath)
 	overlayValue(&defaults.LogLevel, fileCfg.LogLevel)
 	return defaults, nil
+}
+
+// overlayPingInterval parses the file ping-interval onto defaults.
+func overlayPingInterval(defaults *Config, intervalText *string) error {
+	if intervalText == nil {
+		return nil
+	}
+	pingInterval, err := time.ParseDuration(*intervalText)
+	if err != nil {
+		return fmt.Errorf("invalid ping-interval in config file: %w", err)
+	}
+	defaults.PingInterval = pingInterval
+	return nil
 }
 
 func validateFilePorts(fileCfg *fileConfig) error {
@@ -234,10 +244,9 @@ func toFileConfig(cfg Config, exeDir string, exeOK bool) fileConfig {
 		UPnPEnabled:      &cfg.UPnPEnabled,
 		UPnPExternalPort: &cfg.UPnPExternalPort,
 	}
-	if cfg.DBPath != "" {
-		if cfg.DBPath != defaultDBPath(cfg.Port, exeDir, exeOK) {
-			fileCfg.DBPath = &cfg.DBPath
-		}
+	if cfg.DBPath != "" &&
+		cfg.DBPath != defaultDBPath(cfg.Port, exeDir, exeOK) {
+		fileCfg.DBPath = &cfg.DBPath
 	}
 	return fileCfg
 }
@@ -306,15 +315,12 @@ func parseWithDefaults(args []string, defaults Config, configPath, exeDir string
 
 func resolveConfigSelection(args []string) (string, bool, error) {
 	explicitPath, explicit := scanConfigFlag(args)
-	if !explicit {
-		if envPath, declared := os.LookupEnv("UCHAT_CONFIG"); declared {
-			explicitPath, explicit = envPath, true
-		}
+	envPath, declared := os.LookupEnv("UCHAT_CONFIG")
+	if !explicit && declared {
+		explicitPath, explicit = envPath, true
 	}
-	if explicit {
-		if explicitPath == "" {
-			return "", false, fmt.Errorf("-config requires a path")
-		}
+	if explicit && explicitPath == "" {
+		return "", false, fmt.Errorf("-config requires a path")
 	}
 	return explicitPath, explicit, nil
 }
@@ -364,10 +370,12 @@ func parseFlagsFrom(args []string, exeDir string, exeOK bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	var seedErr error
 	if seedAfter {
-		if _, err := seedConfigFileIfAbsent(configPath, merged, exeDir, exeOK); err != nil {
-			return Config{}, err
-		}
+		_, seedErr = seedConfigFileIfAbsent(configPath, merged, exeDir, exeOK)
+	}
+	if seedErr != nil {
+		return Config{}, seedErr
 	}
 	return merged, nil
 }

@@ -25,12 +25,13 @@ func startServices(cfg config.Config, udpServer *mesh.Server, messageStore *stor
 	go udpServer.Serve()
 
 	var webServer *http.Server
-	if cfg.Mode != config.WebModeHeadless {
-		var err error
-		webServer, err = startWebServer(cfg, udpServer, service, messageStore, logStore, broker)
-		if err != nil {
-			return nil, fmt.Errorf("start web server: %w", err)
-		}
+	if cfg.Mode == config.WebModeHeadless {
+		return webServer, nil
+	}
+	var err error
+	webServer, err = startWebServer(cfg, udpServer, service, messageStore, logStore, broker)
+	if err != nil {
+		return nil, fmt.Errorf("start web server: %w", err)
 	}
 	return webServer, nil
 }
