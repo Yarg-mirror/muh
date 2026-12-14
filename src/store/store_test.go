@@ -313,6 +313,71 @@ func TestStorePending(t *testing.T) {
 	}
 }
 
+func TestStoreFailedOutgoingAndRevive(t *testing.T) {
+	messageStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+	defer messageStore.Close()
+
+	record := func(recipient [16]byte, text string) string {
+		t.Helper()
+		env := envelope.New(envelope.MSG)
+		env.Payload = []byte(text)
+		env.RecipientID = recipient
+		raw, err := env.MarshalBinary()
+		if err != nil {
+			t.Fatalf("marshal %s: %v", text, err)
+		}
+		if _, _, err := messageStore.Record("alice", "bob", text, env.Checksum.Hex(), "", raw); err != nil {
+			t.Fatalf("record %s: %v", text, err)
+		}
+		return env.Checksum.Hex()
+	}
+	var bobFingerprint, carolFingerprint [16]byte
+	copy(bobFingerprint[:], "bob-fingerprint0")
+	copy(carolFingerprint[:], "carol-prints-001")
+
+	failedBob := record(bobFingerprint, "failed bob")
+	if _, err := messageStore.Fail(failedBob); err != nil {
+		t.Fatalf("fail bob message: %v", err)
+	}
+	record(bobFingerprint, "still pending")
+	failedCarol := record(carolFingerprint, "failed carol")
+	if _, err := messageStore.Fail(failedCarol); err != nil {
+		t.Fatalf("fail carol message: %v", err)
+	}
+
+	bobText := hex.EncodeToString(bobFingerprint[:])
+	failed, err := messageStore.FailedOutgoingTo(bobText)
+	if err != nil {
+		t.Fatalf("failed outgoing failed: %v", err)
+	}
+	if len(failed) != 1 || failed[0].Checksum != failedBob {
+		t.Fatalf("expected only failed bob message, got %+v", failed)
+	}
+
+	changed, err := messageStore.Revive(failedBob)
+	if err != nil || !changed {
+		t.Fatalf("revive failed bob: changed=%v err=%v, want true/nil", changed, err)
+	}
+	pending, err := messageStore.Pending(bobText)
+	if err != nil {
+		t.Fatalf("pending failed: %v", err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("expected revived message back to pending, got %+v", pending)
+	}
+	changed, err = messageStore.Revive(failedBob)
+	if err != nil || changed {
+		t.Fatalf("second revive: changed=%v err=%v, want false/nil", changed, err)
+	}
+	changed, err = messageStore.Revive("missing-checksum")
+	if err != nil || changed {
+		t.Fatalf("revive missing: changed=%v err=%v, want false/nil", changed, err)
+	}
+}
+
 func TestStoreDeliverMarksMessage(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	messageStore, err := store.Open(dbPath)
