@@ -35,7 +35,8 @@ test-js:
 		bun src/web/stream_action.test.js && bun src/web/pages.test.js; \
 	elif command -v node >/dev/null 2>&1; then \
 		node src/web/stream_action.test.js && node src/web/pages.test.js; \
-	else echo "bun/node not found: JS tests skipped (see doc/JS-SSE-CHECKLIST.md)"; fi
+	else echo "bun/node not found: JS tests skipped (doc/JS-SSE-CHECKLIST.md)"; \
+		fi
 
 check: vet staticcheck test test-js
 
