@@ -116,8 +116,8 @@ func (s *Store) execUpsertContact(contact Contact) (Contact, error) {
 		ON CONFLICT(id) DO UPDATE SET pubkey = excluded.pubkey
 		RETURNING ` + contactColumns
 	stored, err := scanContact(s.db.QueryRow(query,
-		contact.ID, contact.Name, contact.Nickname, contact.Pubkey, contact.LastSeen,
-		contact.State, contact.OfferNonce))
+		contact.ID, contact.Name, contact.Nickname,
+		contact.Pubkey, contact.LastSeen, contact.State, contact.OfferNonce))
 	if err != nil {
 		return Contact{}, fmt.Errorf("upsert contact: %w", err)
 	}

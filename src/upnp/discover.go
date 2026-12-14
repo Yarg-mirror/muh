@@ -191,5 +191,6 @@ func isCGNAT(addr netip.Addr) bool {
 		return false
 	}
 	ip4 := addr.As4()
-	return ip4[0] == cgnatFirstOctet && ip4[1] >= cgnatSecondOctetMin && 127 >= ip4[1]
+	return ip4[0] == cgnatFirstOctet &&
+		ip4[1] >= cgnatSecondOctetMin && 127 >= ip4[1]
 }

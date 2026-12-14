@@ -239,9 +239,10 @@ var envelopeHandlers = map[envelope.EnvelopeType]envelopeHandler{
 }
 
 var knownEnvelopeTypes = []envelope.EnvelopeType{
-	envelope.HELLO, envelope.PING, envelope.PONG, envelope.MSG, envelope.MSG_ACK,
-	envelope.PEERS, envelope.HELLO_ACK, envelope.REJECT, envelope.PEERS_ACK, envelope.GOODBYE,
-	envelope.CONTACT_OFFER, envelope.CONTACT_OFFER_ACK, envelope.SEARCH_PEER, envelope.SEARCH_PEER_ACK,
+	envelope.HELLO, envelope.PING, envelope.PONG, envelope.MSG,
+	envelope.MSG_ACK, envelope.PEERS, envelope.HELLO_ACK, envelope.REJECT,
+	envelope.PEERS_ACK, envelope.GOODBYE, envelope.CONTACT_OFFER,
+	envelope.CONTACT_OFFER_ACK, envelope.SEARCH_PEER, envelope.SEARCH_PEER_ACK,
 }
 
 func init() {

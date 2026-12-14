@@ -58,7 +58,8 @@ func TestStatusColumnTracksWrites(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}
-		return raw, env.Checksum.Hex()	}
+		return raw, env.Checksum.Hex()
+	}
 	statusOf := func(text string) string {
 		return queryStatuses(t, path)[text]
 	}

@@ -45,7 +45,8 @@ func (s *Service) refusedOffer(contactID string, offerNonce []byte) bool {
 	if !ok {
 		return false
 	}
-	_, refused := s.refusedOffers[refusedOfferKey{contactID: contactID, nonce: nonce}]
+	key := refusedOfferKey{contactID: contactID, nonce: nonce}
+	_, refused := s.refusedOffers[key]
 	return refused
 }
 
@@ -57,5 +58,6 @@ func (s *Service) rememberRefused(contact store.Contact) {
 	if s.refusedOffers == nil {
 		s.refusedOffers = make(map[refusedOfferKey]struct{})
 	}
-	s.refusedOffers[refusedOfferKey{contactID: contact.ID, nonce: nonce}] = struct{}{}
+	key := refusedOfferKey{contactID: contact.ID, nonce: nonce}
+	s.refusedOffers[key] = struct{}{}
 }

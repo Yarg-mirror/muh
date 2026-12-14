@@ -54,10 +54,11 @@ type peer struct {
 }
 
 type Server struct {
-	Port           int
-	Conn           udpSocket
-	peers          map[netip.AddrPort]*peer
-	directory      map[identity.Fingerprint]netip.AddrPort // fingerprint -> peer key
+	Port  int
+	Conn  udpSocket
+	peers map[netip.AddrPort]*peer
+	// directory maps a fingerprint to its peer key.
+	directory      map[identity.Fingerprint]netip.AddrPort
 	searches       map[identity.Fingerprint]*peerSearch
 	hooks          Hooks
 	mu             sync.RWMutex
