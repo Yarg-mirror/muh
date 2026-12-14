@@ -62,8 +62,7 @@ type ContactStore interface {
 }
 
 type ackPayload struct {
-	Checksum  string `json:"checksum"`
-	Delivered bool   `json:"delivered"`
+	Checksum string `json:"checksum"`
 }
 
 // OfferNonce is a contact-offer nonce in wire form, as carried by

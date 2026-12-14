@@ -56,7 +56,7 @@ func TestMessageAndAckEvents(t *testing.T) {
 	if err := json.Unmarshal(events[1].Data, &ack); err != nil {
 		t.Fatalf("unmarshal ack: %v", err)
 	}
-	if ack.Checksum != stored.Checksum || !ack.Delivered {
+	if ack.Checksum != stored.Checksum {
 		t.Fatalf("unexpected ack: %+v", ack)
 	}
 }

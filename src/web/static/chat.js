@@ -735,7 +735,7 @@ function chatEventHandlers(state) {
       notifyMessage(state, message);
     },
     message_ack: function (ack) {
-      if (ack.checksum) updateDelivered(state, ack.checksum, ack.delivered);
+      if (ack.checksum) updateDelivered(state, ack.checksum, true);
     },
     message_failed: function (failed) {
       if (failed.checksum) markMessageFailed(state, failed.checksum);

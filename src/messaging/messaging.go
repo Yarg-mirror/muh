@@ -254,7 +254,7 @@ func (s *Service) markDelivered(checksum string) {
 		return
 	}
 	log.Debug("message marked delivered", "checksum", checksum)
-	s.mesh.Publish(mesh.EventMessageAck, ackPayload{Checksum: checksum, Delivered: true})
+	s.mesh.Publish(mesh.EventMessageAck, ackPayload{Checksum: checksum})
 }
 
 func (s *Service) markFailed(checksum string) {
@@ -266,7 +266,7 @@ func (s *Service) markFailed(checksum string) {
 		return
 	}
 	log.Warn("message delivery failed", "checksum", checksum)
-	s.mesh.Publish(mesh.EventMessageFailed, ackPayload{Checksum: checksum, Delivered: false})
+	s.mesh.Publish(mesh.EventMessageFailed, ackPayload{Checksum: checksum})
 }
 
 // failStoredMessage records the failure in the store and reports

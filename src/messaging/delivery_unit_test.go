@@ -55,8 +55,8 @@ func TestMarkFailedBranches(t *testing.T) {
 		if err := json.Unmarshal(sink.events[0].Data, &payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload.Checksum != "c1" || payload.Delivered {
-			t.Fatalf("payload = %+v, want c1/false", payload)
+		if payload.Checksum != "c1" {
+			t.Fatalf("payload = %+v, want c1", payload)
 		}
 	})
 	t.Run("empty checksum is a no-op", func(t *testing.T) {

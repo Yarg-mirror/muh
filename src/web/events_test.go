@@ -115,7 +115,7 @@ func TestBrokerForwardsMessageFailed(t *testing.T) {
 
 	broker.Publish(Event{
 		Type: mesh.EventMessageFailed,
-		Data: json.RawMessage(`{"checksum":"sum","delivered":false}`),
+		Data: json.RawMessage(`{"checksum":"sum"}`),
 	})
 	select {
 	case event := <-events:

@@ -76,7 +76,7 @@ func TestRetryResendsThenFails(t *testing.T) {
 	if err := json.Unmarshal(sink.events[0].Data, &payload); err != nil {
 		t.Fatalf("decode failure payload: %v", err)
 	}
-	if payload.Checksum != "sum" || payload.Delivered {
+	if payload.Checksum != "sum" {
 		t.Fatalf("failure payload = %+v", payload)
 	}
 }
