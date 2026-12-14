@@ -8,10 +8,7 @@ function setStatus(text, className) {
 }
 
 function contactStateLabel(state) {
-  if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
-  if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
-  if (state === 'incoming') return t('chat.contact_incoming', 'request received');
-  return state || '';
+  return translatedContactState(state) || state || '';
 }
 
 function contactTitle(contact) {

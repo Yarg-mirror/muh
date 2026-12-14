@@ -57,6 +57,15 @@ function chatSenderKey(message) {
   return message.sender_id || message.sender || '';
 }
 
+// translatedContactState is the shared i18n label for a contact
+// state, or '' when the state has no translation.
+function translatedContactState(state) {
+  if (state === 'candidate') return t('chat.contact_candidate', 'to propose');
+  if (state === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
+  if (state === 'incoming') return t('chat.contact_incoming', 'request received');
+  return '';
+}
+
 function compareChatMessages(first, second) {
   const bySender = chatSenderKey(first).localeCompare(chatSenderKey(second));
   if (bySender !== 0) return bySender;

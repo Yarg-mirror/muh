@@ -189,13 +189,6 @@ function messageFilterPeer(state) {
   return selectedPeer(state) || { name: contact.name, address: '' };
 }
 
-function contactStateLabel(contactState) {
-  if (contactState === 'candidate') return t('chat.contact_candidate', 'to propose');
-  if (contactState === 'outgoing') return t('chat.contact_outgoing', 'offer sent');
-  if (contactState === 'incoming') return t('chat.contact_incoming', 'request received');
-  return '';
-}
-
 function contactActionHint(contact) {
   if (contact.state === 'incoming') {
     return t('chat.contact_offer_received',
@@ -313,7 +306,7 @@ function createPeerCopy(view) {
   const fingerprint = document.createElement('span');
   fingerprint.className = 'peer-fingerprint';
   fingerprint.textContent = view.id;
-  const stateLabel = contactStateLabel(view.state);
+  const stateLabel = translatedContactState(view.state);
   if (stateLabel) {
     const peerState = document.createElement('span');
     peerState.className = 'peer-state';
