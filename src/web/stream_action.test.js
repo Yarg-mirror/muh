@@ -64,9 +64,9 @@ const fakeClearTimeout = () => {};
 
 const factory = new Function(
   'document', 'window', 'EventSource', 'setTimeout', 'clearTimeout',
-  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
+  slice + '\nreturn { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, sortMessagesByReceipt, messageMatchesPeer, deliveryState, contactViews, displayContactName, STALE_HEARTBEAT_MS, STREAM_OPEN, STREAM_CLOSED };'
 );
-const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, messageMatchesPeer, deliveryState, contactViews, displayContactName } =
+const { streamAction, parseStreamEvent, connectEvents, missedIncomingMessages, messageKey, compareMessages, sortChatMessages, sortMessagesByReceipt, messageMatchesPeer, deliveryState, contactViews, displayContactName } =
   factory(fakeDocument, fakeWindow, FakeEventSource, fakeSetTimeout, fakeClearTimeout);
 
 // --- streamAction decision table ------------------------------------------
@@ -189,6 +189,8 @@ assert.deepStrictEqual(sorted.map(m => m.id), [2, 1, 4, 3],
   'chat order: sender_id groups, seq order inside each sender');
 assert.deepStrictEqual(shuffled.map(m => m.id), [3, 1, 2, 4],
   'sortChatMessages does not mutate its input');
+assert.deepStrictEqual(sortMessagesByReceipt(shuffled).map(m => m.id), [2, 1, 3, 4],
+  'all-messages order: received_at interleaves senders');
 
 const afterReset = sortChatMessages([
   chatMsg(1, '2026-01-01', 'aaa', 1),
@@ -211,6 +213,10 @@ assert.strictEqual(messageMatchesPeer({ sender: 'anyone' }, null), true, 'null p
 assert.strictEqual(messageMatchesPeer({ sender: 'bob' }, bob), true, 'sender name matches');
 assert.strictEqual(messageMatchesPeer({ recipient: '1.2.3.4:5' }, bob), true, 'recipient address matches');
 assert.strictEqual(messageMatchesPeer({ sender: 'carol', recipient: 'dave' }, bob), false, 'unrelated message filtered out');
+const bobByID = { id: 'fp-bob', name: '', address: '' };
+assert.strictEqual(messageMatchesPeer({ sender: 'robert', sender_id: 'fp-bob' }, bobByID), true, 'absent peer matches by sender fingerprint');
+assert.strictEqual(messageMatchesPeer({ recipient: 'robert', recipient_id: 'fp-bob' }, bobByID), true, 'absent peer matches by recipient fingerprint');
+assert.strictEqual(messageMatchesPeer({ sender: 'carol', sender_id: 'fp-carol' }, bobByID), false, 'other fingerprint filtered out');
 
 // --- contactViews -----------------------------------------------------------
 

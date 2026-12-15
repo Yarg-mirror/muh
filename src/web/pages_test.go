@@ -244,6 +244,9 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, ".peer-fingerprint") {
 		t.Fatal("uchat.css missing fingerprint line style")
 	}
+	if !strings.Contains(body, ".docs td code") {
+		t.Fatal("uchat.css missing wrapping code in docs tables")
+	}
 }
 
 func TestWebPeersPageStatus(t *testing.T) {

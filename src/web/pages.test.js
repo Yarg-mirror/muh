@@ -906,6 +906,52 @@ async function testChatOfflineQueuedSend() {
     'Message queued for bob — will be sent when they reconnect.');
   assert.strictEqual(els.messageInput.value, '');
 }
+async function testChatUsageReport() {
+  const built = buildChatEnv();
+  const env = built.env;
+  const els = built.els;
+  env.route('/api/v1/peers', { body: [
+    { id: 'fp-carol', address: '127.0.0.1:3457', name: 'carol', mode: 'person', peer_count: 0, latency: '' },
+  ] });
+  env.route('/api/v1/contacts', { body: [
+    { id: 'fp-bob', name: '', nickname: '', state: 'accepted' },
+    { id: 'fp-carol', name: 'carol', nickname: '', state: 'incoming' },
+  ] });
+  env.route('/api/v1/messages?limit=200&offset=0', { body: [
+    { id: 10, sender: 'bob', recipient: 'alice', message: 'bob early', checksum: 'sum-a', status: 'delivered', received_at: '2026-01-02T03:00:00', sent_at: '2026-01-02T02:59:00', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 5 },
+    { id: 11, sender: 'alice', recipient: 'bob', message: 'alice reply', checksum: 'sum-b', status: 'delivered', received_at: '2026-01-02T03:01:00', sent_at: '2026-01-02T03:00:30', sender_id: 'fp-alice', recipient_id: 'fp-bob', seq: 1 },
+    { id: 12, sender: 'bob', recipient: 'alice', message: 'bob later', checksum: 'sum-c', status: 'delivered', received_at: '2026-01-02T03:02:00', sent_at: '2026-01-02T03:01:30', sender_id: 'fp-bob', recipient_id: 'fp-alice', seq: 6 },
+    { id: 13, sender: 'alice', recipient: 'carol', message: 'alice carol', checksum: 'sum-d', status: 'delivered', received_at: '2026-01-02T03:03:00', sent_at: '2026-01-02T03:02:30', sender_id: 'fp-alice', recipient_id: 'fp-carol', seq: 2 },
+  ] });
+  loadPage(env, 'chat.js', []);
+  await flush();
+  const bodies = () => els.messages.children.map(
+    (child) => child.children[2].textContent);
+  assert.deepStrictEqual(bodies(),
+    ['bob early', 'alice reply', 'bob later', 'alice carol'],
+    'all-messages view sorted by received_at');
+  const bobButton = peerButton(els, 'fp-bob');
+  assert.ok(bobButton);
+  await bobButton.click();
+  assert.deepStrictEqual(bodies(),
+    ['bob early', 'alice reply', 'bob later'],
+    'absent peer history matched by fingerprint');
+  els.messageInput.value = 'via enter';
+  await els.messageInput.dispatch('input');
+  env.route('/api/v1/message', { body: { status: 'queued' } });
+  await els.messageInput.dispatch('keydown', { key: 'Enter' });
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/message').length, 1);
+  assert.deepStrictEqual(
+    JSON.parse(env.callsTo('/api/v1/message')[0].options.body),
+    { address: 'fp-bob', message: 'via enter' });
+  els.messageInput.value = 'draft';
+  await els.messageInput.dispatch('input');
+  await els.messageInput.dispatch('keydown', { key: 'Enter', shiftKey: true });
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/message').length, 1,
+    'Shift+Enter keeps the newline, no send');
+}
 async function testContactsRefusedSection() {
   const env = makeEnv();
   const listEl = env.add('contacts-list', 'div');
@@ -949,6 +995,7 @@ async function testChatPageGuard() {
   await testLogsPageUnsupported();
   await testChatPage();
   await testChatOfflineQueuedSend();
+  await testChatUsageReport();
   await testChatPageGuard();
   console.log('pages.test.js: all page suites (0a+0b+0c+0d) passed');
 })();
