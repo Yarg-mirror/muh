@@ -231,3 +231,55 @@ func TestSetContactNickname(t *testing.T) {
 		t.Fatal("set overlong nickname: got no error, want rejection")
 	}
 }
+// TestRenameNicknameScenario walks the arbitrated user story:
+// A renames, B sees the new name; B sets a nickname that wins
+// display; A renames again underneath; B clears the nickname
+// and the latest announced name shows.
+func TestRenameNicknameScenario(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+	alphaMesh, alphaSvc := newServiceNode(t, "alpha", alphaStore)
+	bravoMesh, bravoSvc := newServiceNode(t, "bravo", bravoStore)
+	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
+	bravoAddr := udpAddress(t, bravoMesh)
+	go alphaMesh.Serve()
+	go bravoMesh.Serve()
+	if err := alphaMesh.Connect(bravoAddr.String()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	waitPeerName(t, bravoMesh, "alpha")
+	waitPeerName(t, alphaMesh, "bravo")
+	seedNamedContact(t, bravoStore, alphaFingerprint, "alpha",
+		store.ContactStateAccepted)
+	if err := alphaSvc.RenameNode("alpha-deux"); err != nil {
+		t.Fatalf("first rename: %v", err)
+	}
+	pollStoredContactName(t, bravoStore, alphaFingerprint, "alpha-deux")
+	if err := bravoSvc.SetContactNickname(alphaFingerprint, "mon-alpha"); err != nil {
+		t.Fatalf("set nickname: %v", err)
+	}
+	if err := alphaSvc.RenameNode("alpha-trois"); err != nil {
+		t.Fatalf("second rename: %v", err)
+	}
+	pollStoredContactName(t, bravoStore, alphaFingerprint, "alpha-trois")
+	contact := storedContactName(t, bravoStore, alphaFingerprint)
+	if contact.Nickname != "mon-alpha" {
+		t.Fatalf("nickname after second rename = %q, want mon-alpha", contact.Nickname)
+	}
+	if err := bravoSvc.SetContactNickname(alphaFingerprint, ""); err != nil {
+		t.Fatalf("clear nickname: %v", err)
+	}
+	contact = storedContactName(t, bravoStore, alphaFingerprint)
+	if contact.Nickname != "" || contact.Name != "alpha-trois" {
+		t.Fatalf("after clear: nickname=%q name=%q, want empty/alpha-trois",
+			contact.Nickname, contact.Name)
+	}
+}
