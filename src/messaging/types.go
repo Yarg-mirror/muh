@@ -164,6 +164,10 @@ func (s *Service) dispatch(remote *net.UDPAddr, env *envelope.Envelope, data []b
 		s.handleContactOffer(remote, env)
 	case envelope.CONTACT_OFFER_ACK:
 		s.handleContactOfferAck(remote, env)
+	case envelope.CHANGENAME:
+		s.handleChangeName(remote, env)
+	case envelope.CHANGENAME_ACK:
+		s.handleChangeNameAck(remote, env)
 	}
 }
 

@@ -255,6 +255,8 @@ var envelopeHandlers = map[envelope.EnvelopeType]envelopeHandler{
 	envelope.MSG_ACK:           messageHandler,
 	envelope.CONTACT_OFFER:     messageHandler,
 	envelope.CONTACT_OFFER_ACK: messageHandler,
+	envelope.CHANGENAME:        messageHandler,
+	envelope.CHANGENAME_ACK:    messageHandler,
 	envelope.SEARCH_PEER: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies, _ DispatchContext) {
 		s.handleSearchPeer(remote, env)
 	},
@@ -268,7 +270,7 @@ var knownEnvelopeTypes = []envelope.EnvelopeType{
 	envelope.MSG_ACK, envelope.PEERS, envelope.HELLO_ACK, envelope.REJECT,
 	envelope.PEERS_ACK, envelope.GOODBYE, envelope.CONTACT_OFFER,
 	envelope.CONTACT_OFFER_ACK, envelope.SEARCH_PEER, envelope.SEARCH_PEER_ACK,
-	envelope.PEERS_LAN,
+	envelope.PEERS_LAN, envelope.CHANGENAME, envelope.CHANGENAME_ACK,
 }
 
 func init() {

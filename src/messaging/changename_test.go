@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
@@ -48,6 +49,29 @@ func seedNamedContact(t *testing.T, st *store.Store, contactID, name string, sta
 }
 
 // TestChangeNameAcceptedRoundTrip proves the arbitrated flow: an
+func sendSignedChangeName(t *testing.T, fromMesh *mesh.Server, remote *net.UDPAddr, fromFingerprint, toFingerprint string, payload []byte) {
+	t.Helper()
+	sender, err := identity.ParseFingerprintHex(fromFingerprint)
+	if err != nil {
+		t.Fatalf("parse sender fingerprint: %v", err)
+	}
+	recipient, err := identity.ParseFingerprintHex(toFingerprint)
+	if err != nil {
+		t.Fatalf("parse recipient fingerprint: %v", err)
+	}
+	env := &envelope.Envelope{
+		Type: envelope.CHANGENAME, Payload: payload,
+		SenderID: sender, RecipientID: recipient,
+	}
+	data, err := fromMesh.EncodeEnvelope(remote, env)
+	if err != nil {
+		t.Fatalf("encode change name envelope: %v", err)
+	}
+	if _, err := fromMesh.Conn.WriteToUDP(data, remote); err != nil {
+		t.Fatalf("write change name envelope: %v", err)
+	}
+}
+
 // accepted contact renames through CHANGENAME, and the ACK
 // carries the responder's own name back.
 func TestChangeNameAcceptedRoundTrip(t *testing.T) {
@@ -81,9 +105,8 @@ func TestChangeNameAcceptedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode change name: %v", err)
 	}
-	if err := alphaMesh.SendPayload(bravoAddr, envelope.CHANGENAME, payload); err != nil {
-		t.Fatalf("send change name: %v", err)
-	}
+	sendSignedChangeName(t, alphaMesh, bravoAddr, alphaFingerprint,
+		bravoFingerprint, payload)
 	pollStoredContactName(t, bravoStore, alphaFingerprint, "alpha-deux")
 	pollStoredContactName(t, alphaStore, bravoFingerprint, "bravo")
 }
@@ -121,9 +144,8 @@ func TestChangeNameIgnoredWhenNotAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode change name: %v", err)
 	}
-	if err := gammaMesh.SendPayload(bravoAddr, envelope.CHANGENAME, payload); err != nil {
-		t.Fatalf("send change name: %v", err)
-	}
+	sendSignedChangeName(t, gammaMesh, bravoAddr, gammaFingerprint,
+		bravoFingerprint, payload)
 	time.Sleep(500 * time.Millisecond)
 	if got := storedContactName(t, bravoStore, gammaFingerprint); got.Name != "gamma" {
 		t.Fatalf("candidate renamed itself: got %q, want gamma", got.Name)

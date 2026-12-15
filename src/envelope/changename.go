@@ -24,18 +24,15 @@ func DecodeChangeName(payload []byte) (string, error) {
 	return name, nil
 }
 
-// EncodeChangeNameAck builds an empty CHANGENAME_ACK payload.
-func EncodeChangeNameAck() []byte {
-	return []byte{}
+// EncodeChangeNameAck builds a CHANGENAME_ACK payload: the
+// responder's own current name, same format as CHANGENAME.
+func EncodeChangeNameAck(name string) ([]byte, error) {
+	return EncodeChangeName(name)
 }
 
-// DecodeChangeNameAck parses a CHANGENAME_ACK payload: it must
-// be empty.
-func DecodeChangeNameAck(payload []byte) error {
-	if len(payload) != 0 {
-		return fmt.Errorf("change name ack payload must be empty, got %d bytes", len(payload))
-	}
-	return nil
+// DecodeChangeNameAck parses a CHANGENAME_ACK payload.
+func DecodeChangeNameAck(payload []byte) (string, error) {
+	return DecodeChangeName(payload)
 }
 
 func validateChangeName(name string) error {
