@@ -154,3 +154,49 @@ func TestChangeNameIgnoredWhenNotAccepted(t *testing.T) {
 		t.Fatalf("ack applied from non-accepted: got %q", got.Name)
 	}
 }
+
+func TestRenameNodeBroadcastsChangeName(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+	alphaMesh, alphaSvc := newServiceNode(t, "alpha", alphaStore)
+	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
+	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
+	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	bravoAddr := udpAddress(t, bravoMesh)
+	go alphaMesh.Serve()
+	go bravoMesh.Serve()
+	if err := alphaMesh.Connect(bravoAddr.String()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	waitPeerName(t, bravoMesh, "alpha")
+	waitPeerName(t, alphaMesh, "bravo")
+	seedNamedContact(t, bravoStore, alphaFingerprint, "ancien-alpha",
+		store.ContactStateAccepted)
+	seedNamedContact(t, alphaStore, bravoFingerprint, "ancien-bravo",
+		store.ContactStateAccepted)
+	if err := alphaSvc.RenameNode("alpha-deux"); err != nil {
+		t.Fatalf("rename node: %v", err)
+	}
+	if got := alphaMesh.Name(); got != "alpha-deux" {
+		t.Fatalf("own name after rename = %q, want alpha-deux", got)
+	}
+	pollStoredContactName(t, bravoStore, alphaFingerprint, "alpha-deux")
+	pollStoredContactName(t, alphaStore, bravoFingerprint, "bravo")
+	if err := alphaSvc.RenameNode(""); err == nil {
+		t.Fatal("rename to empty name: got no error, want rejection")
+	}
+	if err := alphaSvc.RenameNode("0123456789abcdefg"); err == nil {
+		t.Fatal("rename to overlong name: got no error, want rejection")
+	}
+	if got := alphaMesh.Name(); got != "alpha-deux" {
+		t.Fatalf("own name after rejected renames = %q, want alpha-deux", got)
+	}
+}
