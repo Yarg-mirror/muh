@@ -55,7 +55,7 @@ func startWebServer(cfg config.Config, udpServer *mesh.Server, service *messagin
 		broker.Publish(web.Event{Type: mesh.EventLog, Data: record})
 	})
 	addr := net.JoinHostPort(cfg.WebAddr, strconv.Itoa(cfg.WebPort))
-	return web.Start(addr, service, service, messageStore, messageStore,
+	return web.Start(addr, service, service, service, messageStore, messageStore,
 		udpServer, logStore, broker, cfg.Name, cfg.Mode == config.WebModeAPIOnly)
 }
 

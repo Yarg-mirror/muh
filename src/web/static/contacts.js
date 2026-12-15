@@ -74,6 +74,43 @@ async function loadDemandes(contact, box) {
   }
 }
 
+function appendNicknameForm(entry, contact) {
+  const form = document.createElement('form');
+  form.className = 'add-nickname';
+  const input = document.createElement('input');
+  input.className = 'nickname-input';
+  input.type = 'text';
+  input.value = contact.nickname || '';
+  input.placeholder = t('contacts.nickname_placeholder', 'Nickname');
+  const button = document.createElement('button');
+  button.type = 'submit';
+  button.textContent = t('contacts.set_nickname', 'Save');
+  form.appendChild(input);
+  form.appendChild(button);
+  form.addEventListener('submit', function (event) {
+    return onNicknameSubmit(event, contact.id, input.value);
+  });
+  entry.appendChild(form);
+}
+
+async function onNicknameSubmit(event, contactID, nickname) {
+  event.preventDefault();
+  try {
+    const response = await fetch('/api/v1/contact/' + contactID + '/nickname', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: nickname }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    setStatus(t('contacts.nickname_saved', 'Nickname saved.'), 'status ok');
+    await loadContacts();
+  } catch (err) {
+    setStatus(t('contacts.nickname_failed', 'Nickname failed: {error}', {
+      error: String(err.message || err),
+    }), 'status error');
+  }
+}
+
 function renderContact(contact) {
   const entry = document.createElement('section');
   entry.className = 'contact-entry';
@@ -84,6 +121,7 @@ function renderContact(contact) {
   meta.className = 'compose-target';
   meta.textContent = contact.id + ' · ' + contactStateLabel(contact.state);
   entry.appendChild(meta);
+  if (contact.state !== 'refused') appendNicknameForm(entry, contact);
   appendContactAction(entry, contact);
   return entry;
 }

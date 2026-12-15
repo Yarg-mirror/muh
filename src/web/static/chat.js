@@ -130,6 +130,9 @@ function captureFormElements(state) {
   state.elements.contactPubkeyInput = byID('contact-pubkey');
   state.elements.contactPubkeyFileInput = byID('contact-pubkey-file');
   state.elements.contactStatusElement = byID('contact-status');
+  state.elements.renameForm = byID('rename-form');
+  state.elements.renameInput = byID('rename-input');
+  state.elements.renameStatusElement = byID('rename-status');
   state.elements.statusElement = byID('status');
 }
 
@@ -915,6 +918,29 @@ async function onPeerSubmit(state, event) {
   }
 }
 
+function bindRenameForm(state) {
+  if (!state.elements.renameForm) return;
+  state.elements.renameForm.addEventListener('submit', function (event) {
+    return onRenameSubmit(state, event);
+  });
+}
+
+async function onRenameSubmit(state, event) {
+  event.preventDefault();
+  const name = state.elements.renameInput.value.trim();
+  try {
+    await postJSON('/api/v1/name', { name: name });
+    state.localName = name;
+    const nameElement = document.getElementById('node-name-value');
+    if (nameElement) nameElement.textContent = name;
+    showChatStatus(state.elements.renameStatusElement,
+      t('chat.renamed', 'Renamed to {name}.', { name: name }), 'status ok');
+  } catch (err) {
+    showChatStatus(state.elements.renameStatusElement,
+      t('chat.rename_failed', 'Rename failed: {error}', { error: err.message }), 'status error');
+  }
+}
+
 function bindPeerForm(state) {
   state.elements.peerForm.addEventListener('submit', function (event) {
     return onPeerSubmit(state, event);
@@ -1065,6 +1091,7 @@ function bindChatForms(state) {
   bindMessageInput(state);
   bindRefreshButton(state);
   bindPeerForm(state);
+  bindRenameForm(state);
   bindContactForm(state);
   bindSendForm(state);
 }

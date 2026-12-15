@@ -24,6 +24,8 @@ var (
 	ErrContactStoreUnavailable = errors.New("contact store unavailable")
 	// ErrInvalidContactState marks a contact action refused by its state.
 	ErrInvalidContactState = errors.New("invalid contact state")
+	// ErrInvalidNickname marks a nickname refusing validation.
+	ErrInvalidNickname = errors.New("invalid nickname")
 	// ErrIdentityUnavailable marks a node without an identity.
 	ErrIdentityUnavailable = errors.New("node identity unavailable")
 )

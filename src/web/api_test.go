@@ -39,6 +39,8 @@ func (sender *recordingSender) UnrefuseContact(contactID string) error {
 	return nil
 }
 
+func (sender *recordingSender) SetContactNickname(string, string) error { return nil }
+
 func (sender *recordingSender) OfferContact(contactID string) error {
 	sender.offeredIDs = append(sender.offeredIDs, contactID)
 	return sender.offerErr
@@ -153,7 +155,7 @@ func newOfferRecordingServer(t *testing.T, sender *recordingSender) (*http.Serve
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
-	webServer := web.New("localhost:8080", sender, sender, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("localhost:8080", sender, sender, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
 	return webServer, messageStore
 }
 
@@ -424,7 +426,7 @@ func TestWebAPIPeerLimit(t *testing.T) {
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	defer broker.Close()
-	webServer := web.New("", fullPeers{}, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("", fullPeers{}, nil, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
@@ -468,7 +470,7 @@ func TestWebAPIMessageErrors(t *testing.T) {
 func TestWebAPIInternalErrorsAreGeneric(t *testing.T) {
 	broker := web.NewBroker()
 	defer broker.Close()
-	webServer := web.New("", failingBackend{}, nil, failingBackend{}, nil,
+	webServer := web.New("", failingBackend{}, nil, nil, failingBackend{}, nil,
 		failingBackend{}, failingBackend{}, broker, "test", false)
 
 	requests := []struct {
@@ -666,10 +668,10 @@ func newMessageServers(t *testing.T) (*http.Server, *http.Server, *store.Store) 
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
 	queued := &queuedOfflineSender{}
-	queuedServer := web.New("localhost:8080", queued, queued, messageStore,
+	queuedServer := web.New("localhost:8080", queued, queued, nil, messageStore,
 		messageStore, fullPeers{}, logs, broker, "test", false)
 	notFound := &peerNotFoundSender{}
-	notFoundServer := web.New("localhost:8080", notFound, notFound,
+	notFoundServer := web.New("localhost:8080", notFound, notFound, nil,
 		messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
 	return queuedServer, notFoundServer, messageStore
 }

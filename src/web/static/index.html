@@ -56,6 +56,14 @@
           <p id="contact-status" class="status" role="status" aria-live="polite"></p>
         </form>
 
+        <form id="rename-form" class="add-peer">
+          <label for="rename-input" data-i18n="chat.node_name">Node name</label>
+          <div class="add-peer-row">
+            <input id="rename-input" name="name" type="text" placeholder="alice" autocomplete="off" maxlength="16" required>
+            <button type="submit" data-i18n="chat.rename_node">Rename</button>
+          </div>
+          <p id="rename-status" class="status" role="status" aria-live="polite"></p>
+        </form>
         <div id="peer-list" class="peer-list" aria-label="Peers list"></div>
       </section>
 

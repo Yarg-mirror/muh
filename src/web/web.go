@@ -47,6 +47,12 @@ type ContactManager interface {
 	AcceptContact(contactID string) error
 	RefuseContact(contactID string) error
 	UnrefuseContact(contactID string) error
+	SetContactNickname(contactID, nickname string) error
+}
+
+// NodeRenamer changes this node's advertised name at runtime.
+type NodeRenamer interface {
+	RenameNode(name string) error
 }
 
 // PeerManager is the mesh surface used by the web: list connected peers
@@ -66,11 +72,19 @@ type messageRequest struct {
 	Message string `json:"message"`
 }
 
+type renameRequest struct {
+	Name string `json:"name"`
+}
+
+type nicknameRequest struct {
+	Nickname string `json:"nickname"`
+}
+
 type contactRequest struct {
 	Pubkey string `json:"pubkey"`
 }
 
-func buildHandler(sender Sender, contactManager ContactManager, messages MessageLister, contacts ContactStore, peers PeerManager, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
+func buildHandler(sender Sender, contactManager ContactManager, renamer NodeRenamer, messages MessageLister, contacts ContactStore, peers PeerManager, logs LogSource, broker *Broker, name string, apiOnly bool) http.Handler {
 	mux := http.NewServeMux()
 
 	registerStaticRoutes(mux, name)
@@ -82,6 +96,7 @@ func buildHandler(sender Sender, contactManager ContactManager, messages Message
 		logs:           logs,
 		broker:         broker,
 		contactManager: contactManager,
+		renamer:        renamer,
 	})
 
 	return withSecurityHeaders(wrapAPIMux(mux, apiOnly))
@@ -98,10 +113,10 @@ func wrapAPIMux(mux *http.ServeMux, apiOnly bool) http.Handler {
 // New builds the HTTP server with static and /api/v1 routes.
 // apiOnly=true makes every path outside /api/ return 404.
 // A nil contactManager disables contact actions (503, offer no-op).
-func New(addr string, sender Sender, contactManager ContactManager, messages MessageLister, contacts ContactStore, peers PeerManager,
+func New(addr string, sender Sender, contactManager ContactManager, renamer NodeRenamer, messages MessageLister, contacts ContactStore, peers PeerManager,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) *http.Server {
-	handler := buildHandler(sender, contactManager, messages, contacts, peers, logs, broker, name, apiOnly)
+	handler := buildHandler(sender, contactManager, renamer, messages, contacts, peers, logs, broker, name, apiOnly)
 
 	return &http.Server{
 		Addr:              addr,
@@ -114,14 +129,14 @@ func New(addr string, sender Sender, contactManager ContactManager, messages Mes
 
 // Start binds the web server, registers broker.Close on shutdown, and serves
 // in a goroutine. It returns the bind error so startup can fail cleanly.
-func Start(addr string, sender Sender, contactManager ContactManager, messages MessageLister, contacts ContactStore, peers PeerManager,
+func Start(addr string, sender Sender, contactManager ContactManager, renamer NodeRenamer, messages MessageLister, contacts ContactStore, peers PeerManager,
 	logs LogSource, broker *Broker, name string, apiOnly bool,
 ) (*http.Server, error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen %s: %w", addr, err)
 	}
-	webServer := New(addr, sender, contactManager, messages, contacts, peers, logs, broker, name, apiOnly)
+	webServer := New(addr, sender, contactManager, renamer, messages, contacts, peers, logs, broker, name, apiOnly)
 	webServer.RegisterOnShutdown(broker.Close)
 	log.Info("web server listening", "address", listener.Addr().String())
 	go func() {

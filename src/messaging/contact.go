@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/log"
@@ -505,6 +506,28 @@ func (s *Service) lookupContact(contactID string) (store.Contact, bool, error) {
 		return store.Contact{}, false, ErrContactStoreUnavailable
 	}
 	return s.contacts.GetContact(contactID)
+}
+const maxNicknameSize = 32
+
+// SetContactNickname stores the local display alias of a
+// contact; an empty nickname clears it. The announced name
+// keeps following CHANGENAME/HELLO underneath.
+func (s *Service) SetContactNickname(contactID, nickname string) error {
+	if len(nickname) > maxNicknameSize || !utf8.ValidString(nickname) {
+		return ErrInvalidNickname
+	}
+	s.contactMu.Lock()
+	defer s.contactMu.Unlock()
+	contact, found, err := s.lookupContact(contactID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrContactNotFound
+	}
+	contact.Nickname = nickname
+	_, err = s.contacts.UpdateContact(contact)
+	return err
 }
 
 func (s *Service) claimOfferResend(contactID string, force bool) bool {

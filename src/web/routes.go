@@ -26,6 +26,7 @@ type apiHandler struct {
 	logs           LogSource
 	broker         *Broker
 	contactManager ContactManager
+	renamer        NodeRenamer
 }
 
 func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
@@ -41,6 +42,8 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
 	mux.HandleFunc("/api/v1/contact/{id}/unrefuse", handler.unrefuseContact)
 	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
+	mux.HandleFunc("/api/v1/name", handler.renameNode)
+	mux.HandleFunc("/api/v1/contact/{id}/nickname", handler.setContactNickname)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request
@@ -256,12 +259,58 @@ func contactAction(w http.ResponseWriter, r *http.Request, manager ContactManage
 	writeJSON(w, map[string]string{"status": status, "id": contactID})
 }
 
+func (handler apiHandler) renameNode(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if handler.renamer == nil {
+		http.Error(w, "node renamer unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var request renameRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if err := mesh.ValidateName(request.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := handler.renamer.RenameNode(request.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "renamed", "name": request.Name})
+}
+
+func (handler apiHandler) setContactNickname(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if handler.contactManager == nil {
+		http.Error(w, "contact manager unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var request nicknameRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	contactID := r.PathValue("id")
+	err := handler.contactManager.SetContactNickname(contactID, request.Nickname)
+	if err != nil {
+		writeContactActionError(w, contactID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "nickname-set", "id": contactID})
+}
+
 func writeContactActionError(w http.ResponseWriter, contactID string, err error) {
 	switch {
 	case errors.Is(err, messaging.ErrContactNotFound):
 		http.Error(w, "contact not found", http.StatusNotFound)
 	case errors.Is(err, mesh.ErrPeerNotFound):
 		http.Error(w, "peer not connected", http.StatusBadRequest)
+	case errors.Is(err, messaging.ErrInvalidNickname):
+		http.Error(w, "invalid nickname", http.StatusBadRequest)
 	case errors.Is(err, messaging.ErrInvalidContactState):
 		http.Error(w, "invalid contact state", http.StatusConflict)
 	case errors.Is(err, messaging.ErrContactStoreUnavailable), errors.Is(err, messaging.ErrIdentityUnavailable):
