@@ -40,7 +40,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/message", handler.sendMessage)
 	mux.HandleFunc("/api/v1/contact/{id}/accept", handler.acceptContact)
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
-	mux.HandleFunc("/api/v1/contact/{id}/unrefuse", handler.unrefuseContact)
+	mux.HandleFunc("/api/v1/contact/{id}/unblock", handler.unblockContact)
 	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
 	mux.HandleFunc("/api/v1/name", handler.renameNode)
 	mux.HandleFunc("/api/v1/contact/{id}/nickname", handler.setContactNickname)
@@ -231,9 +231,9 @@ func (handler apiHandler) acceptContact(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (handler apiHandler) unrefuseContact(w http.ResponseWriter, r *http.Request) {
-	contactAction(w, r, handler.contactManager, "unrefused", func(manager ContactManager, contactID string) error {
-		return manager.UnrefuseContact(contactID)
+func (handler apiHandler) unblockContact(w http.ResponseWriter, r *http.Request) {
+	contactAction(w, r, handler.contactManager, "unblocked", func(manager ContactManager, contactID string) error {
+		return manager.UnblockContact(contactID)
 	})
 }
 

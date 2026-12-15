@@ -128,8 +128,8 @@ function renderContact(contact) {
 
 function appendContactAction(entry, contact) {
   if (contact.state === 'refused') {
-    entry.appendChild(makeActionButton('unrefuse',
-      t('contacts.unrefuse', 'Cancel refusal'), contact.id));
+    entry.appendChild(makeActionButton('unblock',
+      t('contacts.unblock', 'Unblock'), contact.id));
     return;
   }
   appendIncomingAction(entry, contact);

@@ -101,7 +101,7 @@ func (s *Service) ackAcceptedOffer(contactID string, offerNonce OfferNonce, nonc
 // RefuseContact marks an incoming contact refused: the row and its
 // offer nonce persist so a replayed offer stays refused across
 // restarts, while limbo messages are purged. A fresh offer with a
-// new nonce re-prompts as incoming; UnrefuseContact deletes the row.
+// new nonce re-prompts as incoming; UnblockContact deletes the row.
 func (s *Service) RefuseContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
@@ -129,9 +129,9 @@ func (s *Service) purgeRefusedMessages(contactID string) error {
 	return s.store.DeleteMessagesBySender(contactID)
 }
 
-// UnrefuseContact deletes a refused contact row and forgets its
+// UnblockContact deletes a refused contact row and forgets its
 // refused nonces, so the next offer from that peer starts fresh.
-func (s *Service) UnrefuseContact(contactID string) error {
+func (s *Service) UnblockContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
 	contact, found, err := s.lookupContact(contactID)

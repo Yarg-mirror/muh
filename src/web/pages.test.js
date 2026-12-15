@@ -997,13 +997,13 @@ async function testContactsRefusedSection() {
   assert.strictEqual(listEl.children[1].textContent, 'Refused contacts');
   const eveEntry = listEl.children[2];
   assert.strictEqual(eveEntry.children[0].textContent, 'eve');
-  const unrefuseButton = eveEntry.children.find(
-    (child) => child.textContent === 'Cancel refusal');
-  assert.ok(unrefuseButton);
-  env.route('/api/v1/contact/fp-eve/unrefuse', { body: {} });
-  await unrefuseButton.click();
+  const unblockButton = eveEntry.children.find(
+    (child) => child.textContent === 'Unblock');
+  assert.ok(unblockButton);
+  env.route('/api/v1/contact/fp-eve/unblock', { body: {} });
+  await unblockButton.click();
   await flush();
-  assert.strictEqual(env.callsTo('/api/v1/contact/fp-eve/unrefuse').length, 1);
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-eve/unblock').length, 1);
 }
 async function testChatPageGuard() {
   const env = makeEnv();

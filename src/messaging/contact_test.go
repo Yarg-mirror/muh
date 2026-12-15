@@ -214,7 +214,7 @@ func TestRefusedOfferRejectsAndPeerDropsOutgoing(t *testing.T) {
 	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
 }
 
-func TestUnrefuseContactDeletesRefusedRow(t *testing.T) {
+func TestUnblockContactDeletesRefusedRow(t *testing.T) {
 	pair := newContactPair(t, mesh.ModeNode)
 	seedCandidate(t, pair.aliceStore, pair.bobIdentity.PublicKey(), "bob")
 	if err := pair.alice.OfferContact(pair.bobIDHex); err != nil {
@@ -225,14 +225,14 @@ func TestUnrefuseContactDeletesRefusedRow(t *testing.T) {
 		t.Fatalf("bob refuse: %v", err)
 	}
 	waitContactState(t, pair.bobStore, pair.aliceIDHex, store.ContactStateRefused)
-	if err := pair.bob.UnrefuseContact(pair.aliceIDHex); err != nil {
-		t.Fatalf("bob unrefuse: %v", err)
+	if err := pair.bob.UnblockContact(pair.aliceIDHex); err != nil {
+		t.Fatalf("bob unblock: %v", err)
 	}
 	if _, found, err := pair.bobStore.GetContact(pair.aliceIDHex); err != nil || found {
-		t.Fatalf("bob contact after unrefuse: found=%v err=%v, want deleted", found, err)
+		t.Fatalf("bob contact after unblock: found=%v err=%v, want deleted", found, err)
 	}
-	if err := pair.bob.UnrefuseContact(pair.aliceIDHex); err == nil {
-		t.Fatalf("second unrefuse: want error, got nil")
+	if err := pair.bob.UnblockContact(pair.aliceIDHex); err == nil {
+		t.Fatalf("second unblock: want error, got nil")
 	}
 }
 

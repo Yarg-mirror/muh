@@ -63,7 +63,7 @@ const I18N = {
     "contacts.title": "Contacts",
     "contacts.demandes": "Demandes",
     "contacts.refused_title": "Contacts refusés",
-    "contacts.unrefuse": "Annuler le refus",
+    "contacts.unblock": "Débloquer",
     "contacts.set_nickname": "Enregistrer",
     "contacts.nickname_placeholder": "Surnom (vide = retirer)",
     "contacts.nickname_saved": "Surnom enregistré.",

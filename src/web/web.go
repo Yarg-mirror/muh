@@ -46,7 +46,7 @@ type ContactManager interface {
 	OfferContact(contactID string) error
 	AcceptContact(contactID string) error
 	RefuseContact(contactID string) error
-	UnrefuseContact(contactID string) error
+	UnblockContact(contactID string) error
 	SetContactNickname(contactID, nickname string) error
 }
 
