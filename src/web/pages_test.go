@@ -250,6 +250,9 @@ func TestWebSharedCSS(t *testing.T) {
 	if !strings.Contains(body, ".docs td { overflow-wrap: anywhere; }") {
 		t.Fatal("uchat.css missing anywhere wrap in docs table cells")
 	}
+	if !strings.Contains(body, ".docs th { overflow-wrap: anywhere; }") {
+		t.Fatal("uchat.css missing anywhere wrap in docs table headers")
+	}
 }
 
 func TestWebPeersPageStatus(t *testing.T) {
