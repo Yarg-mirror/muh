@@ -507,6 +507,7 @@ func (s *Service) lookupContact(contactID string) (store.Contact, bool, error) {
 	}
 	return s.contacts.GetContact(contactID)
 }
+
 const maxNicknameSize = 32
 
 // SetContactNickname stores the local display alias of a
