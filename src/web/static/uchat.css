@@ -362,6 +362,8 @@ td code { white-space: nowrap; }
 
 .docs td { overflow-wrap: anywhere; }
 
+.docs th { overflow-wrap: anywhere; }
+
 pre {
   margin: 0.6rem 0 0;
   padding: 0.85rem;
