@@ -4,6 +4,7 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,5 +199,35 @@ func TestRenameNodeBroadcastsChangeName(t *testing.T) {
 	}
 	if got := alphaMesh.Name(); got != "alpha-deux" {
 		t.Fatalf("own name after rejected renames = %q, want alpha-deux", got)
+	}
+}
+
+func TestSetContactNickname(t *testing.T) {
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+	_, svc := newServiceNode(t, "bravo", bravoStore)
+	contactID := strings.Repeat("ab", 16)
+	seedNamedContact(t, bravoStore, contactID, "bob",
+		store.ContactStateAccepted)
+	if err := svc.SetContactNickname(contactID, "bobby"); err != nil {
+		t.Fatalf("set nickname: %v", err)
+	}
+	if got := storedContactName(t, bravoStore, contactID); got.Nickname != "bobby" {
+		t.Fatalf("nickname = %q, want bobby", got.Nickname)
+	}
+	if err := svc.SetContactNickname(contactID, ""); err != nil {
+		t.Fatalf("clear nickname: %v", err)
+	}
+	if got := storedContactName(t, bravoStore, contactID); got.Nickname != "" {
+		t.Fatalf("nickname after clear = %q, want empty", got.Nickname)
+	}
+	if err := svc.SetContactNickname(strings.Repeat("cd", 16), "x"); err == nil {
+		t.Fatal("set nickname on unknown contact: got no error, want rejection")
+	}
+	if err := svc.SetContactNickname(contactID, strings.Repeat("a", 33)); err == nil {
+		t.Fatal("set overlong nickname: got no error, want rejection")
 	}
 }
