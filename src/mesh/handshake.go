@@ -189,7 +189,7 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	if pubKey == nil {
 		candidates = nil
 	}
-	payload, err := envelope.EncodeHelloObserved(s.mode, s.name, s.advertisedPeerCount(remote), pubKey, observed, candidates)
+	payload, err := envelope.EncodeHelloObserved(s.mode, s.Name(), s.advertisedPeerCount(remote), pubKey, observed, candidates)
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}

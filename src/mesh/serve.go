@@ -119,7 +119,7 @@ func (s *Server) handleDatagram(remote *net.UDPAddr, data []byte) {
 	if !s.admitDatagram(remote, env, data, bodies) {
 		return
 	}
-	ctx := DispatchContext{SenderName: s.peerLabel(remoteStr), RecipientName: s.name}
+	ctx := DispatchContext{SenderName: s.peerLabel(remoteStr), RecipientName: s.Name()}
 	log.Debug("envelope received", "remote", remoteStr, "type", env.Type.String(), "sender", ctx.SenderName, "seq", env.Seq)
 	s.dispatchEnvelope(remote, env, data, bodies, ctx)
 }

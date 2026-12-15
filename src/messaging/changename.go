@@ -8,6 +8,7 @@ import (
 	"github.com/Yarg-mirror/muh/src/envelope"
 	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
+	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
 )
 
@@ -139,4 +140,54 @@ func (s *Service) updateAcceptedContactName(fingerprint, name string) bool {
 		return false
 	}
 	return true
+}
+
+// RenameNode changes this node's advertised name and notifies
+// every reachable accepted contact with CHANGENAME. Contacts
+// that are offline converge at their next handshake instead.
+func (s *Service) RenameNode(name string) error {
+	if err := s.mesh.SetName(name); err != nil {
+		return err
+	}
+	s.broadcastChangeName()
+	return nil
+}
+
+func (s *Service) broadcastChangeName() {
+	payload, err := envelope.EncodeChangeName(s.mesh.Name())
+	if err != nil {
+		log.Error("encode change name broadcast failed", "error", err)
+		return
+	}
+	for _, peer := range s.mesh.PeerInfos() {
+		s.sendChangeNameToPeer(peer, payload)
+	}
+}
+
+func (s *Service) sendChangeNameToPeer(peer mesh.PeerInfo, payload []byte) {
+	if peer.ID == "" || !s.isAcceptedContact(peer.ID) {
+		return
+	}
+	remote, err := net.ResolveUDPAddr("udp", peer.Address)
+	if err != nil {
+		return
+	}
+	err = s.sendNameEnvelope(remote, envelope.CHANGENAME, payload, peer.ID)
+	if err != nil {
+		log.Warn("broadcast change name failed",
+			"id", peer.ID, "error", err)
+	}
+}
+
+func (s *Service) isAcceptedContact(fingerprint string) bool {
+	if s.contacts == nil {
+		return false
+	}
+	contact, found, err := s.contacts.GetContact(fingerprint)
+	if err != nil {
+		log.Error("load contact for rename broadcast failed",
+			"id", fingerprint, "error", err)
+		return false
+	}
+	return found && contact.State == store.ContactStateAccepted
 }

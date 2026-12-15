@@ -437,6 +437,8 @@ func (s *Server) PeerLabel(address string) string {
 
 // Name returns the advertised node name.
 func (s *Server) Name() string {
+	s.nameMu.RLock()
+	defer s.nameMu.RUnlock()
 	return s.name
 }
 

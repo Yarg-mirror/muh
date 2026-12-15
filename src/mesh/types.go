@@ -85,6 +85,7 @@ type Server struct {
 	serveMu        sync.Mutex
 	serveDone      chan struct{}
 	lifecycle      serverLifecycle
+	nameMu         sync.RWMutex
 	name           string
 	mode           NodeMode
 	identity       *identity.Identity
