@@ -231,6 +231,7 @@ func TestSetContactNickname(t *testing.T) {
 		t.Fatal("set overlong nickname: got no error, want rejection")
 	}
 }
+
 // TestRenameNicknameScenario walks the arbitrated user story:
 // A renames, B sees the new name; B sets a nickname that wins
 // display; A renames again underneath; B clears the nickname

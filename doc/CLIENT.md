@@ -75,6 +75,12 @@ séquence complète dans [`STARTUP.md`](STARTUP.md).
 
 - **Pastilles des messages sortants** : verte = livré, orange = retry
   en cours, rouge = retry abandonné.
+- **Renommer son nœud** : champ dédié en sidebar — le nouveau
+  nom est diffusé aux contacts connectés (`CHANGENAME`) et
+  pris par les absents au prochain handshake.
+- **Surnom d'un contact** : champ par contact dans la page
+  Contacts (vide = retirer) ; il reste prioritaire à
+  l'affichage même si le pair se renomme entre-temps.
 - **Envoi** : `Entrée` envoie le message du composer,
   `Maj+Entrée` garde le saut de ligne. Un message vers un contact
   accepté hors ligne est mis en file et part à sa reconnexion.

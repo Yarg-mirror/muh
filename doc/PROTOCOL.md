@@ -194,6 +194,22 @@ dédiée `MessagesLimboBySender`, exposée en
 `GET /api/v1/contact/{id}/limbo-messages` pour la section
 « Demandes » de `/contacts.html`.
 
+## Changement de nom
+
+Un nœud peut changer son nom à chaud (API `POST /api/v1/name`,
+champ dédié dans la sidebar). Le nouveau nom est diffusé par
+`CHANGENAME` aux contacts `accepted` connectés au moment du
+renommage ; chaque récepteur `accepted` met à jour le nom stocké
+du contact et répond `CHANGENAME_ACK` en best-effort avec son
+propre nom, qui suit la même règle des deux côtés. Les contacts
+absents convergent au prochain handshake : le nom annoncé dans
+`HELLO`/`HELLO_ACK` est persisté sur la ligne contact dès
+l'apprentissage du pair. L'affichage garde la priorité au
+`nickname` local s'il est défini — le renommage met `name` à
+jour en dessous sans changer l'étiquette tant que le surnom
+existe ; le retirer révèle le dernier nom annoncé. Le nom ainsi
+reçu ne sert jamais à admettre un message.
+
 ## Fiabilité actuelle
 
 Le transport reste best-effort, mais l'application ajoute un retry borné :

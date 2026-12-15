@@ -145,6 +145,16 @@
             <td>Refuse une demande <code>incoming</code> : purge le contact et ses messages en quarantaine.</td>
           </tr>
           <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/name</code></td>
+            <td>Renomme le noeud local (corps <code>{"name":"..."}</code>) : valide le nom, re-annonce par HELLO et diffuse <code>CHANGENAME</code> aux contacts acceptés connectés.</td>
+          </tr>
+          <tr>
+            <td><code>POST</code></td>
+            <td><code>/api/v1/contact/{id}/nickname</code></td>
+            <td>Définit le surnom local du contact (corps <code>{"nickname":"..."}</code>, vide = retirer) ; prioritaire sur <code>name</code> à l’affichage.</td>
+          </tr>
+          <tr>
             <td><code>GET</code></td>
             <td><code>/api/v1/logs</code></td>
             <td>Les {{LOG_HISTORY_SIZE}} derniers événements de log, en JSON,

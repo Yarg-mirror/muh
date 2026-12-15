@@ -68,6 +68,8 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 12 | `SEARCH_PEER` | `[fingerprint 16]` signé |
 | 13 | `SEARCH_PEER_ACK` | `[fingerprint 16][endpoint texte optionnel]` signé |
 | 14 | `PEERS_LAN` | `[total u16][listed u8][entrées]` : adresses publiques + candidats LAN |
+| 15 | `CHANGENAME` | nouveau nom UTF-8 brut (1 à 16 octets), signé |
+| 16 | `CHANGENAME_ACK` | nom propre du répondeur UTF-8 brut (1 à 16 octets), signé |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -197,6 +199,23 @@ pair ayant fait le handshake. Offres croisées : chacun accepte
 localement et répond par l’ACK de l’offre reçue. Pas de limite de
 temps : un resend au (re)connect rejoue la même offre (même nonce),
 au plus une fois par heure et par fingerprint.
+
+### `CHANGENAME` / `CHANGENAME_ACK`
+
+Payload : le nom UTF-8 brut, sans préfixe (1 à 16 octets, même
+validation que le nom du `HELLO`), signé et lié au destinataire
+par `recipient_id`. `CHANGENAME` est émis par un nœud qui vient
+de changer de nom vers chacun de ses contacts `accepted`
+connectés. `CHANGENAME_ACK` est l'accusé best-effort du
+récepteur, portant son propre nom courant au même format — son
+récepteur suit la même règle de mise à jour. La mise à jour du
+nom stocké n'a lieu que si l'émetteur est un contact `accepted`
+du récepteur (sinon l'enveloppe est ignorée, sans ACK), et
+l'identité de l'émetteur est liée à la clé apprise au handshake
+pour son adresse, pas seulement au `sender_id` d'en-tête. Jamais
+utilisé pour ordonner ni admettre. Un contact absent au moment
+du renommage convergence au prochain `HELLO` (la persistance du
+nom annoncé au handshake joue le même rôle).
 
 ## Identifiants
 
