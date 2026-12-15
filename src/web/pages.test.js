@@ -610,16 +610,27 @@ async function testContactsPage() {
   assert.strictEqual(listEl.children.length, 2);
   assert.strictEqual(listEl.children[0].children[0].textContent, 'bob');
   const carolEntry = listEl.children[1];
-  assert.strictEqual(carolEntry.children.length, 5);
-  assert.strictEqual(carolEntry.children[2].textContent, 'Accept');
-  assert.strictEqual(carolEntry.children[3].textContent, 'Refuse');
-  const demandesBox = carolEntry.children[4];
+  assert.strictEqual(carolEntry.children.length, 6);
+  assert.strictEqual(carolEntry.children[3].textContent, 'Accept');
+  assert.strictEqual(carolEntry.children[4].textContent, 'Refuse');
+  const demandesBox = carolEntry.children[5];
   assert.strictEqual(demandesBox.children[0].textContent, 'Requests');
   assert.strictEqual(demandesBox.children[1].children[0].textContent, '#1 hi carol');
-  await carolEntry.children[2].click();
+  env.route('/api/v1/contact/fp-bob/nickname', { body: { status: 'nickname-set' } });
+  const bobEntry = listEl.children[0];
+  const nicknameForm = bobEntry.children[2];
+  const nicknameInput = nicknameForm.children[0];
+  nicknameInput.value = 'bobby';
+  await nicknameForm.dispatch('submit');
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/contact/fp-bob/nickname').length, 1);
+  assert.deepStrictEqual(
+    JSON.parse(env.callsTo('/api/v1/contact/fp-bob/nickname')[0].options.body),
+    { nickname: 'bobby' });
+  await carolEntry.children[3].click();
   await flush();
   assert.strictEqual(env.callsTo('/api/v1/contact/fp-carol/accept').length, 1);
-  assert.strictEqual(env.callsTo('/api/v1/contacts').length, 2);
+  assert.strictEqual(env.callsTo('/api/v1/contacts').length, 3);
   const guardEnv = makeEnv();
   loadPage(guardEnv, 'contacts.js', []);
   await flush();
@@ -765,6 +776,10 @@ function buildChatEnv() {
   els.streamStatus = env.add('stream-status', 'span');
   const nodeName = env.add('node-name-value', 'span');
   nodeName.textContent = 'alice';
+  els.nodeName = nodeName;
+  els.renameForm = env.add('rename-form', 'form');
+  els.renameInput = env.add('rename-input', 'input');
+  els.renameStatus = env.add('rename-status', 'span');
   env.addClass('div', 'chat-feed');
   env.route('/api/v1/peers', { body: [
     { id: 'fp-bob', address: '127.0.0.1:3456', name: 'bob', mode: 'person', peer_count: 1, latency: '3 ms' },
@@ -952,6 +967,22 @@ async function testChatUsageReport() {
   assert.strictEqual(env.callsTo('/api/v1/message').length, 1,
     'Shift+Enter keeps the newline, no send');
 }
+async function testChatRename() {
+  const built = buildChatEnv();
+  const env = built.env;
+  const els = built.els;
+  env.route('/api/v1/name', { body: { status: 'renamed', name: 'alice2' } });
+  loadPage(env, 'chat.js', []);
+  await flush();
+  els.renameInput.value = 'alice2';
+  await els.renameForm.dispatch('submit');
+  await flush();
+  assert.strictEqual(env.callsTo('/api/v1/name').length, 1);
+  assert.deepStrictEqual(
+    JSON.parse(env.callsTo('/api/v1/name')[0].options.body),
+    { name: 'alice2' });
+  assert.strictEqual(els.nodeName.textContent, 'alice2');
+}
 async function testContactsRefusedSection() {
   const env = makeEnv();
   const listEl = env.add('contacts-list', 'div');
@@ -996,6 +1027,7 @@ async function testChatPageGuard() {
   await testChatPage();
   await testChatOfflineQueuedSend();
   await testChatUsageReport();
+  await testChatRename();
   await testChatPageGuard();
   console.log('pages.test.js: all page suites (0a+0b+0c+0d) passed');
 })();
