@@ -21,8 +21,12 @@ sélectionnez-le dans la liste des contacts et écrivez dans le
 composer. Sans `-bootstrap`, le nœud démarre seul et l’ajout à chaud
 par la sidebar suffit. La liste de gauche ne montre que les
 contacts : pastille verte quand le pair est connecté, grisée
-sinon ; le surnom (nickname) s’affiche s’il est défini, sinon le
-nom, avec le fingerprint en petit dessous. L’admission en dépend :
+sinon ; le surnom (nickname) s'affiche s'il est défini, sinon le
+nom, avec le fingerprint en petit dessous. Le nom annoncé par un
+pair est enregistré dès sa connexion : il reste affiché après sa
+déconnexion, et un renommage suivi d'un redémarrage se propage au
+premier handshake, au lieu de retomber sur le fingerprint.
+L’admission en dépend :
 l’émission vers un contact non accepté est refusée, et ses messages
 entrants restent en quarantaine (vue Demandes) jusqu’à acceptation.
 
@@ -71,6 +75,12 @@ séquence complète dans [`STARTUP.md`](STARTUP.md).
 
 - **Pastilles des messages sortants** : verte = livré, orange = retry
   en cours, rouge = retry abandonné.
+- **Envoi** : `Entrée` envoie le message du composer,
+  `Maj+Entrée` garde le saut de ligne. Un message vers un contact
+  accepté hors ligne est mis en file et part à sa reconnexion.
+- **Historique** : « Tous les messages » est trié par date de
+  réception ; la vue d'un contact garde l'ordre d'émission de
+  chaque expéditeur, et reste visible quand le pair est absent.
 - **Pages** : `/` chat, `/peers.html` pairs, `/logs.html` journaux,
   `/docs.html` API — interface en français selon la langue du
   navigateur.
