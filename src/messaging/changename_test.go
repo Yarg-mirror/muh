@@ -1,0 +1,134 @@
+package messaging
+
+import (
+	"net"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/mesh"
+	"github.com/Yarg-mirror/muh/src/store"
+)
+
+func udpAddress(t *testing.T, meshSrv *mesh.Server) *net.UDPAddr {
+	t.Helper()
+	port := meshSrv.Conn.LocalAddr().(*net.UDPAddr).Port
+	addr, err := net.ResolveUDPAddr("udp", net.JoinHostPort("127.0.0.1",
+		strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("resolve test address: %v", err)
+	}
+	return addr
+}
+
+func pollStoredContactName(t *testing.T, st *store.Store, contactID, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		contact := storedContactName(t, st, contactID)
+		if contact.Name == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("contact %s name = %q, want %q", contactID, contact.Name, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func seedNamedContact(t *testing.T, st *store.Store, contactID, name string, state store.ContactState) {
+	t.Helper()
+	if _, err := st.UpsertContact(store.Contact{
+		ID: contactID, Name: name, State: state,
+	}); err != nil {
+		t.Fatalf("seed contact %s: %v", contactID, err)
+	}
+}
+
+// TestChangeNameAcceptedRoundTrip proves the arbitrated flow: an
+// accepted contact renames through CHANGENAME, and the ACK
+// carries the responder's own name back.
+func TestChangeNameAcceptedRoundTrip(t *testing.T) {
+	alphaStore, err := store.Open(filepath.Join(t.TempDir(), "alpha.db"))
+	if err != nil {
+		t.Fatalf("open alpha store: %v", err)
+	}
+	defer alphaStore.Close()
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+	alphaMesh, _ := newServiceNode(t, "alpha", alphaStore)
+	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
+	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
+	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	bravoAddr := udpAddress(t, bravoMesh)
+	go alphaMesh.Serve()
+	go bravoMesh.Serve()
+	if err := alphaMesh.Connect(bravoAddr.String()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	waitPeerName(t, bravoMesh, "alpha")
+	waitPeerName(t, alphaMesh, "bravo")
+	seedNamedContact(t, bravoStore, alphaFingerprint, "alpha",
+		store.ContactStateAccepted)
+	seedNamedContact(t, alphaStore, bravoFingerprint, "bravo-vieux",
+		store.ContactStateAccepted)
+	payload, err := envelope.EncodeChangeName("alpha-deux")
+	if err != nil {
+		t.Fatalf("encode change name: %v", err)
+	}
+	if err := alphaMesh.SendPayload(bravoAddr, envelope.CHANGENAME, payload); err != nil {
+		t.Fatalf("send change name: %v", err)
+	}
+	pollStoredContactName(t, bravoStore, alphaFingerprint, "alpha-deux")
+	pollStoredContactName(t, alphaStore, bravoFingerprint, "bravo")
+}
+
+// TestChangeNameIgnoredWhenNotAccepted proves a candidate
+// contact cannot rename itself through CHANGENAME nor trigger
+// an ACK application on the sender side.
+func TestChangeNameIgnoredWhenNotAccepted(t *testing.T) {
+	bravoStore, err := store.Open(filepath.Join(t.TempDir(), "bravo.db"))
+	if err != nil {
+		t.Fatalf("open bravo store: %v", err)
+	}
+	defer bravoStore.Close()
+	gammaStore, err := store.Open(filepath.Join(t.TempDir(), "gamma.db"))
+	if err != nil {
+		t.Fatalf("open gamma store: %v", err)
+	}
+	defer gammaStore.Close()
+	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
+	gammaMesh, _ := newServiceNode(t, "gamma", gammaStore)
+	gammaFingerprint := mesh.FingerprintHex(gammaMesh.OwnPublicKey())
+	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	bravoAddr := udpAddress(t, bravoMesh)
+	go bravoMesh.Serve()
+	go gammaMesh.Serve()
+	if err := gammaMesh.Connect(bravoAddr.String()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	waitPeerName(t, bravoMesh, "gamma")
+	seedNamedContact(t, bravoStore, gammaFingerprint, "gamma",
+		store.ContactStateCandidate)
+	seedNamedContact(t, gammaStore, bravoFingerprint, "bravo-vieux",
+		store.ContactStateAccepted)
+	payload, err := envelope.EncodeChangeName("gamma-deux")
+	if err != nil {
+		t.Fatalf("encode change name: %v", err)
+	}
+	if err := gammaMesh.SendPayload(bravoAddr, envelope.CHANGENAME, payload); err != nil {
+		t.Fatalf("send change name: %v", err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if got := storedContactName(t, bravoStore, gammaFingerprint); got.Name != "gamma" {
+		t.Fatalf("candidate renamed itself: got %q, want gamma", got.Name)
+	}
+	if got := storedContactName(t, gammaStore, bravoFingerprint); got.Name != "bravo-vieux" {
+		t.Fatalf("ack applied from non-accepted: got %q", got.Name)
+	}
+}

@@ -39,7 +39,11 @@ func TestChangeNameCodecRoundTrip(t *testing.T) {
 	if decoded.Type != CHANGENAME || !bytes.Equal(decoded.Payload, payload) {
 		t.Fatalf("round trip type=%v payload=%q", decoded.Type, decoded.Payload)
 	}
-	ackEnv := &Envelope{Type: CHANGENAME_ACK, Payload: EncodeChangeNameAck()}
+	ackPayload, err := EncodeChangeNameAck("bravo")
+	if err != nil {
+		t.Fatalf("encode change name ack: %v", err)
+	}
+	ackEnv := &Envelope{Type: CHANGENAME_ACK, Payload: ackPayload}
 	ackData, err := ackEnv.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal CHANGENAME_ACK envelope: %v", err)
@@ -51,8 +55,12 @@ func TestChangeNameCodecRoundTrip(t *testing.T) {
 	if ackDecoded.Type != CHANGENAME_ACK {
 		t.Fatalf("ack round trip type = %v, want CHANGENAME_ACK", ackDecoded.Type)
 	}
-	if err := DecodeChangeNameAck(ackDecoded.Payload); err != nil {
+	ackName, err := DecodeChangeNameAck(ackDecoded.Payload)
+	if err != nil {
 		t.Fatalf("decode change name ack: %v", err)
+	}
+	if ackName != "bravo" {
+		t.Fatalf("decoded ack name = %q, want bravo", ackName)
 	}
 }
 
@@ -80,7 +88,10 @@ func TestDecodeChangeNameRejects(t *testing.T) {
 			t.Fatalf("decode %s: got no error, want rejection", label)
 		}
 	}
-	if err := DecodeChangeNameAck([]byte("x")); err == nil {
-		t.Fatal("decode non-empty ack: got no error, want rejection")
+	if _, err := DecodeChangeNameAck([]byte{}); err == nil {
+		t.Fatal("decode empty ack: got no error, want rejection")
+	}
+	if _, err := EncodeChangeNameAck(""); err == nil {
+		t.Fatal("encode empty ack name: got no error, want rejection")
 	}
 }
