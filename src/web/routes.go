@@ -267,19 +267,27 @@ func (handler apiHandler) renameNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "node renamer unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	var request renameRequest
-	if !decodeJSON(w, r, &request) {
+	name, decoded := decodeRenameName(w, r)
+	if !decoded {
 		return
 	}
-	if err := mesh.ValidateName(request.Name); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := handler.renamer.RenameNode(request.Name); err != nil {
+	if err := handler.renamer.RenameNode(name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "renamed", "name": request.Name})
+	writeJSON(w, map[string]string{"status": "renamed", "name": name})
+}
+
+func decodeRenameName(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var request renameRequest
+	if !decodeJSON(w, r, &request) {
+		return "", false
+	}
+	if err := mesh.ValidateName(request.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return "", false
+	}
+	return request.Name, true
 }
 
 func (handler apiHandler) setContactNickname(w http.ResponseWriter, r *http.Request) {

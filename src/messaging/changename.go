@@ -77,22 +77,9 @@ func (s *Service) sendChangeNameAck(remote *net.UDPAddr, recipientFingerprint st
 // identity fingerprint as SenderID, unlike SendPayload which
 // stamps the recipient endpoint ID instead.
 func (s *Service) sendNameEnvelope(remote *net.UDPAddr, typ envelope.EnvelopeType, payload []byte, recipientFingerprint string) error {
-	publicKey := s.mesh.OwnPublicKey()
-	if publicKey == nil {
-		return ErrIdentityUnavailable
-	}
-	recipient, err := identity.ParseFingerprintHex(recipientFingerprint)
+	env, err := s.buildNameEnvelope(typ, payload, recipientFingerprint)
 	if err != nil {
-		return fmt.Errorf("parse recipient fingerprint: %w", err)
-	}
-	senderFingerprint, ok := ownFingerprintBytes(publicKey)
-	if !ok {
-		return ErrIdentityUnavailable
-	}
-	env := &envelope.Envelope{
-		Type: typ, Payload: payload,
-		SenderID:    senderFingerprint,
-		RecipientID: recipient,
+		return err
 	}
 	data, err := s.mesh.EncodeEnvelope(remote, env)
 	if err != nil {
@@ -100,6 +87,25 @@ func (s *Service) sendNameEnvelope(remote *net.UDPAddr, typ envelope.EnvelopeTyp
 	}
 	_, err = s.mesh.Conn.WriteToUDP(data, remote)
 	return err
+}
+func (s *Service) buildNameEnvelope(typ envelope.EnvelopeType, payload []byte, recipientFingerprint string) (*envelope.Envelope, error) {
+	publicKey := s.mesh.OwnPublicKey()
+	if publicKey == nil {
+		return nil, ErrIdentityUnavailable
+	}
+	recipient, err := identity.ParseFingerprintHex(recipientFingerprint)
+	if err != nil {
+		return nil, fmt.Errorf("parse recipient fingerprint: %w", err)
+	}
+	senderFingerprint, ok := ownFingerprintBytes(publicKey)
+	if !ok {
+		return nil, ErrIdentityUnavailable
+	}
+	return &envelope.Envelope{
+		Type: typ, Payload: payload,
+		SenderID:    senderFingerprint,
+		RecipientID: recipient,
+	}, nil
 }
 
 // loadAcceptedContact returns the stored contact only when it

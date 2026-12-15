@@ -94,16 +94,7 @@ func (s *Store) insertMessage(insert messageInsert) (Message, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	const query = `INSERT INTO message
-		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, seq, sender_id, recipient_id, status)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
-		RETURNING ` + messageColumns
-	m, err := scanMessage(s.db.QueryRow(query, timestamp(), insert.sentAt,
-		insert.sender, insert.recipient, insert.message, insert.rawEnvelope,
-		insert.checksum, envelopeSeq(insert.rawEnvelope), insert.senderID,
-		insert.recipientID, insertStatus(insert.limbo),
-		insert.checksum, insert.checksum))
+	m, err := s.insertMessageRow(insert)
 	if handled, resultErr := recordScanResult(err, insert.sender,
 		insert.recipient, insert.checksum); handled {
 		return Message{}, false, resultErr
@@ -111,4 +102,17 @@ func (s *Store) insertMessage(insert messageInsert) (Message, bool, error) {
 	log.Debug("message recorded", "sender", insert.sender,
 		"recipient", insert.recipient, "checksum", insert.checksum)
 	return m, true, nil
+}
+
+func (s *Store) insertMessageRow(insert messageInsert) (Message, error) {
+	const query = `INSERT INTO message
+		(received_at, sent_at, sender, recipient, message, raw_envelope, checksum, seq, sender_id, recipient_id, status)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM message WHERE checksum = ?)
+		RETURNING ` + messageColumns
+	return scanMessage(s.db.QueryRow(query, timestamp(), insert.sentAt,
+		insert.sender, insert.recipient, insert.message, insert.rawEnvelope,
+		insert.checksum, envelopeSeq(insert.rawEnvelope), insert.senderID,
+		insert.recipientID, insertStatus(insert.limbo),
+		insert.checksum, insert.checksum))
 }
