@@ -23,8 +23,8 @@ const (
 	REJECT                                // rejected unknown peer or envelope
 	PEERS_ACK                             // peer list response
 	GOODBYE                               // graceful shutdown notification
-	CONTACT_OFFER                         // mutual-acceptation offer (nonce, pubkey, name)
-	CONTACT_OFFER_ACK                     // mutual-acceptation acknowledgement (nonce, pubkey)
+	CONTACT_OFFER                         // mutual-acceptation offer
+	CONTACT_OFFER_ACK                     // mutual-acceptation ack
 	SEARCH_PEER                           // fingerprint lookup request
 	SEARCH_PEER_ACK                       // fingerprint lookup response
 	PEERS_LAN                             // peer list with LAN candidates

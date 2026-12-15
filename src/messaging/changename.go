@@ -88,6 +88,7 @@ func (s *Service) sendNameEnvelope(remote *net.UDPAddr, typ envelope.EnvelopeTyp
 	_, err = s.mesh.Conn.WriteToUDP(data, remote)
 	return err
 }
+
 func (s *Service) buildNameEnvelope(typ envelope.EnvelopeType, payload []byte, recipientFingerprint string) (*envelope.Envelope, error) {
 	publicKey := s.mesh.OwnPublicKey()
 	if publicKey == nil {
