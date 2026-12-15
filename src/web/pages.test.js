@@ -934,8 +934,8 @@ async function testChatUsageReport() {
   assert.ok(bobButton);
   await bobButton.click();
   assert.deepStrictEqual(bodies(),
-    ['bob early', 'alice reply', 'bob later'],
-    'absent peer history matched by fingerprint');
+    ['alice reply', 'bob early', 'bob later'],
+    'absent peer history matched by fingerprint, seq order kept');
   els.messageInput.value = 'via enter';
   await els.messageInput.dispatch('input');
   env.route('/api/v1/message', { body: { status: 'queued' } });

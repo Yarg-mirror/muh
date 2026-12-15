@@ -199,7 +199,7 @@ function sendTarget(state) {
 function messageFilterPeer(state) {
   const contact = selectedContact(state);
   if (!contact) return null;
-  return selectedPeer(state) || { name: contact.name, address: '' };
+  return selectedPeer(state) || { id: contact.id, name: contact.name, address: '' };
 }
 
 function contactActionHint(contact) {
@@ -458,7 +458,7 @@ async function refreshContacts(state) {
 
 function visibleMessages(state) {
   const peer = messageFilterPeer(state);
-  if (!peer) return state.allMessages;
+  if (!peer) return sortMessagesByReceipt(state.allMessages);
   return state.allMessages.filter(
     message => messageMatchesPeer(message, peer)
   );
@@ -854,6 +854,11 @@ function bindMessageInput(state) {
       state.elements.counterElement
     );
     updateSendButton(state);
+  });
+  state.elements.messageInput.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    event.preventDefault();
+    state.elements.sendForm.requestSubmit();
   });
 }
 

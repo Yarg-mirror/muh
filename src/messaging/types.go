@@ -197,6 +197,32 @@ func (s *Service) nextSeq(recipientKey string) uint64 {
 // starts any pending contact offer. PeerLost is intentionally not wired:
 // per-fingerprint state survives an endpoint change.
 func (s *Service) peerLearned(remote *net.UDPAddr, name, fingerprint string) {
+	s.persistLearnedName(remote, name, fingerprint)
 	s.resendPending(remote, name, fingerprint)
 	s.maybeOfferContact(remote)
+}
+
+// persistLearnedName stores the name announced in a HELLO or
+// HELLO_ACK on the matching contact, so the label survives the
+// peer disconnecting and renames propagate at the next handshake.
+// Empty names and the address fallback carry no announcement.
+func (s *Service) persistLearnedName(remote *net.UDPAddr, name, fingerprint string) {
+	if s.contacts == nil || fingerprint == "" || name == "" ||
+		name == remote.String() {
+		return
+	}
+	contact, found, err := s.contacts.GetContact(fingerprint)
+	if err != nil {
+		log.Error("load contact for learned name failed",
+			"id", fingerprint, "error", err)
+		return
+	}
+	if !found || contact.Name == name {
+		return
+	}
+	contact.Name = name
+	if _, err := s.contacts.UpdateContact(contact); err != nil {
+		log.Error("persist learned contact name failed",
+			"id", fingerprint, "error", err)
+	}
 }

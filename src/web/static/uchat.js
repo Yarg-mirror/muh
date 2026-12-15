@@ -82,10 +82,23 @@ function sortChatMessages(messages) {
   return [...messages].sort(compareChatMessages);
 }
 
-// messageMatchesPeer: null peer (all view) matches everything; otherwise
-// the peer's name or address must appear as sender or recipient.
+// sortMessagesByReceipt orders the all-messages feed by arrival
+// (received_at, then id) so senders interleave chronologically;
+// per-peer conversations keep the seq grouping above.
+function sortMessagesByReceipt(messages) {
+  return [...messages].sort(compareMessages);
+}
+
+// messageMatchesPeer: null peer (all view) matches everything;
+// otherwise the peer's fingerprint must appear as sender or
+// recipient id, with the announced name/address as legacy fallback
+// for rows stored before the fingerprint fields existed.
 function messageMatchesPeer(message, peer) {
   if (!peer) return true;
+  if (peer.id &&
+    (message.sender_id === peer.id || message.recipient_id === peer.id)) {
+    return true;
+  }
   const values = [peer.name, peer.address].filter(Boolean);
   return values.includes(message.sender) || values.includes(message.recipient);
 }
