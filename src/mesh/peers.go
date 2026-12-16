@@ -244,12 +244,20 @@ func (s *Server) indexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 // unindexPeerLocked removes the mapping only when it still points at key.
 // Caller must hold s.mu.
 func (s *Server) unindexPeerLocked(key netip.AddrPort, knownPeer *peer) {
-	if knownPeer.pubKey == nil || s.directory == nil {
+	if s.directory == nil {
 		return
 	}
-	fingerprint := identity.FingerprintOf(knownPeer.pubKey)
-	if s.directory[fingerprint] == key {
-		delete(s.directory, fingerprint)
+	if knownPeer.pubKey != nil {
+		fingerprint := identity.FingerprintOf(knownPeer.pubKey)
+		if s.directory[fingerprint] == key {
+			delete(s.directory, fingerprint)
+		}
+	}
+	if knownPeer.userPubKey != nil {
+		userFP := identity.FingerprintOf(knownPeer.userPubKey)
+		if s.directory[userFP] == key {
+			delete(s.directory, userFP)
+		}
 	}
 }
 

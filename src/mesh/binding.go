@@ -20,14 +20,13 @@ func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, 
 		return
 	}
 
-	ownTransportKey := s.UserPublicKey()
-	ownUserKey := s.UserPublicKey()
-
-	if ownTransportKey != nil && ed25519.PublicKey(binding.TransportPub).Equal(ownTransportKey) {
+	ownTransportKey := s.OwnPublicKey()
+	if len(ownTransportKey) > 0 && ed25519.PublicKey(binding.TransportPub).Equal(ed25519.PublicKey(ownTransportKey)) {
 		log.Warn("binding transport key equals own transport key", "remote", remote.String())
 		return
 	}
 
+	ownUserKey := s.UserPublicKey()
 	if ownUserKey != nil && ed25519.PublicKey(binding.UserPub).Equal(ownUserKey) {
 		log.Warn("binding user key equals own user key", "remote", remote.String())
 		return
@@ -78,9 +77,29 @@ func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
 
 	peer := s.peers[key]
 	peer.userPubKey = ed25519.PublicKey(binding.UserPub)
+	s.demoteOtherUserBindingsLocked(key, peer)
 	s.indexUserFingerprintLocked(key, peer)
 	s.indexPeerLocked(key, peer)
 	return rotated, created, true
+}
+
+// demoteOtherUserBindingsLocked unbinds (mono-session) any other peer
+// currently linked to the same user fingerprint. Caller must hold s.mu.
+func (s *Server) demoteOtherUserBindingsLocked(keepKey netip.AddrPort, keepPeer *peer) {
+	if keepPeer.userPubKey == nil || len(s.peers) == 0 {
+		return
+	}
+	keepFP := identity.FingerprintOf(keepPeer.userPubKey)
+	for peerKey, other := range s.peers {
+		if peerKey == keepKey || other.userPubKey == nil {
+			continue
+		}
+		if identity.FingerprintOf(other.userPubKey) != keepFP {
+			continue
+		}
+		s.unindexUserFingerprintLocked(peerKey, other)
+		other.userPubKey = nil
+	}
 }
 
 // verifyUserBindingSignature checks the cryptographic validity of a USER_BINDING

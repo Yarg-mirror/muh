@@ -122,3 +122,35 @@ func listenTestUDP(t *testing.T) *net.UDPConn {
 	}
 	return conn
 }
+
+// T3C.4: same user binding from a second transport demotes the first.
+func TestUserBindingMonoSessionDemotion(t *testing.T) {
+	srv := newTestServer(t)
+	connA := listenTestUDP(t)
+	defer connA.Close()
+	connB := listenTestUDP(t)
+	defer connB.Close()
+	peerA := forgedPeer{conn: connA, srv: srv, id: forgedIdentity(t), address: connA.LocalAddr().String()}
+	peerB := forgedPeer{conn: connB, srv: srv, id: forgedIdentity(t), address: connB.LocalAddr().String()}
+	userID := forgedIdentity(t)
+	userFP := identity.FingerprintOf(userID.PublicKey()).Hex()
+
+	sendUserBindingFromPeer(t, &peerA, userID)
+	waitPeerLinked(t, srv, peerA.address, userFP)
+
+	sendUserBindingFromPeer(t, &peerB, userID)
+	waitPeerLinked(t, srv, peerB.address, userFP)
+
+	// Peer A must have been demoted (UserID no longer linked).
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		snapA, okA := findPeerSnapshot(srv, peerA.address)
+		if okA && snapA.UserID == "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("peer A still linked after peer B binding: %+v", snapA)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
