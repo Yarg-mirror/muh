@@ -210,6 +210,56 @@ jour en dessous sans changer l'étiquette tant que le surnom
 existe ; le retirer révèle le dernier nom annoncé. Le nom ainsi
 reçu ne sert jamais à admettre un message.
 
+## Identité utilisateur — binding `USER_BINDING`
+
+Le nœud porte une identité **transport** éphémère (clé Ed25519 générée
+au démarrage, jamais stockée) et une identité **utilisateur** durable
+(clé Ed25519 chiffrée au repos, déverrouillée par passphrase). Le
+`HELLO` reste au format 4 octets actuel : il n'annonce **aucune** clé
+utilisateur. Verrouillé, le nœud n'annonce rien de son identité
+utilisateur.
+
+L'association transport ↔ utilisateur est prouvée par l'enveloppe
+dédiée `USER_BINDING` (type suivant `CHANGENAME_ACK`, voir
+[`FORMAT.md`](FORMAT.md)). Payload :
+
+`[userPub 32][transportPub 32][userSig 64]`
+
+- `userSig` est signée par la clé utilisateur sur le domaine
+  `uchat-user-binding-v1 || userPub || transportPub`
+  (`envelope.UserBindingMessage`).
+- Le trailer de signature de l'enveloppe est vérifié **avec le
+  `transportPub` du payload** (aucune clé apprise requise) : le binding
+  est auto-authentifiant et admis depuis une adresse inconnue, avant
+  tout `HELLO`. Un payload invalide (taille ≠ 128, signature
+  d'enveloppe ou `userSig` fausse) est ignoré sans créer d'état.
+- Un binding valide **établit ou déplace** la route utilisateur :
+  l'indexation directory du fingerprint utilisateur se fait uniquement
+  au binding, jamais à une annonce. Elle se retire à la déconnexion, à
+  la rotation ou à la déposition.
+- **Mono-session v1** : un seul endpoint routable par identité
+  utilisateur. Un nouveau binding valide pour le même fingerprint délie
+  (`userPubKey = nil`) l'ancien endpoint et retire son index
+  utilisateur ; l'ancien pair reste connecté pour le gossip mais n'est
+  plus routable comme utilisateur.
+- **Rotation transport** : un binding valide portant une nouvelle clé
+  transport pour le même endpoint (ou un autre) remplace l'ancienne et
+  retire son fingerprint transport du directory. Le TOFU du `HELLO`
+  reste inchangé : un `HELLO` seul avec une clé changée est toujours
+  rejeté.
+- **Cycle de vie possédé par le mesh** : à `SetUserIdentity`
+  (déverrouillage), le binding est diffusé aux pairs connectés ; il est
+  envoyé au handshake (`finishHandshake`) et avec chaque `HELLO`
+  sortant (après redémarrage, le pair rejette le `HELLO` par TOFU et
+  le binding reste indispensable). UDP best-effort, renvoyé au
+  handshake suivant après perte.
+- Les contacts et les messages sont indexés par fingerprint
+  **utilisateur** ; le mapping fingerprint utilisateur → endpoint
+  éphémère est une donnée de session (directory du mesh).
+- Un nœud verrouillé refuse les `MSG` avec `REJECT` (`code 4`,
+  `user_unauthenticated`) : l'expéditeur conserve le message en
+  `pending` (retryable, jamais `failed`).
+
 ## Fiabilité actuelle
 
 Le transport reste best-effort, mais l'application ajoute un retry borné :

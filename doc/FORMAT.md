@@ -70,6 +70,7 @@ Les valeurs de `type` sont celles de `EnvelopeType` :
 | 14 | `PEERS_LAN` | `[total u16][listed u8][entrées]` : adresses publiques + candidats LAN |
 | 15 | `CHANGENAME` | nouveau nom UTF-8 brut (1 à 16 octets), signé |
 | 16 | `CHANGENAME_ACK` | nom propre du répondeur UTF-8 brut (1 à 16 octets), signé |
+| 17 | `USER_BINDING` | `[userPub 32][transportPub 32][userSig 64]` signé |
 
 ### `HELLO` et `HELLO_ACK`
 
@@ -216,6 +217,28 @@ pour son adresse, pas seulement au `sender_id` d'en-tête. Jamais
 utilisé pour ordonner ni admettre. Un contact absent au moment
 du renommage convergence au prochain `HELLO` (la persistance du
 nom annoncé au handshake joue le même rôle).
+
+### `USER_BINDING`
+
+Payload binaire (128 octets exactement) :
+
+| Offset | Taille | Champ |
+|---:|---:|---|
+| 0 | 32 | `userPub` : clé publique Ed25519 de l'utilisateur |
+| 32 | 32 | `transportPub` : clé publique Ed25519 du transport |
+| 64 | 64 | `userSig` : signature Ed25519 de `userPub` |
+
+`userSig` signe le message `uchat-user-binding-v1 || userPub ||
+transportPub` (préfixe ASCII 21 octets, soit 85 octets au total).
+
+Le binding est **auto-authentifiant** : le trailer de signature de
+l'enveloppe est vérifié avec le `transportPub` du payload (pas de clé
+apprise requise), et `userSig` avec `userPub`. Une taille de payload ≠
+128 octets, une signature d'enveloppe fausse ou un `userSig` invalide
+font ignorer l'enveloppe. Un binding valide est admis depuis une
+adresse inconnue avant tout `HELLO` ; il établit ou déplace la route
+utilisateur (mono-session : le dernier binding valide délie l'ancien
+endpoint) et le mesh répond `HELLO_ACK` au nouvel endpoint.
 
 ## Identifiants
 
