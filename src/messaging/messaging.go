@@ -101,7 +101,13 @@ func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg strin
 		env.SenderID = ownFingerprint
 	}
 	if snapshot.PubKey != nil {
-		env.RecipientID = identity.FingerprintOf(snapshot.PubKey)
+		if snapshot.UserID != "" {
+			if fp, err := identity.ParseFingerprintHex(snapshot.UserID); err == nil {
+				env.RecipientID = fp
+			}
+		} else {
+			env.RecipientID = identity.FingerprintOf(snapshot.PubKey)
+		}
 	}
 	return env
 }

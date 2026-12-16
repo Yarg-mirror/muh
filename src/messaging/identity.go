@@ -129,7 +129,7 @@ func (s *Service) UserPublicKey() ed25519.PublicKey {
 func (s *Service) Unlock(passphrase []byte, noPassphrase bool) error {
 	s.userMu.Lock()
 	defer s.userMu.Unlock()
-	if !s.lockedMode {
+	if !s.lockedMode || s.userIdentity != nil {
 		return ErrInvalidContactState
 	}
 	now := time.Now()
