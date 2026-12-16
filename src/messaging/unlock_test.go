@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"time"
 	"testing"
 
 	"github.com/Yarg-mirror/muh/src/identity"
@@ -68,12 +69,13 @@ func TestUnlockEmptyPassphraseRejected(t *testing.T) {
 func TestUnlockTooSoon(t *testing.T) {
 	srv, _ := newIdentityTestService(t)
 	unlockWithPassphrase(t, srv, "depart")
-	// locked again with an identity row.
+	// locked again with an identity row, and record a fresh attempt time
+	// explicitly: the unlock above can last longer than unlockMinDelay
+	// when PBKDF2 runs under -race.
 	srv.userMu.Lock()
 	srv.userIdentity = nil
+	srv.lastAttempt = time.Now()
 	srv.userMu.Unlock()
-	// First attempt just happened (lastAttempt from creation), so the next
-	// is too soon.
 	if err := srv.Unlock([]byte("depart"), false); !errors.Is(err, ErrUnlockTooSoon) {
 		t.Fatalf("immediate second Unlock = %v, want ErrUnlockTooSoon", err)
 	}

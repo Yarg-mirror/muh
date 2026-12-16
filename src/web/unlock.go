@@ -76,7 +76,7 @@ func writeUnlockError(w http.ResponseWriter, err error) {
 // identityInfo exposes the user's public key and fingerprint once
 // unlocked (503 while locked).
 func (handler apiHandler) identityInfo(w http.ResponseWriter, r *http.Request) {
-	if requireMethod(w, r, http.MethodGet) == false {
+	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
 	if handler.unlocker == nil {
