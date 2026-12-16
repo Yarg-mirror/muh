@@ -17,11 +17,19 @@ import (
 	"strings"
 )
 
+// ErrWrongPassphrase est retournée lorsque la passphrase fournie ne permet pas
+// de déchiffrer le seed (échec PBKDF2 / AES-GCM).
+var ErrWrongPassphrase = errors.New("wrong passphrase")
+
 // keyFilePerm restreint le fichier de clé privée au seul propriétaire.
 const keyFilePerm = 0o600
 
 // pubFilePerm laisse la clé publique lisible par tous : elle n'est pas secrète.
 const pubFilePerm = 0o644
+
+// PasswordIterations est le nombre d'itérations PBKDF2 par défaut pour le
+// chiffrement du seed au repos (600 000).
+const PasswordIterations = 600000
 
 // Identity est une paire de clés Ed25519. La clé privée ne quitte
 // jamais le package ; la clé publique est toujours dérivée de la
