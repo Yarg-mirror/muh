@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,10 +18,15 @@ type fakeUnlocker struct {
 	unlockErr   error
 	lastPass    string
 	lastNoPass  bool
+	publicKey   ed25519.PublicKey
 }
 
 func (u *fakeUnlocker) IsLocked() bool    { return u.locked }
 func (u *fakeUnlocker) HasIdentity() bool { return u.hasIdentity }
+func (u *fakeUnlocker) UserPublicKey() ed25519.PublicKey {
+	return u.publicKey
+}
+
 func (u *fakeUnlocker) Unlock(passphrase []byte, noPassphrase bool) error {
 	u.lastPass = string(passphrase)
 	u.lastNoPass = noPassphrase
@@ -30,6 +36,27 @@ func (u *fakeUnlocker) Unlock(passphrase []byte, noPassphrase bool) error {
 	u.locked = false
 	u.hasIdentity = true
 	return nil
+}
+
+func TestIdentityRouteExposesPublicKeyWhenUnlocked(t *testing.T) {
+	pub := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
+	u := &fakeUnlocker{locked: false, hasIdentity: true, publicKey: pub}
+	ts := newUnlockTestServer(t, u)
+	resp, err := http.Get(ts.URL + "/api/v1/identity")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["has_identity"] != true || body["public_key"] == "" {
+		t.Fatalf("unexpected body: %v", body)
+	}
 }
 
 func newUnlockTestServer(t *testing.T, unlocker web.Unlocker) *httptest.Server {
@@ -92,6 +119,7 @@ func TestLockedHandlerGate(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	_ = u
 	resp, err := client.Get(ts.URL + "/")
 	if err != nil {
 		t.Fatalf("GET /: %v", err)

@@ -2,6 +2,7 @@
 package web
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -34,6 +35,7 @@ type Unlocker interface {
 	IsLocked() bool
 	HasIdentity() bool
 	Unlock(passphrase []byte, noPassphrase bool) error
+	UserPublicKey() ed25519.PublicKey
 }
 
 // MessageLister lists stored messages with optional pagination.

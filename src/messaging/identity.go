@@ -95,6 +95,16 @@ func (s *Service) ownUserPublicKey() ed25519.PublicKey {
 	return s.userPublicKeyLocked()
 }
 
+// UserPublicKey retourne la clé publique utilisateur déverrouillée (copie)
+// ou nil si verrouillé : utilisée par l'API pour distribuer la clé.
+func (s *Service) UserPublicKey() ed25519.PublicKey {
+	pub := s.ownUserPublicKey()
+	if pub == nil {
+		return nil
+	}
+	return append(ed25519.PublicKey(nil), pub...)
+}
+
 // Unlock est l'opération utilisateur (création ou déverrouillage).
 func (s *Service) Unlock(passphrase []byte, noPassphrase bool) error {
 	s.userMu.Lock()

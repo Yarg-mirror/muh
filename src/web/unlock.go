@@ -1,10 +1,12 @@
 package web
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
 
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/messaging"
 )
 
@@ -54,6 +56,36 @@ func (handler apiHandler) unlockAttempt(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	handler.unlockStatus(w)
+}
+
+// identityResponse is the JSON payload of GET /api/v1/identity.
+type identityResponse struct {
+	HasIdentity bool   `json:"has_identity"`
+	PublicKey   string `json:"public_key,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// identity exposes the user public key (base64) and fingerprint once
+// unlocked, so it can be shared or used to add a contact.
+func (handler apiHandler) identity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if handler.unlocker == nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	pub := handler.unlocker.UserPublicKey()
+	if pub == nil {
+		writeJSON(w, identityResponse{HasIdentity: false})
+		return
+	}
+	writeJSON(w, identityResponse{
+		HasIdentity: true,
+		PublicKey:   base64.StdEncoding.EncodeToString(pub),
+		Fingerprint: identity.FingerprintOf(pub).Hex(),
+	})
 }
 
 func writeUnlockError(w http.ResponseWriter, err error) {

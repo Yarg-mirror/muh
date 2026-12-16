@@ -46,6 +46,7 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact/{id}/nickname", handler.setContactNickname)
 	mux.HandleFunc("/api/v1/name", handler.renameNode)
 	mux.HandleFunc("/api/v1/unlock", handler.unlock)
+	mux.HandleFunc("/api/v1/identity", handler.identity)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request
