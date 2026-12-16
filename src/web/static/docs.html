@@ -26,7 +26,8 @@
       <p>Le nœud porte une identité <strong>transport</strong> éphémère
         (clé Ed25519 générée au démarrage) et une identité
         <strong>utilisateur</strong> durable, chiffrée au repos par
-        passphrase dans la table <code>identity</code>.</p>
+        passphrase dans la table <code>identity</code> (ou dans un fichier
+        externe via <code>-identity-file</code>).</p>
       <p>
         uchat est un chat pair-à-pair sur UDP. Chaque nœud stocke les
         messages dans SQLite et, hors mode <code>-headless</code>, expose
@@ -209,11 +210,24 @@
             <td><code>GET</code> / <code>POST</code></td>
             <td><code>/api/v1/unlock</code></td>
             <td>État et déverrouillage de l'identité utilisateur. GET :
-              <code>{"has_identity":false,"locked":true}</code>. POST :
-              <code>{"passphrase":"…","no_passphrase":false}</code>.
-              Tant que le service est verrouillé, les autres routes de
-              l'interface redirigent vers <code>/unlock.html</code>
-              (API : <code>401</code>).</td>
+              <code>{"has_identity":false}</code>. POST :
+              <code>{"passphrase":"…"}</code> (ou
+              <code>{"no_passphrase":true}</code> à la création seulement).
+              Succès : <code>{"status":"unlocked"}</code>. Erreurs :
+              <code>400</code> (mauvaise passphrase ou vide),
+              <code>409</code> (déjà déverrouillé),
+              <code>429</code> (tentatives rapprochées),
+              <code>500</code> générique. Tant que le service est
+              verrouillé, les autres routes de l'API répondent
+              <code>503</code> et <code>GET /</code> sert la page de
+              déverrouillage.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/api/v1/identity</code></td>
+            <td>Clé publique utilisateur déverrouillée :
+              <code>{"pubkey":"…","fingerprint":"…"}</code> ;
+              <code>503</code> si verrouillé.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>

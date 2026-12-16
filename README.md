@@ -171,6 +171,7 @@ derniers événements en mémoire, toujours aussi sur stderr.
 | `-web-port` | `8080` | port du serveur HTTP |
 | `-web-addr` | `127.0.0.1` | adresse d’écoute HTTP (`0.0.0.0` = toutes interfaces) |
 | `-db` | à côté du binaire | chemin de la base SQLite |
+| `-identity-file` | vide (base) | fichier externe du seed utilisateur chiffré ; précédence stricte : une ligne en base gagne, le fichier n'est lu que si la base est vide (aucune double écriture) |
 | `-upnp` | `true` | tentative de redirection UDP via UPnP (endpoint verrouillé si succès) |
 | `-upnp-external-port` | `0` | port UDP externe UPnP (`0` = port local) |
 | `-log-level` | `info` | `debug`, `info`, `warn`, `error`, `grave` (alias `fatal`) |

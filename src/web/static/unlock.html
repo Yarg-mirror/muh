@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-i18n="unlock.page_title">uchat — déverrouillage</title>
+  <title>uchat</title>
   <link rel="stylesheet" href="/uchat.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◈</text></svg>">
 </head>
@@ -13,22 +13,18 @@
       <span class="logo">◈</span>
       <h1>uchat</h1>
     </div>
-    <p class="tagline" data-i18n="unlock.tagline">Déverrouillage de l'identité</p>
   </header>
 
   <main class="docs">
     <section class="card">
-      <h2 data-i18n="unlock.title">Déverrouiller votre identité</h2>
+      <h2 id="unlock-title">Déverrouiller votre identité</h2>
       <p id="unlock-help" class="status" role="status" aria-live="polite"></p>
       <form id="unlock-form">
-        <label for="passphrase" data-i18n="unlock.passphrase">Passphrase</label>
+        <label for="passphrase" id="unlock-passphrase-label">Passphrase</label>
         <input id="passphrase" name="passphrase" type="password" autocomplete="current-password">
-        <label for="no-passphrase">
-          <input id="no-passphrase" name="no_passphrase" type="checkbox">
-          <span data-i18n="unlock.no_passphrase">Créer sans passphrase (opt-in explicite)</span>
-        </label>
-        <button id="unlock-submit" type="submit" data-i18n="unlock.submit">Déverrouiller</button>
+        <button id="unlock-submit" type="submit">Déverrouiller</button>
       </form>
+      <button id="no-passphrase" type="button" hidden>Continuer sans mot de passe</button>
     </section>
   </main>
   <script src="/i18n.js"></script>

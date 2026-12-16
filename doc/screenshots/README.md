@@ -16,7 +16,10 @@ après l’ajout des lignes accept/refuse à `/docs.html`.
 2026-12-15 depuis un nœud réel (même protocole), après le tri
 chronologique de la vue globale, le filtrage des conversations
 par fingerprint, l’envoi par Entrée et la correction du
-débordement des tableaux de `/docs.html`.
+débordement des tableaux de `/docs.html`. `docs-normal.png` a été
+régénérée le 2026-12-16 depuis un nœud réel (même protocole), après
+l’ajout des routes `/api/v1/unlock` et `/api/v1/identity` au tableau
+REST.
 
 Pastilles des messages sortants : verte = livré, orange = retry en cours,
 rouge = retry abandonné.

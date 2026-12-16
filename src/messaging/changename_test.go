@@ -86,10 +86,10 @@ func TestChangeNameAcceptedRoundTrip(t *testing.T) {
 		t.Fatalf("open bravo store: %v", err)
 	}
 	defer bravoStore.Close()
-	alphaMesh, _ := newServiceNode(t, "alpha", alphaStore)
-	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
-	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
-	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	alphaMesh, alphaSvc := newServiceNode(t, "alpha", alphaStore)
+	bravoMesh, bravoSvc := newServiceNode(t, "bravo", bravoStore)
+	alphaFingerprint := bindTestIdentity(t, alphaMesh, alphaSvc)
+	bravoFingerprint := bindTestIdentity(t, bravoMesh, bravoSvc)
 	bravoAddr := udpAddress(t, bravoMesh)
 	go alphaMesh.Serve()
 	go bravoMesh.Serve()
@@ -98,6 +98,8 @@ func TestChangeNameAcceptedRoundTrip(t *testing.T) {
 	}
 	waitPeerName(t, bravoMesh, "alpha")
 	waitPeerName(t, alphaMesh, "bravo")
+	waitPeerUserID(t, alphaMesh, bravoFingerprint)
+	waitPeerUserID(t, bravoMesh, alphaFingerprint)
 	seedNamedContact(t, bravoStore, alphaFingerprint, "alpha",
 		store.ContactStateAccepted)
 	seedNamedContact(t, alphaStore, bravoFingerprint, "bravo-vieux",
@@ -126,10 +128,10 @@ func TestChangeNameIgnoredWhenNotAccepted(t *testing.T) {
 		t.Fatalf("open gamma store: %v", err)
 	}
 	defer gammaStore.Close()
-	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
-	gammaMesh, _ := newServiceNode(t, "gamma", gammaStore)
-	gammaFingerprint := mesh.FingerprintHex(gammaMesh.OwnPublicKey())
-	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	bravoMesh, bravoSvc := newServiceNode(t, "bravo", bravoStore)
+	gammaMesh, gammaSvc := newServiceNode(t, "gamma", gammaStore)
+	gammaFingerprint := bindTestIdentity(t, gammaMesh, gammaSvc)
+	bravoFingerprint := bindTestIdentity(t, bravoMesh, bravoSvc)
 	bravoAddr := udpAddress(t, bravoMesh)
 	go bravoMesh.Serve()
 	go gammaMesh.Serve()
@@ -137,6 +139,8 @@ func TestChangeNameIgnoredWhenNotAccepted(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	waitPeerName(t, bravoMesh, "gamma")
+	waitPeerUserID(t, bravoMesh, gammaFingerprint)
+	waitPeerUserID(t, gammaMesh, bravoFingerprint)
 	seedNamedContact(t, bravoStore, gammaFingerprint, "gamma",
 		store.ContactStateCandidate)
 	seedNamedContact(t, gammaStore, bravoFingerprint, "bravo-vieux",
@@ -168,9 +172,9 @@ func TestRenameNodeBroadcastsChangeName(t *testing.T) {
 	}
 	defer bravoStore.Close()
 	alphaMesh, alphaSvc := newServiceNode(t, "alpha", alphaStore)
-	bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
-	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
-	bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+	bravoMesh, bravoSvc := newServiceNode(t, "bravo", bravoStore)
+	alphaFingerprint := bindTestIdentity(t, alphaMesh, alphaSvc)
+	bravoFingerprint := bindTestIdentity(t, bravoMesh, bravoSvc)
 	bravoAddr := udpAddress(t, bravoMesh)
 	go alphaMesh.Serve()
 	go bravoMesh.Serve()
@@ -179,6 +183,8 @@ func TestRenameNodeBroadcastsChangeName(t *testing.T) {
 	}
 	waitPeerName(t, bravoMesh, "alpha")
 	waitPeerName(t, alphaMesh, "bravo")
+	waitPeerUserID(t, bravoMesh, alphaFingerprint)
+	waitPeerUserID(t, alphaMesh, bravoFingerprint)
 	seedNamedContact(t, bravoStore, alphaFingerprint, "ancien-alpha",
 		store.ContactStateAccepted)
 	seedNamedContact(t, alphaStore, bravoFingerprint, "ancien-bravo",
@@ -249,7 +255,8 @@ func TestRenameNicknameScenario(t *testing.T) {
 	defer bravoStore.Close()
 	alphaMesh, alphaSvc := newServiceNode(t, "alpha", alphaStore)
 	bravoMesh, bravoSvc := newServiceNode(t, "bravo", bravoStore)
-	alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
+	alphaFingerprint := bindTestIdentity(t, alphaMesh, alphaSvc)
+	bravoFingerprint := bindTestIdentity(t, bravoMesh, bravoSvc)
 	bravoAddr := udpAddress(t, bravoMesh)
 	go alphaMesh.Serve()
 	go bravoMesh.Serve()
@@ -258,6 +265,8 @@ func TestRenameNicknameScenario(t *testing.T) {
 	}
 	waitPeerName(t, bravoMesh, "alpha")
 	waitPeerName(t, alphaMesh, "bravo")
+	waitPeerUserID(t, bravoMesh, alphaFingerprint)
+	waitPeerUserID(t, alphaMesh, bravoFingerprint)
 	seedNamedContact(t, bravoStore, alphaFingerprint, "alpha",
 		store.ContactStateAccepted)
 	if err := alphaSvc.RenameNode("alpha-deux"); err != nil {

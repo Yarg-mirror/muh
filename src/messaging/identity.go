@@ -39,6 +39,15 @@ type IdentityStore interface {
 	UpsertIdentityRow(row store.IdentityRow) error
 }
 
+// SetIdentityFile configure un conteneur fichier externe pour le seed
+// chiffré (T1.8). Une ligne en base garde la précédence ; les écritures
+// suivent le conteneur fichier. Doit être appelé avant Unlock/AutoUnlock.
+func (s *Service) SetIdentityFile(path string) {
+	s.userMu.Lock()
+	defer s.userMu.Unlock()
+	s.identityStore = newExternalIdentityStore(s.identityStore, path)
+}
+
 // SetLockedMode active le mode verrouillé (identité utilisateur requise).
 func (s *Service) SetLockedMode(locked bool) {
 	s.userMu.Lock()
@@ -72,11 +81,22 @@ func (s *Service) UserFingerprint() string {
 	return s.userIdentity.ID().Hex()
 }
 
-// HasIdentity indique si une identité utilisateur est déverrouillée.
+// HasIdentity indique si une ligne identity existe en store (ou dans le
+// fichier externe), indépendamment du verrouillage : sert au web à
+// distinguer création et déverrouillage dans le formulaire.
 func (s *Service) HasIdentity() bool {
 	s.userMu.Lock()
-	defer s.userMu.Unlock()
-	return s.userIdentity != nil
+	idStore := s.identityStore
+	s.userMu.Unlock()
+	if idStore == nil {
+		return false
+	}
+	_, found, err := idStore.GetIdentityRow()
+	if err != nil {
+		log.Error("identity existence check failed", "error", err)
+		return false
+	}
+	return found
 }
 
 // userPublicKeyLocked retourne la clé publique utilisateur (copie) ou nil.
@@ -168,7 +188,7 @@ func (s *Service) createIdentityLocked(idStore IdentityStore, passphrase []byte,
 	if err != nil {
 		return fmt.Errorf("generate identity: %w", err)
 	}
-	seed := id.Seed()
+	seed := id.SeedBytes()
 	iterations := identity.PasswordIterations
 	if noPassphrase {
 		iterations = 0
@@ -229,7 +249,9 @@ func (s *Service) activateFromRowLocked(row store.IdentityRow, seed []byte) erro
 	if err != nil {
 		return fmt.Errorf("derive identity from seed: %w", err)
 	}
-	if !equalPublicKeys(id.PublicKey(), row.Pubkey) {
+	// Conteneur fichier : le checksum PublicKey n'est pas stocké dans le
+	// fichier ; pour la base il oblige la clé dérivée à correspondre.
+	if len(row.Pubkey) > 0 && !equalPublicKeys(id.PublicKey(), row.Pubkey) {
 		return fmt.Errorf("seed public key does not match stored checksum")
 	}
 	s.activateIdentityLocked(id)

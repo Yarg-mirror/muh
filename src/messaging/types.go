@@ -29,6 +29,9 @@ var (
 	ErrInvalidNickname = errors.New("invalid nickname")
 	// ErrIdentityUnavailable marks a node without an identity.
 	ErrIdentityUnavailable = errors.New("node identity unavailable")
+	// ErrUserLocked marks an operation refused because the user identity
+	// is locked (no passphrase entered yet).
+	ErrUserLocked = errors.New("user identity locked")
 )
 
 // contactOfferResendInterval bounds outgoing offer resends on reconnect
@@ -224,8 +227,11 @@ func (s *Service) peerLearned(remote *net.UDPAddr, name, fingerprint string) {
 // peer disconnecting and renames propagate at the next handshake.
 // Empty names and the address fallback carry no announcement.
 func (s *Service) persistLearnedName(remote *net.UDPAddr, name, fingerprint string) {
-	if s.contacts == nil || fingerprint == "" || name == "" ||
-		name == remote.String() {
+	if s.contacts == nil || name == "" || name == remote.String() {
+		return
+	}
+	fingerprint = s.resolveLearnedContactID(remote, fingerprint)
+	if fingerprint == "" {
 		return
 	}
 	contact, found, err := s.contacts.GetContact(fingerprint)
@@ -242,4 +248,22 @@ func (s *Service) persistLearnedName(remote *net.UDPAddr, name, fingerprint stri
 		log.Error("persist learned contact name failed",
 			"id", fingerprint, "error", err)
 	}
+}
+
+// resolveLearnedContactID maps the transport fingerprint handed by the
+// mesh hook to the contact key: the bound user fingerprint (UserID) when
+// the peer at remote is bound, else the transport fingerprint (unbound
+// peers keep the legacy keying). Lookup is by PeerInfo.Address.
+func (s *Service) resolveLearnedContactID(remote *net.UDPAddr, transportFP string) string {
+	address := remote.String()
+	for _, peer := range s.mesh.PeerInfos() {
+		if peer.Address != address {
+			continue
+		}
+		if peer.UserID != "" {
+			return peer.UserID
+		}
+		return transportFP
+	}
+	return transportFP
 }

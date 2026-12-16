@@ -48,6 +48,9 @@ func newMessagingService(cfg config.Config, udpServer *mesh.Server, messageStore
 		return messaging.New(udpServer, nil, nil)
 	}
 	service := messaging.New(udpServer, messageStore, messageStore)
+	if cfg.IdentityFile != "" {
+		service.SetIdentityFile(cfg.IdentityFile)
+	}
 	service.SetLockedMode(true)
 	if err := service.AutoUnlock(); err != nil {
 		log.Debug("identity not auto-unlocked", "error", err)

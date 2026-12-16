@@ -45,8 +45,8 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
 	mux.HandleFunc("/api/v1/contact/{id}/nickname", handler.setContactNickname)
 	mux.HandleFunc("/api/v1/name", handler.renameNode)
-	mux.HandleFunc("/api/v1/unlock", handler.unlock)
-	mux.HandleFunc("/api/v1/identity", handler.identity)
+	mux.HandleFunc("/api/v1/unlock", handler.unlockNode)
+	mux.HandleFunc("/api/v1/identity", handler.identityInfo)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request
@@ -324,6 +324,8 @@ func writeContactActionError(w http.ResponseWriter, contactID string, err error)
 		http.Error(w, "invalid nickname", http.StatusBadRequest)
 	case errors.Is(err, messaging.ErrInvalidContactState):
 		http.Error(w, "invalid contact state", http.StatusConflict)
+	case errors.Is(err, messaging.ErrUserLocked):
+		http.Error(w, "user identity locked", http.StatusServiceUnavailable)
 	case errors.Is(err, messaging.ErrContactStoreUnavailable), errors.Is(err, messaging.ErrIdentityUnavailable):
 		http.Error(w, "contact exchange unavailable", http.StatusServiceUnavailable)
 	default:

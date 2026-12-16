@@ -35,8 +35,8 @@ func (s *Store) GetIdentityRow() (IdentityRow, bool, error) {
 // UpsertIdentityRow inserts or updates the identity row in the store.
 func (s *Store) UpsertIdentityRow(row IdentityRow) error {
 	_, err := s.db.Exec(`
-		INSERT INTO identity (version, pubkey, salt, nonce, ciphertext, iterations)
-		VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO identity (id, version, pubkey, salt, nonce, ciphertext, iterations)
+		VALUES (1, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			version = excluded.version,
 			pubkey = excluded.pubkey,

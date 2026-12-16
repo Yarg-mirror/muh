@@ -238,9 +238,19 @@ func TestMessagingServiceHeadlessSkipsContactStore(t *testing.T) {
 	}
 	normalServer := initEndpointsForMode(t, false, messageStore)
 	normalService := newMessagingService(config.Config{}, normalServer, messageStore)
+	if !normalService.IsLocked() {
+		t.Fatal("normal service must start locked")
+	}
+	err = normalService.OfferContact("00112233445566778899aabbccddeeff")
+	if !errors.Is(err, messaging.ErrUserLocked) {
+		t.Fatalf("locked normal OfferContact error = %v, want ErrUserLocked", err)
+	}
+	if err := normalService.Unlock(nil, true); err != nil {
+		t.Fatalf("Unlock: %v", err)
+	}
 	err = normalService.OfferContact("00112233445566778899aabbccddeeff")
 	if !errors.Is(err, messaging.ErrContactNotFound) {
-		t.Fatalf("normal OfferContact error = %v, want ErrContactNotFound", err)
+		t.Fatalf("unlocked normal OfferContact error = %v, want ErrContactNotFound", err)
 	}
 }
 

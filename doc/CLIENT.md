@@ -96,6 +96,39 @@ séquence complète dans [`STARTUP.md`](STARTUP.md).
 - **Données locales** : messages et logs ne sont jamais purgés —
   surveillez le disque (voir les limites dans le `README`).
 
+## Mode verrouillé
+
+En mode classique/API (hors `-headless`), l'identité utilisateur
+(seed Ed25519 chiffré au repos par passphrase, PBKDF2-SHA256 +
+AES-256-GCM) est portée par le nœud séparément de sa clé transport
+éphémère.
+
+- **Au démarrage verrouillé** : le mesh se connecte aux bootstraps
+  et participe au gossip ; l'interface sert uniquement la page de
+  déverrouillage (`/`, `/unlock.html`, `/unlock.js`) et les assets
+  communs. Les routes `/api/*` autres que `/api/v1/unlock`
+  répondent `503` ; hors API, `503` également.
+- **Déverrouillage** : `POST /api/v1/unlock` avec la passphrase
+  (`{"passphrase":"…"}`) ou, à la création seulement, l'opt-in
+  explicite « Continuer sans mot de passe »
+  (`{"no_passphrase":true}`). Sans passphrase, le seed est stocké en
+  clair dans le conteneur (base par défaut, ou fichier externe
+  `-identity-file`) : c'est une absence de chiffrement au repos
+  assumée, à réserver à un usage de confiance.
+- **Nœud verrouillé en réseau** : il refuse les `MSG` entrants avec
+  `REJECT user_unauthenticated` (code 4) ; l'expéditeur garde le
+  message en attente (retryable, jamais `failed` définitif) et il est
+  rejoué au déverrouillage, au binding ou au handshake suivant.
+- **Auto-déverrouillage** : une identité enregistrée avec
+  `iterations = 0` (opt-in sans passphrase) est déverrouillée
+  automatiquement au démarrage, sans formulaire.
+- **Mauvaise passphrase** : 3 essais puis arrêt du processus ; une
+  seconde tentative dans la même seconde est refusée (`429`).
+- **Contact** : les contacts et messages sont indexés par le
+  fingerprint utilisateur ; la clé publique propre est exposée une
+  fois déverrouillé via `GET /api/v1/identity`
+  (`{"pubkey":"…","fingerprint":"…"}`), `503` sinon.
+
 ## Vérifier et dépanner
 
 - `curl http://127.0.0.1:8080/api/v1/peers` : vos pairs connectés.

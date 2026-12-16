@@ -25,6 +25,7 @@ type fileConfig struct {
 	WebPort          *int    `json:"web-port"`
 	WebAddr          *string `json:"web-addr"`
 	DBPath           *string `json:"db,omitempty"`
+	IdentityFile     *string `json:"identity-file,omitempty"`
 	LogLevel         *string `json:"log-level"`
 	APIOnly          *bool   `json:"api-only"`
 	Headless         *bool   `json:"headless"`
@@ -165,6 +166,7 @@ func applyNetworkFileDefaults(defaults Config, fileCfg *fileConfig) (Config, err
 	overlayValue(&defaults.WebPort, fileCfg.WebPort)
 	overlayValue(&defaults.WebAddr, fileCfg.WebAddr)
 	overlayValue(&defaults.DBPath, fileCfg.DBPath)
+	overlayValue(&defaults.IdentityFile, fileCfg.IdentityFile)
 	overlayValue(&defaults.LogLevel, fileCfg.LogLevel)
 	return defaults, nil
 }
@@ -247,6 +249,9 @@ func toFileConfig(cfg Config, exeDir executableDirectory) fileConfig {
 	if cfg.DBPath != "" &&
 		cfg.DBPath != defaultDBPath(cfg.Port, exeDir) {
 		fileCfg.DBPath = &cfg.DBPath
+	}
+	if cfg.IdentityFile != "" {
+		fileCfg.IdentityFile = &cfg.IdentityFile
 	}
 	return fileCfg
 }

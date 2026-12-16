@@ -72,6 +72,7 @@ func applyNetworkEnvDefaults(defaults *Config, state *envOverlayState) {
 	applyEnvOverlay(state, &defaults.WebAddr,
 		"UCHAT_WEB_ADDR", parseEnvString)
 	applyEnvOverlay(state, &defaults.DBPath, "UCHAT_DB", parseEnvString)
+	applyEnvOverlay(state, &defaults.IdentityFile, "UCHAT_IDENTITY_FILE", parseEnvString)
 	applyEnvOverlay(state, &defaults.LogLevel,
 		"UCHAT_LOG_LEVEL", parseEnvString)
 }

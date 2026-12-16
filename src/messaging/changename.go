@@ -56,7 +56,9 @@ func (s *Service) authenticatedSenderFingerprint(remote *net.UDPAddr, env *envel
 		if peer.Address != remote.String() {
 			continue
 		}
-		if peer.ID == sender || peer.UserID == sender {
+		// CHANGENAME sans binding utilisateur est ignoré : seul un pair
+		// lié (UserID = clé utilisateur prouvée) peut renommer un contact.
+		if peer.UserID != "" && peer.UserID == sender {
 			return sender
 		}
 	}
@@ -175,17 +177,19 @@ func (s *Service) broadcastChangeName() {
 }
 
 func (s *Service) sendChangeNameToPeer(peer mesh.PeerInfo, payload []byte) {
-	if peer.ID == "" || !s.isAcceptedContact(peer.ID) {
+	// Diffusion vers les pairs liés dont le contact est accepté sous leur
+	// fingerprint utilisateur.
+	if peer.UserID == "" || !s.isAcceptedContact(peer.UserID) {
 		return
 	}
 	remote, err := net.ResolveUDPAddr("udp", peer.Address)
 	if err != nil {
 		return
 	}
-	err = s.sendNameEnvelope(remote, envelope.CHANGENAME, payload, peer.ID)
+	err = s.sendNameEnvelope(remote, envelope.CHANGENAME, payload, peer.UserID)
 	if err != nil {
 		log.Warn("broadcast change name failed",
-			"id", peer.ID, "error", err)
+			"id", peer.UserID, "error", err)
 	}
 }
 

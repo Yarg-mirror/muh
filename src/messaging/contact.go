@@ -25,6 +25,9 @@ import (
 func (s *Service) OfferContact(contactID string) error {
 	s.contactMu.Lock()
 	defer s.contactMu.Unlock()
+	if s.IsLocked() {
+		return ErrUserLocked
+	}
 	contact, found, err := s.lookupContact(contactID)
 	if err != nil {
 		return err

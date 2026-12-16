@@ -150,8 +150,8 @@ func Generate() (*Identity, error) {
 	return &Identity{private: priv}, nil
 }
 
-// Seed retourne une copie du seed Ed25519 de 32 octets de l'identité.
-func (id *Identity) Seed() []byte {
+// SeedBytes retourne une copie du seed Ed25519 de 32 octets de l'identité.
+func (id *Identity) SeedBytes() []byte {
 	seed := make([]byte, ed25519.SeedSize)
 	copy(seed, id.private.Seed())
 	return seed

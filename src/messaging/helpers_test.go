@@ -338,3 +338,37 @@ func ipv4Address(meshSrv *mesh.Server) string {
 	port := meshSrv.Conn.LocalAddr().(*net.UDPAddr).Port
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 }
+
+// bindTestIdentity gives a test service its own user identity (root of
+// its user fingerprint) and announces it to the mesh, mirroring Unlock.
+// The tests avoid the passphrase store path here.
+func bindTestIdentity(t *testing.T, meshSrv *mesh.Server, svc *Service) string {
+	t.Helper()
+	generated, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate user identity: %v", err)
+	}
+	svc.userMu.Lock()
+	svc.userIdentity = generated
+	svc.userMu.Unlock()
+	meshSrv.SetUserIdentity(generated)
+	return mesh.FingerprintHex(generated.PublicKey())
+}
+
+// waitPeerUserID waits until a bound peer is visible with the given
+// user fingerprint (UserID set by the mesh USER_BINDING exchange).
+func waitPeerUserID(t *testing.T, meshSrv *mesh.Server, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		for _, peer := range meshSrv.PeerInfos() {
+			if peer.UserID == want {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("peer with user id %s not bound: %+v", want, meshSrv.PeerInfos())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

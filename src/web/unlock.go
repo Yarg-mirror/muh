@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -16,33 +17,32 @@ type unlockRequest struct {
 	NoPassphrase bool   `json:"no_passphrase"`
 }
 
-// unlockStatus is the JSON payload of /api/v1/unlock.
+// unlockStatus is the JSON payload of GET /api/v1/unlock.
 type unlockStatus struct {
 	HasIdentity bool `json:"has_identity"`
-	Locked      bool `json:"locked"`
 }
 
-// unlock handles GET (status) and POST (attempt) on /api/v1/unlock.
-func (handler apiHandler) unlock(w http.ResponseWriter, r *http.Request) {
+// identityResponse is the JSON payload of GET /api/v1/identity.
+type identityResponse struct {
+	Pubkey      string `json:"pubkey"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// unlockNode handles GET (status) and POST (attempt) on /api/v1/unlock.
+func (handler apiHandler) unlockNode(w http.ResponseWriter, r *http.Request) {
 	if handler.unlocker == nil {
 		http.Error(w, "unlock unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
-		handler.unlockStatus(w)
+		writeJSON(w, unlockStatus{HasIdentity: handler.unlocker.HasIdentity()})
 	case http.MethodPost:
 		handler.unlockAttempt(w, r)
 	default:
+		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
-}
-
-func (handler apiHandler) unlockStatus(w http.ResponseWriter) {
-	writeJSON(w, unlockStatus{
-		HasIdentity: handler.unlocker.HasIdentity(),
-		Locked:      handler.unlocker.IsLocked(),
-	})
 }
 
 func (handler apiHandler) unlockAttempt(w http.ResponseWriter, r *http.Request) {
@@ -51,78 +51,81 @@ func (handler apiHandler) unlockAttempt(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
-	if err := handler.unlocker.Unlock([]byte(req.Passphrase), req.NoPassphrase); err != nil {
+	err := handler.unlocker.Unlock([]byte(req.Passphrase), req.NoPassphrase)
+	if err != nil {
 		writeUnlockError(w, err)
 		return
 	}
-	handler.unlockStatus(w)
+	writeJSON(w, map[string]string{"status": "unlocked"})
 }
 
-// identityResponse is the JSON payload of GET /api/v1/identity.
-type identityResponse struct {
-	HasIdentity bool   `json:"has_identity"`
-	PublicKey   string `json:"public_key,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+func writeUnlockError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, identity.ErrWrongPassphrase),
+		errors.Is(err, messaging.ErrEmptyPassphrase):
+		http.Error(w, "unlock failed", http.StatusBadRequest)
+	case errors.Is(err, messaging.ErrInvalidContactState):
+		http.Error(w, "identity already set", http.StatusConflict)
+	case errors.Is(err, messaging.ErrUnlockTooSoon):
+		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+	default:
+		http.Error(w, "unlock failed", http.StatusInternalServerError)
+	}
 }
 
-// identity exposes the user public key (base64) and fingerprint once
-// unlocked, so it can be shared or used to add a contact.
-func (handler apiHandler) identity(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+// identityInfo exposes the user's public key and fingerprint once
+// unlocked (503 while locked).
+func (handler apiHandler) identityInfo(w http.ResponseWriter, r *http.Request) {
+	if requireMethod(w, r, http.MethodGet) == false {
 		return
 	}
 	if handler.unlocker == nil {
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	pub := handler.unlocker.UserPublicKey()
 	if pub == nil {
-		writeJSON(w, identityResponse{HasIdentity: false})
+		http.Error(w, "identity locked", http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(w, identityResponse{
-		HasIdentity: true,
-		PublicKey:   base64.StdEncoding.EncodeToString(pub),
+		Pubkey:      base64.StdEncoding.EncodeToString(pub),
 		Fingerprint: identity.FingerprintOf(pub).Hex(),
 	})
 }
 
-func writeUnlockError(w http.ResponseWriter, err error) {
-	switch err {
-	case messaging.ErrUnlockTooSoon:
-		http.Error(w, "too many attempts, retry later", http.StatusTooManyRequests)
-	case messaging.ErrEmptyPassphrase:
-		http.Error(w, "passphrase required", http.StatusBadRequest)
-	case messaging.ErrInvalidContactState:
-		http.Error(w, "cannot unlock in this state", http.StatusConflict)
-	default:
-		http.Error(w, "wrong passphrase", http.StatusUnauthorized)
-	}
-}
-
 // lockedHandler blocks everything except the unlock page, the unlock API
-// and static assets while the service is locked.
+// and static assets while the service is locked. Placed outside the
+// api-only mux so the unlock page is served even in API-only mode.
 func lockedHandler(next http.Handler, unlocker Unlocker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !unlocker.IsLocked() || isLockedExempt(r.URL.Path) {
+		if !unlocker.IsLocked() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			serveUnlock(w, r)
+			return
+		}
+		if isLockedExempt(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.Error(w, "locked", http.StatusUnauthorized)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":"locked"}`))
 			return
 		}
-		http.Redirect(w, r, "/unlock.html", http.StatusFound)
+		http.Error(w, "locked", http.StatusServiceUnavailable)
 	})
 }
 
-// isLockedExempt reports whether path is served while the node is locked:
-// the unlock page, its assets and the unlock API.
+// isLockedExempt reports whether path is served while the node is locked.
 func isLockedExempt(path string) bool {
 	switch path {
-	case "/unlock.html", "/unlock.js", "/api/v1/unlock",
-		"/i18n.js", "/uchat.css", "/uchat.js":
+	case "/uchat.css", "/uchat.js", "/i18n.js", "/unlock.js",
+		"/unlock.html", "/api/v1/unlock":
 		return true
 	}
 	return false

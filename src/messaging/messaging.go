@@ -145,6 +145,9 @@ func (s *Service) encodeFingerprintMessage(addr *net.UDPAddr, text string, finge
 // refuses every emission. A message store without a contact store
 // (partial wiring, tests only) is not gated, mirroring admission.
 func (s *Service) emissionGate(contactID string) error {
+	if s.IsLocked() {
+		return ErrUserLocked
+	}
 	if s.hasContacts() {
 		_, found, err := s.contacts.GetContact(contactID)
 		switch {
@@ -366,7 +369,7 @@ func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt stri
 // sent to a peer that was never accepted (an unknown or pending contact
 // keeps its messages until acceptation, which triggers the replay).
 func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
-	if !s.hasStore() || fingerprint == "" {
+	if s.IsLocked() || !s.hasStore() || fingerprint == "" {
 		return
 	}
 	pending, err := s.store.Pending(fingerprint)

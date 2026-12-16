@@ -75,6 +75,7 @@ type Config struct {
 	WebPort          int
 	WebAddr          string
 	DBPath           string
+	IdentityFile     string
 	LogLevel         string
 	Mode             WebMode
 	Name             string
@@ -89,6 +90,7 @@ type networkFlags struct {
 	webPort      *int
 	webAddr      *string
 	dbPath       *string
+	identityFile *string
 	logLevel     *string
 }
 
@@ -111,11 +113,13 @@ func registerNetworkFlags(flagSet *flag.FlagSet, defaults Config) networkFlags {
 		"HTTP web server listen address (0.0.0.0 for all interfaces)")
 	dbPath := flagSet.String("db", defaults.DBPath,
 		"SQLite database path (default: uchat_\x3cport>.db next to the binary)")
+	identityFile := flagSet.String("identity-file", defaults.IdentityFile,
+		"external encrypted identity seed file (default: identity table in the database)")
 	logLevel := flagSet.String("log-level", defaults.LogLevel,
 		"log level: debug, info, warn, error, grave")
 	return networkFlags{
 		port: port, bootstrap: bootstrap, pingInterval: pingInterval,
-		webPort: webPort, webAddr: webAddr, dbPath: dbPath, logLevel: logLevel,
+		webPort: webPort, webAddr: webAddr, dbPath: dbPath, identityFile: identityFile, logLevel: logLevel,
 	}
 }
 
@@ -149,6 +153,7 @@ func buildConfig(network networkFlags, node nodeFlags) (Config, error) {
 		WebPort:          *network.webPort,
 		WebAddr:          *network.webAddr,
 		DBPath:           *network.dbPath,
+		IdentityFile:     *network.identityFile,
 		LogLevel:         *network.logLevel,
 		Mode:             mode,
 		Name:             *node.name,
