@@ -33,11 +33,24 @@ const contactSchema = `CREATE TABLE IF NOT EXISTS contact (
 	offer_nonce TEXT NOT NULL DEFAULT ''
 )`
 
+const identitySchema = `CREATE TABLE IF NOT EXISTS identity (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	version INTEGER NOT NULL DEFAULT 1,
+	pubkey BLOB NOT NULL,
+	salt BLOB NOT NULL,
+	nonce BLOB NOT NULL,
+	ciphertext BLOB NOT NULL,
+	iterations INTEGER NOT NULL
+)`
+
 func createSchema(db *sql.DB) error {
 	if _, err := db.Exec(messageSchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
 	if _, err := db.Exec(contactSchema); err != nil {
+		return fmt.Errorf("create schema: %w", err)
+	}
+	if _, err := db.Exec(identitySchema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
 	if err := ensureIndexes(db); err != nil {
