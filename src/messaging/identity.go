@@ -238,27 +238,15 @@ func (s *Service) activateFromRowLocked(row store.IdentityRow, seed []byte) erro
 
 func (s *Service) activateIdentityLocked(id *identity.Identity) {
 	s.userIdentity = id
-	s.userMu.Unlock()
+	own := id.ID().Hex()
 	s.mesh.SetUserIdentity(id)
-	s.reseedSeqs()
-	s.userMu.Lock()
+	s.reseedSeqsFor(own)
 }
 
-func (s *Service) handleWrongPassphraseLocked() error {
-	s.unlockAttempts++
-	if s.unlockAttempts >= maxUnlockAttempts {
-		log.Error("too many wrong passphrase attempts, shutting down")
-		fatalExit(1)
-	}
-	return identity.ErrWrongPassphrase
-}
-
-func (s *Service) reseedSeqs() {
-	if s.store == nil {
-		return
-	}
-	own := s.UserFingerprint()
-	if own == "" {
+// reseedSeqsFor recharge les compteurs de séquence depuis la base pour
+// le fingerprint utilisateur déverrouillé. Caller may hold userMu.
+func (s *Service) reseedSeqsFor(own string) {
+	if s.store == nil || own == "" {
 		return
 	}
 	seqs, err := s.store.OutgoingSeqs(own)
@@ -269,6 +257,15 @@ func (s *Service) reseedSeqs() {
 	s.seqMu.Lock()
 	s.seqs = seqs
 	s.seqMu.Unlock()
+}
+
+func (s *Service) handleWrongPassphraseLocked() error {
+	s.unlockAttempts++
+	if s.unlockAttempts >= maxUnlockAttempts {
+		log.Error("too many wrong passphrase attempts, shutting down")
+		fatalExit(1)
+	}
+	return identity.ErrWrongPassphrase
 }
 
 // ownSenderFingerprint retourne le fingerprint que ce nœud utilise comme
