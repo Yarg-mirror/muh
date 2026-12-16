@@ -294,3 +294,78 @@ func TestEncryptSeedDeterministicWithSameSaltNonce(t *testing.T) {
 		t.Fatal("Two encryptions should produce different nonces")
 	}
 }
+
+func TestDecryptSeedRoundTrip(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed: %v", err)
+	}
+	out, err := DecryptSeed(enc, []byte("passphrase"))
+	if err != nil {
+		t.Fatalf("DecryptSeed: %v", err)
+	}
+	if !bytes.Equal(out, seed) {
+		t.Fatalf("DecryptSeed round-trip mismatch: got %x want %x", out, seed)
+	}
+}
+
+func TestDecryptSeedWrongPassphrase(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc, err := EncryptSeed(seed, []byte("correct-passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed: %v", err)
+	}
+	_, err = DecryptSeed(enc, []byte("wrong-passphrase"))
+	if err != ErrWrongPassphrase {
+		t.Fatalf("DecryptSeed wrong passphrase: expected ErrWrongPassphrase, got %v", err)
+	}
+}
+
+func TestDecryptSeedIterationsZeroRoundTrip(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc, err := EncryptSeed(seed, []byte(""), 0)
+	if err != nil {
+		t.Fatalf("EncryptSeed iterations=0: %v", err)
+	}
+	out, err := DecryptSeed(enc, []byte(""))
+	if err != nil {
+		t.Fatalf("DecryptSeed iterations=0: %v", err)
+	}
+	if !bytes.Equal(out, seed) {
+		t.Fatalf("DecryptSeed iterations=0 mismatch: got %x want %x", out, seed)
+	}
+}
+
+func TestDecryptSeedDifferentSalts(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc1, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed 1: %v", err)
+	}
+	enc2, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed 2: %v", err)
+	}
+	if bytes.Equal(enc1.Salt, enc2.Salt) {
+		t.Fatal("Two encryptions should produce different salts")
+	}
+	if bytes.Equal(enc1.Ciphertext, enc2.Ciphertext) {
+		t.Fatal("Two encryptions with different salts should produce different ciphertexts")
+	}
+	// Both should decrypt successfully
+	out1, err := DecryptSeed(enc1, []byte("passphrase"))
+	if err != nil {
+		t.Fatalf("DecryptSeed 1: %v", err)
+	}
+	if !bytes.Equal(out1, seed) {
+		t.Fatalf("DecryptSeed 1 mismatch: got %x want %x", out1, seed)
+	}
+	out2, err := DecryptSeed(enc2, []byte("passphrase"))
+	if err != nil {
+		t.Fatalf("DecryptSeed 2: %v", err)
+	}
+	if !bytes.Equal(out2, seed) {
+		t.Fatalf("DecryptSeed 2 mismatch: got %x want %x", out2, seed)
+	}
+}
