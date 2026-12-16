@@ -38,13 +38,21 @@ func startServices(cfg config.Config, udpServer *mesh.Server, messageStore *stor
 
 // newMessagingService plugs messaging into the mesh before Serve. A
 // headless node keeps no contacts: the untyped nil disables offers.
+// In web modes the service starts locked and auto-unlocks an existing
+// iterations==0 identity row; a missing or encrypted row stays locked
+// until the user unlocks through the web UI.
 func newMessagingService(cfg config.Config, udpServer *mesh.Server, messageStore *store.Store) *messaging.Service {
 	if cfg.Mode == config.WebModeHeadless {
 		// A headless node keeps no messages: it answers REJECT
 		// unknown_sender instead of acknowledging what it cannot store.
 		return messaging.New(udpServer, nil, nil)
 	}
-	return messaging.New(udpServer, messageStore, messageStore)
+	service := messaging.New(udpServer, messageStore, messageStore)
+	service.SetLockedMode(true)
+	if err := service.AutoUnlock(); err != nil {
+		log.Debug("identity not auto-unlocked", "error", err)
+	}
+	return service
 }
 
 func startWebServer(cfg config.Config, udpServer *mesh.Server, service *messaging.Service,
