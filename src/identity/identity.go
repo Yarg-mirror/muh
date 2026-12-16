@@ -128,7 +128,8 @@ func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
 	}
 	plaintext, err := gcm.Open(nil, enc.Nonce, enc.Ciphertext, nil)
 	if err != nil {
-		return nil, fmt.Errorf("open gcm: %w", err)
+		// Échec de déchiffrement authentifié = mauvaise passphrase ou ciphertext corrompu.
+		return nil, ErrWrongPassphrase
 	}
 	return plaintext, nil
 }
