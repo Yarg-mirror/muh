@@ -219,7 +219,7 @@ func (s *Service) ownFingerprint() string {
 // maybeOfferContact runs after a handshake completes: a candidate
 // contact starts its offer, an outgoing one resends within budget.
 func (s *Service) maybeOfferContact(remote *net.UDPAddr) {
-	if !s.hasContacts() || s.mesh.OwnPublicKey() == nil {
+	if !s.hasContacts() || s.ownPublicKey() == nil {
 		return
 	}
 	s.contactMu.Lock()
@@ -282,8 +282,18 @@ func (s *Service) resendOfferLocked(contact store.Contact, remote *net.UDPAddr) 
 	return nil
 }
 
+// ownPublicKey returns the key that identifies this node in contact
+// exchanges: the unlocked user public key when bound, else the mesh
+// transport public key (headless/legacy).
+func (s *Service) ownPublicKey() ed25519.PublicKey {
+	if pub := s.ownUserPublicKey(); pub != nil {
+		return pub
+	}
+	return s.mesh.OwnPublicKey()
+}
+
 func (s *Service) writeOffer(remote *net.UDPAddr, offerNonce []byte) error {
-	publicKey := s.mesh.OwnPublicKey()
+	publicKey := s.ownPublicKey()
 	if publicKey == nil {
 		return ErrIdentityUnavailable
 	}
@@ -295,7 +305,7 @@ func (s *Service) writeOffer(remote *net.UDPAddr, offerNonce []byte) error {
 }
 
 func (s *Service) writeOfferAck(remote *net.UDPAddr, offerNonce []byte) error {
-	publicKey := s.mesh.OwnPublicKey()
+	publicKey := s.ownPublicKey()
 	if publicKey == nil {
 		return ErrIdentityUnavailable
 	}

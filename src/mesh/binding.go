@@ -41,9 +41,12 @@ func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, 
 
 	if rotated || created {
 		s.sendHello(remote, envelope.HELLO_ACK)
-		if s.hooks.OnPeerBound != nil {
-			s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
-		}
+	}
+	// Toute liaison valide réveille le messaging : rejeu des messages en
+	// attente et des échecs rejouables vers ce fingerprint utilisateur
+	// (cas d'un nœud qui se déverrouille après un redémarrage).
+	if s.hooks.OnPeerBound != nil {
+		s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
 	}
 }
 

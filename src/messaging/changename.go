@@ -93,7 +93,7 @@ func (s *Service) sendNameEnvelope(remote *net.UDPAddr, typ envelope.EnvelopeTyp
 }
 
 func (s *Service) buildNameEnvelope(typ envelope.EnvelopeType, payload []byte, recipientFingerprint string) (*envelope.Envelope, error) {
-	publicKey := s.mesh.OwnPublicKey()
+	publicKey := s.ownPublicKey()
 	if publicKey == nil {
 		return nil, ErrIdentityUnavailable
 	}
