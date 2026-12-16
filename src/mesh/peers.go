@@ -352,11 +352,16 @@ func (s *Server) touchPeer(addr *net.UDPAddr, allowPending bool) (known, accepte
 }
 
 func snapshotPeer(knownPeer *peer) PeerSnapshot {
+	userID := ""
+	if knownPeer.userPubKey != nil {
+		userID = FingerprintHex(knownPeer.userPubKey)
+	}
 	return PeerSnapshot{
 		Addr:   knownPeer.addr,
 		Name:   knownPeer.name,
 		Mode:   knownPeer.mode,
 		PubKey: append(ed25519.PublicKey(nil), knownPeer.pubKey...),
+		UserID: userID,
 	}
 }
 

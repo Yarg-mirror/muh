@@ -60,6 +60,7 @@ func (s *Server) Serve() {
 // shared by signature verification, admission and handlers.
 type decodedBodies struct {
 	hello     *envelope.HelloBody
+	binding   *envelope.UserBinding
 	goodbyeAt time.Time
 }
 
@@ -71,6 +72,14 @@ func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedB
 	}
 	if isHelloType(env.Type) {
 		bodies.hello = &hello
+	}
+	if env.Type == envelope.USER_BINDING {
+		binding, err := envelope.DecodeUserBinding(env.Payload)
+		if err != nil {
+			log.Debug("undecodable USER_BINDING payload", "remote", remote.String(), "error", err)
+			return bodies, false
+		}
+		bodies.binding = &binding
 	}
 	goodbyeAt, goodbyeOK := decodeRemoteGoodbyeBody(remote, env)
 	if !goodbyeOK {
@@ -162,7 +171,7 @@ func (s *Server) touchAndAdmit(remote *net.UDPAddr, env *envelope.Envelope, allo
 	if known && !accepted {
 		return false
 	}
-	if !known && env.Type != envelope.HELLO {
+	if !known && env.Type != envelope.HELLO && env.Type != envelope.USER_BINDING {
 		s.rejectUnknownPeer(remote, env)
 		return false
 	}
@@ -174,7 +183,8 @@ func (s *Server) touchAndAdmit(remote *net.UDPAddr, env *envelope.Envelope, allo
 func (s *Server) admitPeer(remote *net.UDPAddr, env *envelope.Envelope) bool {
 	allowPending := env.Type == envelope.HELLO ||
 		env.Type == envelope.HELLO_ACK || env.Type == envelope.REJECT ||
-		env.Type == envelope.GOODBYE
+		env.Type == envelope.GOODBYE ||
+		env.Type == envelope.USER_BINDING
 	return s.touchAndAdmit(remote, env, allowPending)
 }
 
@@ -243,6 +253,11 @@ var envelopeHandlers = map[envelope.EnvelopeType]envelopeHandler{
 	envelope.GOODBYE: func(s *Server, remote *net.UDPAddr, _ *envelope.Envelope, _ []byte, bodies decodedBodies, _ DispatchContext) {
 		s.handleGoodbye(remote, bodies.goodbyeAt)
 	},
+	envelope.USER_BINDING: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, bodies decodedBodies, ctx DispatchContext) {
+		if bodies.binding != nil {
+			s.handleUserBinding(remote, env, *bodies.binding)
+		}
+	},
 	envelope.PEERS:     peerListHandler(false),
 	envelope.PEERS_ACK: peerListHandler(true),
 	envelope.PEERS_LAN: func(s *Server, remote *net.UDPAddr, env *envelope.Envelope, _ []byte, _ decodedBodies, _ DispatchContext) {
@@ -271,6 +286,7 @@ var knownEnvelopeTypes = []envelope.EnvelopeType{
 	envelope.PEERS_ACK, envelope.GOODBYE, envelope.CONTACT_OFFER,
 	envelope.CONTACT_OFFER_ACK, envelope.SEARCH_PEER, envelope.SEARCH_PEER_ACK,
 	envelope.PEERS_LAN, envelope.CHANGENAME, envelope.CHANGENAME_ACK,
+	envelope.USER_BINDING,
 }
 
 func init() {

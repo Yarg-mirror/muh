@@ -13,7 +13,6 @@ import (
 	"github.com/Yarg-mirror/muh/src/identity"
 )
 
-// PeerInfo is a live peer address with the identity reported by HELLO.
 type PeerInfo struct {
 	Address   string `json:"address"`
 	Name      string `json:"name,omitempty"`
@@ -21,17 +20,15 @@ type PeerInfo struct {
 	Mode      string `json:"mode,omitempty"`
 	PeerCount int    `json:"peer_count"`
 	Latency   string `json:"latency,omitempty"`
+	UserID    string `json:"user_id,omitempty"`
 }
 
-// Event is a real-time UI event. It lives in the mesh package so the UDP
-// server can publish without importing web; web aliases it.
 type Event struct {
 	ID   uint64
 	Type string
 	Data json.RawMessage
 }
 
-// EventSink accepts server events. Publish must never block.
 type EventSink interface {
 	Publish(Event)
 }
@@ -43,6 +40,7 @@ type peer struct {
 	name         string
 	mode         NodeMode
 	pubKey       ed25519.PublicKey // nil until learned from HELLO
+	userPubKey   ed25519.PublicKey // nil until bound via USER_BINDING
 	peerCount    int
 	connected    bool
 	lastActivity time.Time
@@ -53,8 +51,6 @@ type peer struct {
 	rtt          time.Duration
 }
 
-// serverLifecycle is the Serve/Close state machine; zero is new:
-// Serve runs at most once, Close is terminal.
 type serverLifecycle int
 
 const (
@@ -89,6 +85,8 @@ type Server struct {
 	name           string
 	mode           NodeMode
 	identity       *identity.Identity
+	userMu         sync.RWMutex
+	userIdentity   *identity.Identity
 	jitterMax      time.Duration
 	advertised     atomic.Pointer[advertisedEndpoint]
 	observedLogged atomic.Bool
@@ -112,6 +110,9 @@ type Hooks struct {
 	// OnReject runs when a known peer refuses an envelope. Messaging
 	// fails its pending sends to that peer on RejectUnknownSender.
 	OnReject func(remote *net.UDPAddr, reason uint8)
+	// OnPeerBound runs when a valid USER_BINDING is accepted (new or rotation).
+	// Messaging uses it to re-key pending send resolution and retry.
+	OnPeerBound func(remote *net.UDPAddr, userFingerprint string)
 }
 
 // DispatchContext carries the human-readable names for one datagram:
@@ -129,6 +130,7 @@ type PeerSnapshot struct {
 	Name   string
 	Mode   NodeMode
 	PubKey ed25519.PublicKey // nil until learned from HELLO
+	UserID string            // fingerprint hex, empty = not linked
 }
 
 type pingTarget struct {

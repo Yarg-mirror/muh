@@ -30,6 +30,7 @@ const (
 	PEERS_LAN                             // peer list with LAN candidates
 	CHANGENAME                            // node rename notification
 	CHANGENAME_ACK                        // rename acknowledgement
+	USER_BINDING                          // identité utilisateur liée au transport
 )
 
 var envelopeTypeNames = [...]string{
@@ -50,11 +51,12 @@ var envelopeTypeNames = [...]string{
 	PEERS_LAN:         "PEERS_LAN",
 	CHANGENAME:        "CHANGENAME",
 	CHANGENAME_ACK:    "CHANGENAME_ACK",
+	USER_BINDING:      "USER_BINDING",
 }
 
 // String returns a human-readable name for the envelope type.
 func (typ EnvelopeType) String() string {
-	if typ < HELLO || typ > CHANGENAME_ACK {
+	if typ < HELLO || typ > USER_BINDING {
 		return "UNKNOWN"
 	}
 	return envelopeTypeNames[typ]

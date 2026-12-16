@@ -1,0 +1,173 @@
+package mesh
+
+import (
+	"crypto/ed25519"
+	"net"
+	"net/netip"
+	"time"
+
+	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
+	"github.com/Yarg-mirror/muh/src/log"
+)
+
+// handleUserBinding establishes or rotates a USER_BINDING
+// received from a given address. The binding is auto-carrier:
+// it does not require a prior HELLO handshake.
+func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, binding envelope.UserBinding) {
+	if !s.verifyUserBindingSignature(binding) {
+		log.Warn("invalid USER_BINDING signature", "remote", remote.String())
+		return
+	}
+
+	ownTransportKey := s.UserPublicKey()
+	ownUserKey := s.UserPublicKey()
+
+	if ownTransportKey != nil && ed25519.PublicKey(binding.TransportPub).Equal(ownTransportKey) {
+		log.Warn("binding transport key equals own transport key", "remote", remote.String())
+		return
+	}
+
+	if ownUserKey != nil && ed25519.PublicKey(binding.UserPub).Equal(ownUserKey) {
+		log.Warn("binding user key equals own user key", "remote", remote.String())
+		return
+	}
+
+	key := endpointKey(remote)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	knownPeer, ok := s.peers[key]
+
+	if ok && knownPeer.userPubKey != nil && !ed25519.PublicKey(binding.UserPub).Equal(knownPeer.userPubKey) {
+		log.Warn("contradictory binding for existing peer", "remote", remote.String())
+		return
+	}
+
+	rotated := false
+	if ok && knownPeer.pubKey != nil && !ed25519.PublicKey(binding.TransportPub).Equal(knownPeer.pubKey) {
+		rotated = true
+		s.unindexTransportFingerprintLocked(key, knownPeer)
+		knownPeer.pubKey = ed25519.PublicKey(binding.TransportPub)
+		s.indexUserFingerprintLocked(key, knownPeer)
+	}
+
+	if !ok {
+		if s.peerSlotsFull() {
+			log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
+			return
+		}
+		s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), s.peerLabel(remote.String()), ModeUnknown)
+	}
+
+	peer := s.peers[key]
+	peer.userPubKey = ed25519.PublicKey(binding.UserPub)
+	s.indexUserFingerprintLocked(key, peer)
+	s.indexPeerLocked(key, peer)
+
+	if rotated || !ok {
+		s.sendHello(remote, envelope.HELLO_ACK)
+		if s.hooks.OnPeerBound != nil {
+			s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
+		}
+	}
+}
+
+// verifyUserBindingSignature checks the cryptographic validity of a USER_BINDING
+// payload. It verifies that the user signature matches the message
+// UserBindingMessage(UserPub, TransportPub).
+func (s *Server) verifyUserBindingSignature(binding envelope.UserBinding) bool {
+	if len(binding.UserPub) != ed25519.PublicKeySize || len(binding.UserSig) != ed25519.SignatureSize {
+		return false
+	}
+	msg := envelope.UserBindingMessage(binding.UserPub, binding.TransportPub)
+	return identity.Verify(ed25519.PublicKey(binding.UserPub), msg, binding.UserSig)
+}
+
+// UserPublicKey returns the user's public key (clone), nil if not set.
+func (s *Server) UserPublicKey() ed25519.PublicKey {
+	s.userMu.RLock()
+	defer s.userMu.RUnlock()
+	if s.userIdentity == nil {
+		return nil
+	}
+	return s.userIdentity.PublicKey()
+}
+
+// UserPublicKeyByAddr returns the transport key of the peer at addr if linked,
+// otherwise nil and false.
+func (s *Server) UserPublicKeyByAddr(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
+	s.userMu.RLock()
+	defer s.userMu.RUnlock()
+	if s.userIdentity == nil {
+		return nil, false
+	}
+	return s.userPublicKey(), true
+}
+
+func (s *Server) userPublicKey() ed25519.PublicKey {
+	s.userMu.RLock()
+	defer s.userMu.RUnlock()
+	if s.userIdentity == nil {
+		return nil
+	}
+	return s.userIdentity.PublicKey()
+}
+
+// unindexTransportFingerprintLocked removes the old transport key directory
+// entry and user key entry when rotating. Caller must hold s.mu.
+func (s *Server) unindexTransportFingerprintLocked(key netip.AddrPort, knownPeer *peer) {
+	if knownPeer.pubKey == nil || s.directory == nil {
+		return
+	}
+	fingerprint := identity.FingerprintOf(knownPeer.pubKey)
+	if s.directory[fingerprint] == key {
+		delete(s.directory, fingerprint)
+	}
+}
+
+// indexUserFingerprintLocked indexes the user's pubkey in the directory.
+// Only indexes if userPubKey is set. Caller must hold s.mu.
+func (s *Server) indexUserFingerprintLocked(key netip.AddrPort, peer *peer) {
+	if peer.userPubKey == nil {
+		return
+	}
+	if s.directory == nil {
+		s.directory = make(map[identity.Fingerprint]netip.AddrPort)
+	}
+	fingerprint := identity.FingerprintOf(peer.userPubKey)
+	s.directory[fingerprint] = key
+	s.forgetSearchLocked(fingerprint)
+}
+
+// unindexUserFingerprintLocked removes the user key directory entry only
+// if it still points to key. Caller must hold s.mu.
+func (s *Server) unindexUserFingerprintLocked(key netip.AddrPort, peer *peer) {
+	if peer.userPubKey == nil || s.directory == nil {
+		return
+	}
+	fingerprint := identity.FingerprintOf(peer.userPubKey)
+	if s.directory[fingerprint] == key {
+		delete(s.directory, fingerprint)
+	}
+}
+
+func (s *Server) createPeerLocked(remote *net.UDPAddr, pubKey ed25519.PublicKey, name string, mode NodeMode) {
+	key := endpointKey(remote)
+	s.peers[key] = &peer{
+		addr:         remote,
+		name:         name,
+		mode:         mode,
+		pubKey:       pubKey,
+		userPubKey:   nil,
+		peerCount:    0,
+		connected:    true,
+		lastActivity: time.Now(),
+		lastHello:    time.Time{},
+		helloRetries: 1,
+		pingJitter:   time.Second,
+		missed:       0,
+		rtt:          0,
+	}
+}

@@ -42,7 +42,7 @@ const signatureSize = 64
 type Signature [signatureSize]byte
 
 func validEnvelopeType(typ EnvelopeType) bool {
-	return typ >= HELLO && typ <= CHANGENAME_ACK
+	return typ >= HELLO && typ <= USER_BINDING
 }
 
 // Checksum is a SHA-256 digest in raw bytes. The zero value means
