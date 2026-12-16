@@ -101,6 +101,13 @@ const I18N = {
     "logs.live": "Mises à jour en direct connectées.",
     "logs.stream_lost": "Mises à jour en direct indisponibles ; reconnexion…",
     "logs.stream_unsupported": "Ce navigateur ne prend pas en charge les mises à jour en direct.",
+    "unlock.page_title": "uchat — déverrouillage",
+    "unlock.tagline": "Déverrouillage de l'identité",
+    "unlock.title": "Déverrouiller votre identité",
+    "unlock.passphrase": "Passphrase",
+    "unlock.no_passphrase": "Créer sans passphrase (opt-in explicite)",
+    "unlock.submit": "Déverrouiller",
+    "unlock.failed": "Échec du déverrouillage",
   },
 };
 
