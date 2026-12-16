@@ -35,6 +35,7 @@ func (s *Server) finishHandshake(remote *net.UDPAddr, info helloInfo) {
 	if s.hooks.OnPeerLearned != nil {
 		s.hooks.OnPeerLearned(remote, info.name, fingerprintText)
 	}
+	s.SendUserBindingTo(remote)
 	s.sendPing(remote)
 }
 
@@ -193,5 +194,11 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	if err != nil {
 		return fmt.Errorf("encode HELLO payload: %w", err)
 	}
-	return s.sendPayload(remote, typ, payload)
+	if err := s.sendPayload(remote, typ, payload); err != nil {
+		return err
+	}
+	// Le binding accompagne chaque HELLO sortant : après un redémarrage,
+	// le pair rejette le HELLO par TOFU et le binding reste indispensable.
+	s.SendUserBindingTo(remote)
+	return nil
 }
