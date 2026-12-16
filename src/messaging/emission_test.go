@@ -125,6 +125,49 @@ func TestSendWithContactRowAnyStateEmits(t *testing.T) {
 	}
 }
 
+func TestSendFirstMessageToOutgoingAndAcceptedContactEmits(t *testing.T) {
+	for _, state := range []store.ContactState{
+		store.ContactStateOutgoing, store.ContactStateAccepted,
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			alphaStore := openEmissionStore(t, "alpha.db")
+			bravoStore := openEmissionStore(t, "bravo.db")
+			alphaMesh, alpha := newServiceNode(t, "alpha", alphaStore)
+			bravoMesh, _ := newServiceNode(t, "bravo", bravoStore)
+			address := connectEmissionPair(t, alphaMesh, bravoMesh)
+			bravoFingerprint := mesh.FingerprintHex(bravoMesh.OwnPublicKey())
+			contact := store.Contact{
+				ID: bravoFingerprint, Name: bravoFingerprint, State: state,
+			}
+			if state == store.ContactStateOutgoing {
+				nonce, err := randomOfferNonce()
+				if err != nil {
+					t.Fatalf("nonce: %v", err)
+				}
+				contact.OfferNonce = nonce.Hex()
+			}
+			if _, err := alphaStore.UpsertContact(contact); err != nil {
+				t.Fatalf("seed contact: %v", err)
+			}
+			if err := alpha.SendMsg(address, "first"); err != nil {
+				t.Fatalf("SendMsg to %s contact: %v", state, err)
+			}
+			alphaFingerprint := mesh.FingerprintHex(alphaMesh.OwnPublicKey())
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				count, err := bravoStore.CountLimbo(alphaFingerprint)
+				if err == nil && count == 1 {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("first message not emitted to %s contact", state)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
+
 func TestStorelessServiceRefusesEmission(t *testing.T) {
 	_, service := newServiceNode(t, "alpha", nil)
 	generated, err := identity.Generate()
@@ -177,7 +220,7 @@ func TestRejectUnknownSenderFailsPendingWithoutReconnect(t *testing.T) {
 	}
 }
 
-func TestResendPendingWithoutContactRowFails(t *testing.T) {
+func TestResendPendingWithoutAcceptedContactSkips(t *testing.T) {
 	contactStore := openEmissionStore(t, "contacts.db")
 	fake := &fakeStore{pending: []store.Message{{Checksum: "c1", Message: "hello"}}}
 	fake.failChanged = true
@@ -186,13 +229,37 @@ func TestResendPendingWithoutContactRowFails(t *testing.T) {
 	service.contacts = contactStore
 	service.mode = wiringFull
 	remote := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 34569}
+	contactID := "0123456789abcdef0123456789abcdef"
 
-	service.resendPending(remote, "bravo", "0123456789abcdef0123456789abcdef")
-
-	if fake.failCalls != 1 {
-		t.Fatalf("fail calls = %d, want 1", fake.failCalls)
+	// No contact row: replay is skipped, nothing sent, messages stay pending.
+	service.resendPending(remote, "bravo", contactID)
+	if fake.failCalls != 0 {
+		t.Fatalf("fail calls = %d, want 0 (skip, not fail)", fake.failCalls)
 	}
 	if len(conn.writes) != 0 {
 		t.Fatalf("resent %d datagrams without contact row, want 0", len(conn.writes))
+	}
+
+	// A non-accepted contact (candidate) is also skipped.
+	seedContact(t, contactStore, contactID, store.ContactStateCandidate)
+	service.resendPending(remote, "bravo", contactID)
+	if len(conn.writes) != 0 {
+		t.Fatalf("resent %d datagrams to a candidate contact, want 0", len(conn.writes))
+	}
+
+	// An accepted contact replays pending messages.
+	valid := validPendingMessage(t)
+	fake.pending = []store.Message{valid}
+	contact, found, err := contactStore.GetContact(contactID)
+	if err != nil || !found {
+		t.Fatalf("get contact: found=%v err=%v", found, err)
+	}
+	contact.State = store.ContactStateAccepted
+	if _, err := contactStore.UpdateContact(contact); err != nil {
+		t.Fatalf("update contact: %v", err)
+	}
+	service.resendPending(remote, "bravo", contactID)
+	if len(conn.writes) == 0 {
+		t.Fatal("accepted contact: no datagram replayed")
 	}
 }

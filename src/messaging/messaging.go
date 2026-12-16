@@ -362,6 +362,9 @@ func (s *Service) recordIfChat(sender, recipient, message, checksum, sentAt stri
 
 // resendPending replays undelivered outgoing messages after a handshake.
 // Retry-exhausted messages to the same peer revive and replay too.
+// With a contact store, replay requires an ACCEPTED contact: nothing is
+// sent to a peer that was never accepted (an unknown or pending contact
+// keeps its messages until acceptation, which triggers the replay).
 func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 	if !s.hasStore() || fingerprint == "" {
 		return
@@ -372,6 +375,9 @@ func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 			"error", err)
 		return
 	}
+	if !s.resendContactAccepted(fingerprint) {
+		return
+	}
 	if err := s.emissionGate(fingerprint); err != nil {
 		s.failMessages(pending)
 		return
@@ -380,6 +386,32 @@ func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 		s.resendOne(remote, message)
 	}
 	s.reviveFailed(remote, fingerprint)
+}
+
+// resendContactAccepted reports whether replays toward fingerprint are
+// allowed: with a contact store, only an accepted contact is eligible.
+// Without a contact store (partial wiring, tests), replay mirrors the
+// emission gate (allowed when a message store exists).
+func (s *Service) resendContactAccepted(fingerprint string) bool {
+	if !s.hasContacts() {
+		return true
+	}
+	contact, found, err := s.contacts.GetContact(fingerprint)
+	if err != nil {
+		log.Error("load contact for replay failed", "id", fingerprint, "error", err)
+		return false
+	}
+	return found && contact.State == store.ContactStateAccepted
+}
+
+// replayAcceptedContact replays pending/failed messages once a contact
+// becomes accepted and its peer is present.
+func (s *Service) replayAcceptedContact(contactID string) {
+	remote, present := s.mesh.RemoteByFingerprint(contactID)
+	if !present {
+		return
+	}
+	s.resendPending(remote, s.mesh.PeerLabel(remote.String()), contactID)
 }
 
 // reviveFailed re-queues this peer's retry-exhausted outgoing

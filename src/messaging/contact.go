@@ -64,6 +64,7 @@ func (s *Service) AcceptContact(contactID string) error {
 	}
 	s.revealLimbo(contactID)
 	s.publishContact(updated)
+	s.replayAcceptedContact(contactID)
 	return s.ackAcceptedOffer(contactID, offerNonce, nonceOK)
 }
 
@@ -443,6 +444,7 @@ func (s *Service) acceptConfirmedOffer(contact store.Contact, stored bool, offer
 	contact.State = store.ContactStateAccepted
 	contact.OfferNonce = ""
 	s.updateAndPublishContact(contact)
+	s.replayAcceptedContact(contact.ID)
 }
 
 func (s *Service) insertIncomingContact(contactID string, publicKey []byte, announcedName string, offerNonce []byte) {
