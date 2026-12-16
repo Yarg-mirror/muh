@@ -41,3 +41,28 @@ def send_udp(address, data, source=("127.0.0.1", 0)):
     sock.bind(source)
     sock.sendto(data, address)
     sock.close()
+
+
+def hello_payload(name, mode=0, peer_count=0, pubkey=b"\x00" * 32):
+    """Payload HELLO : [mode u8][name_len u8][peer_count u16][name][pubkey 32]."""
+    name_b = name.encode()
+    if len(name_b) > 16:
+        raise ValueError("name too long")
+    return (bytes([mode, len(name_b)]) + struct.pack(">H", peer_count)
+            + name_b + pubkey[:32].ljust(32, b"\x00"))
+
+
+def make_keypair():
+    """Génère une paire Ed25519 (public 32 o, fonction de signature)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes_raw()
+    return public, private.sign
+
+
+def signed_packet(typ, payload, priv_sign, sender_id=b"\x00" * 16,
+                  recipient_id=b"\x00" * 16, seq=0, nonce=b"\x00" * 12):
+    """Enveloppe signée : header+payload avec FlagsSigned, puis trailer 64 o."""
+    data = build_payload(typ, payload, flags=FLAG_SIGNED, sender_id=sender_id,
+                         recipient_id=recipient_id, seq=seq, nonce=nonce)
+    return data + priv_sign(data)

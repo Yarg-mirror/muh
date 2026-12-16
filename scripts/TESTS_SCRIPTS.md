@@ -23,6 +23,15 @@ Le tableau ci-dessous associe les plages de tests (section) à un script.
 | 256–262 | N (UPnP/LAN) | `scripts/tests/test_N_upnp_lan.py` |
 | 263–275 | O (transverses/sécurité) | `scripts/tests/test_O_transverse_security.py` |
 
+| P (protocole forgé : HELLO signé, TOFU, GOODBYE, ACK) | P | `scripts/tests/test_P_forged_protocol.py` |
+| Q (rotation par USER_BINDING + vecteurs crypto) | Q | `scripts/tests/test_Q_rotation_crypto.py` |
+| R (contacts — cas limites) | R | `scripts/tests/test_R_contacts_edge.py` |
+| S (messages — machines d'état limbo/pagination/refus) | S | `scripts/tests/test_S_messages_states.py` |
+| T (-identity-file end-to-end + modes croisés) | T | `scripts/tests/test_T_identity_file_modes.py` |
+| U (web/API/SSE exhaustif) | U | `scripts/tests/test_U_web_api_exhaustive.py` |
+| V (persistance et cycle de vie étendus) | V | `scripts/tests/test_V_lifecycle_extended.py` |
+| W (robustesse / fuzz léger) | W | `scripts/tests/test_W_robustness_fuzz.py` |
+
 ## Design commun des scripts
 
 - Tout script nettoie `/tmp/uchat`, crée `nodes + 3` dossiers
