@@ -201,3 +201,96 @@ func TestSaveRejectsNilIdentity(t *testing.T) {
 		t.Fatal("Save accepted a nil identity")
 	}
 }
+
+func TestEncryptSeedIterationsZero(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc, err := EncryptSeed(seed, []byte(""), 0)
+	if err != nil {
+		t.Fatalf("EncryptSeed iterations=0: %v", err)
+	}
+	if !bytes.Equal(enc.Ciphertext, seed) {
+		t.Fatalf("Ciphertext should equal seed when iterations=0, got %x vs %x", enc.Ciphertext, seed)
+	}
+	if len(enc.Salt) != 0 {
+		t.Fatalf("Salt should be empty when iterations=0, got %d bytes", len(enc.Salt))
+	}
+	if len(enc.Nonce) != 0 {
+		t.Fatalf("Nonce should be empty when iterations=0, got %d bytes", len(enc.Nonce))
+	}
+	if enc.Version != SeedFormatVersion {
+		t.Fatalf("Version should be %d, got %d", SeedFormatVersion, enc.Version)
+	}
+	if enc.Iterations != 0 {
+		t.Fatalf("Iterations should be 0, got %d", enc.Iterations)
+	}
+}
+
+func TestEncryptSeedIterationsNonZero(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	enc, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed iterations>0: %v", err)
+	}
+	if len(enc.Salt) != 16 {
+		t.Fatalf("Salt should be 16 bytes, got %d", len(enc.Salt))
+	}
+	if len(enc.Nonce) != 12 {
+		t.Fatalf("Nonce should be 12 bytes, got %d", len(enc.Nonce))
+	}
+	// AES-GCM appends 16-byte auth tag: ciphertext = seed + tag
+	if len(enc.Ciphertext) != len(seed)+16 {
+		t.Fatalf("Ciphertext should be seed length + 16 byte tag (%d), got %d", len(seed)+16, len(enc.Ciphertext))
+	}
+	if bytes.Equal(enc.Ciphertext, seed) {
+		t.Fatal("Ciphertext should differ from seed when encrypted")
+	}
+	if enc.Version != SeedFormatVersion {
+		t.Fatalf("Version should be %d, got %d", SeedFormatVersion, enc.Version)
+	}
+	if enc.Iterations != PasswordIterations {
+		t.Fatalf("Iterations should be %d, got %d", PasswordIterations, enc.Iterations)
+	}
+}
+
+func TestEncryptSeedIterationsBounds(t *testing.T) {
+	seed := []byte("test-seed-1234567890123456789012")
+	_, err := EncryptSeed(seed, []byte("p"), MinPasswordIterations-1)
+	if err == nil {
+		t.Fatal("EncryptSeed should reject iterations below minimum")
+	}
+	_, err = EncryptSeed(seed, []byte("p"), MaxPasswordIterations+1)
+	if err == nil {
+		t.Fatal("EncryptSeed should reject iterations above maximum")
+	}
+	_, err = EncryptSeed(seed, []byte("p"), MinPasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed should accept MinPasswordIterations: %v", err)
+	}
+	_, err = EncryptSeed(seed, []byte("p"), MaxPasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed should accept MaxPasswordIterations: %v", err)
+	}
+}
+
+func TestEncryptSeedDeterministicWithSameSaltNonce(t *testing.T) {
+	// Not directly testable since salt/nonce are random, but verify
+	// that two encryptions produce different ciphertexts due to random salt/nonce.
+	seed := []byte("test-seed-1234567890123456789012")
+	enc1, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed 1: %v", err)
+	}
+	enc2, err := EncryptSeed(seed, []byte("passphrase"), PasswordIterations)
+	if err != nil {
+		t.Fatalf("EncryptSeed 2: %v", err)
+	}
+	if bytes.Equal(enc1.Ciphertext, enc2.Ciphertext) {
+		t.Fatal("Two encryptions with random salt/nonce should produce different ciphertexts")
+	}
+	if bytes.Equal(enc1.Salt, enc2.Salt) {
+		t.Fatal("Two encryptions should produce different salts")
+	}
+	if bytes.Equal(enc1.Nonce, enc2.Nonce) {
+		t.Fatal("Two encryptions should produce different nonces")
+	}
+}

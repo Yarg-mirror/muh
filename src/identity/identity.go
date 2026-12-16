@@ -5,7 +5,10 @@ package identity
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ed25519"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -30,6 +33,65 @@ const pubFilePerm = 0o644
 // PasswordIterations est le nombre d'itérations PBKDF2 par défaut pour le
 // chiffrement du seed au repos (600 000).
 const PasswordIterations = 600000
+
+const (
+	SeedFormatVersion     = 1
+	MinPasswordIterations = 100000
+	MaxPasswordIterations = 2000000
+)
+
+// EncryptedSeed représente un seed chiffré au repos.
+type EncryptedSeed struct {
+	Version    int    // 1
+	Salt       []byte // 16 octets, aléatoire (non nil)
+	Nonce      []byte // 12 octets, aléatoire (non nil)
+	Ciphertext []byte // seed chiffré AES-256-GCM
+	Iterations int    // 0 = pas de passphrase
+}
+
+// EncryptSeed chiffre un seed au repos avec PBKDF2 + AES-256-GCM.
+func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error) {
+	if iterations == 0 {
+		return EncryptedSeed{
+			Version:    SeedFormatVersion,
+			Salt:       []byte{},
+			Nonce:      []byte{},
+			Ciphertext: append([]byte(nil), seed...),
+			Iterations: 0,
+		}, nil
+	}
+	if iterations < MinPasswordIterations || iterations > MaxPasswordIterations {
+		return EncryptedSeed{}, fmt.Errorf("iterations must be between %d and %d", MinPasswordIterations, MaxPasswordIterations)
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return EncryptedSeed{}, fmt.Errorf("generate salt: %w", err)
+	}
+	nonce := make([]byte, 12)
+	if _, err := rand.Read(nonce); err != nil {
+		return EncryptedSeed{}, fmt.Errorf("generate nonce: %w", err)
+	}
+	dk, err := pbkdf2.Key(sha256.New, string(passphrase), salt, iterations, 32)
+	if err != nil {
+		return EncryptedSeed{}, fmt.Errorf("derive key: %w", err)
+	}
+	block, err := aes.NewCipher(dk)
+	if err != nil {
+		return EncryptedSeed{}, fmt.Errorf("create cipher: %w", err)
+	}
+	aesgcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return EncryptedSeed{}, fmt.Errorf("create gcm: %w", err)
+	}
+	ciphertext := aesgcm.Seal(nil, nonce, seed, nil)
+	return EncryptedSeed{
+		Version:    SeedFormatVersion,
+		Salt:       salt,
+		Nonce:      nonce,
+		Ciphertext: ciphertext,
+		Iterations: iterations,
+	}, nil
+}
 
 // Identity est une paire de clés Ed25519. La clé privée ne quitte
 // jamais le package ; la clé publique est toujours dérivée de la
