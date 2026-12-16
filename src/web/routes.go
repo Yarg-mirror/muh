@@ -27,6 +27,7 @@ type apiHandler struct {
 	broker         *Broker
 	contactManager ContactManager
 	renamer        NodeRenamer
+	unlocker       Unlocker
 }
 
 func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
@@ -42,8 +43,9 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 	mux.HandleFunc("/api/v1/contact/{id}/refuse", handler.refuseContact)
 	mux.HandleFunc("/api/v1/contact/{id}/unblock", handler.unblockContact)
 	mux.HandleFunc("/api/v1/contact/{id}/limbo-messages", handler.listLimboMessages)
-	mux.HandleFunc("/api/v1/name", handler.renameNode)
 	mux.HandleFunc("/api/v1/contact/{id}/nickname", handler.setContactNickname)
+	mux.HandleFunc("/api/v1/name", handler.renameNode)
+	mux.HandleFunc("/api/v1/unlock", handler.unlock)
 }
 
 // parseMessageQuery extracts limit, offset, and order from request

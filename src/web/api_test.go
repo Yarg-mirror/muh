@@ -155,7 +155,7 @@ func newOfferRecordingServer(t *testing.T, sender *recordingSender) (*http.Serve
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
-	webServer := web.New("localhost:8080", sender, sender, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("localhost:8080", sender, sender, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false, nil)
 	return webServer, messageStore
 }
 
@@ -426,7 +426,7 @@ func TestWebAPIPeerLimit(t *testing.T) {
 	logs := log.NewStore(log.HistorySize)
 	broker := web.NewBroker()
 	defer broker.Close()
-	webServer := web.New("", fullPeers{}, nil, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+	webServer := web.New("", fullPeers{}, nil, nil, messageStore, messageStore, fullPeers{}, logs, broker, "test", false, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/peer",
 		strings.NewReader(`{"address":"127.0.0.1:59999"}`))
@@ -471,7 +471,7 @@ func TestWebAPIInternalErrorsAreGeneric(t *testing.T) {
 	broker := web.NewBroker()
 	defer broker.Close()
 	webServer := web.New("", failingBackend{}, nil, nil, failingBackend{}, nil,
-		failingBackend{}, failingBackend{}, broker, "test", false)
+		failingBackend{}, failingBackend{}, broker, "test", false, nil)
 
 	requests := []struct {
 		method string
@@ -669,10 +669,10 @@ func newMessageServers(t *testing.T) (*http.Server, *http.Server, *store.Store) 
 	t.Cleanup(broker.Close)
 	queued := &queuedOfflineSender{}
 	queuedServer := web.New("localhost:8080", queued, queued, nil, messageStore,
-		messageStore, fullPeers{}, logs, broker, "test", false)
+		messageStore, fullPeers{}, logs, broker, "test", false, nil)
 	notFound := &peerNotFoundSender{}
 	notFoundServer := web.New("localhost:8080", notFound, notFound, nil,
-		messageStore, messageStore, fullPeers{}, logs, broker, "test", false)
+		messageStore, messageStore, fullPeers{}, logs, broker, "test", false, nil)
 	return queuedServer, notFoundServer, messageStore
 }
 

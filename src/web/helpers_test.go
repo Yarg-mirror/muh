@@ -37,7 +37,7 @@ func newTestServerMode(t *testing.T, apiOnly bool) (*http.Server, *store.Store, 
 	broker := web.NewBroker()
 	t.Cleanup(broker.Close)
 	service := messaging.New(srv, messageStore, messageStore)
-	webServer := web.New("localhost:8080", service, service, service, messageStore, messageStore, srv, logs, broker, "test", apiOnly)
+	webServer := web.New("localhost:8080", service, service, service, messageStore, messageStore, srv, logs, broker, "test", apiOnly, nil)
 	return webServer, messageStore, logs
 }
 

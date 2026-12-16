@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>uchat — déverrouillage</title>
+  <link rel="stylesheet" href="/uchat.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◈</text></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <h1>uchat</h1>
+    </div>
+    <p class="tagline">Déverrouillage de l'identité</p>
+  </header>
+
+  <main class="docs">
+    <section class="card">
+      <h2>Déverrouiller votre identité</h2>
+      <p id="unlock-help" class="status" role="status" aria-live="polite"></p>
+      <form id="unlock-form">
+        <label for="passphrase">Passphrase</label>
+        <input id="passphrase" name="passphrase" type="password" autocomplete="current-password">
+        <label for="no-passphrase">
+          <input id="no-passphrase" name="no_passphrase" type="checkbox">
+          Créer sans passphrase (opt-in explicite)
+        </label>
+        <button id="unlock-submit" type="submit">Déverrouiller</button>
+      </form>
+    </section>
+  </main>
+  <script src="/unlock.js"></script>
+</body>
+</html>
