@@ -23,6 +23,10 @@
   <main class="docs">
     <section class="card">
       <h2>Vue d'ensemble</h2>
+      <p>Le nœud porte une identité <strong>transport</strong> éphémère
+        (clé Ed25519 générée au démarrage) et une identité
+        <strong>utilisateur</strong> durable, chiffrée au repos par
+        passphrase dans la table <code>identity</code>.</p>
       <p>
         uchat est un chat pair-à-pair sur UDP. Chaque nœud stocke les
         messages dans SQLite et, hors mode <code>-headless</code>, expose
@@ -200,6 +204,22 @@
               <code>400</code> ; pair inconnu : <code>404</code>. Un pair
               encore <em>pending</em> reçoit aussi <code>200</code> : le
               message est stocké et renvoyé après le handshake.</td>
+          </tr>
+          <tr>
+            <td><code>GET</code> / <code>POST</code></td>
+            <td><code>/api/v1/unlock</code></td>
+            <td>État et déverrouillage de l'identité utilisateur. GET :
+              <code>{"has_identity":false,"locked":true}</code>. POST :
+              <code>{"passphrase":"…","no_passphrase":false}</code>.
+              Tant que le service est verrouillé, les autres routes de
+              l'interface redirigent vers <code>/unlock.html</code>
+              (API : <code>401</code>).</td>
+          </tr>
+          <tr>
+            <td><code>GET</code></td>
+            <td><code>/unlock.html</code>, <code>/unlock.js</code></td>
+            <td>Page de déverrouillage servie en mode verrouillé, avec les
+              assets communs.</td>
           </tr>
           <tr>
             <td><code>GET</code></td>
