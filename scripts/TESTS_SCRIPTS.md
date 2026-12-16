@@ -40,7 +40,14 @@ Le tableau ci-dessous associe les plages de tests (section) à un script.
   - `envelope.py` : encodage d'enveloppes binaires pour paquets UDP forgés.
 - Dépendances : Python 3 stdlib + `cryptography` (déjà dans le venv) pour
   `test_B_sqlite_crypto.py`.
-- Lancer tous les scripts :
+- Lancer tous les scripts via le lanceur (source automatiquement `.venv`
+  ou `$HOME/venv` s'il existe) :
+  ```sh
+  scripts/run_tests.sh                 # toute la série
+  scripts/run_tests.sh test_F          # filtre sur le nom
+  scripts/run_tests.sh -v test_G       # avec stderr détaillé
+  ```
+  Ou individuellement :
   ```sh
   for f in scripts/tests/test_*.py; do python3 "$f"; done
   ```
