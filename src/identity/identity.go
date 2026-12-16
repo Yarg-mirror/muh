@@ -38,6 +38,10 @@ const (
 	SeedFormatVersion     = 1
 	MinPasswordIterations = 100000
 	MaxPasswordIterations = 2000000
+	saltSize              = 16
+	nonceSize             = 12
+	aesKeySize            = 32
+	gcmTagSize            = 16
 )
 
 // EncryptedSeed représente un seed chiffré au repos.
@@ -50,6 +54,32 @@ type EncryptedSeed struct {
 }
 
 // EncryptSeed chiffre un seed au repos avec PBKDF2 + AES-256-GCM.
+// randomBytes renvoie n octets aléatoires cryptographiques.
+func randomBytes(n int, label string) ([]byte, error) {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate %s: %w", label, err)
+	}
+	return buf, nil
+}
+
+// newAESGCM dérive la clé PBKDF2 et retourne l'AEAD AES-256-GCM.
+func newAESGCM(passphrase, salt []byte, iterations int) (cipher.AEAD, error) {
+	key, err := pbkdf2.Key(sha256.New, string(passphrase), salt, iterations, aesKeySize)
+	if err != nil {
+		return nil, fmt.Errorf("derive key: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("create aes block: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("create gcm: %w", err)
+	}
+	return gcm, nil
+}
+
 func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error) {
 	if iterations == 0 {
 		return EncryptedSeed{
@@ -63,32 +93,23 @@ func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error)
 	if iterations < MinPasswordIterations || iterations > MaxPasswordIterations {
 		return EncryptedSeed{}, fmt.Errorf("iterations must be between %d and %d", MinPasswordIterations, MaxPasswordIterations)
 	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return EncryptedSeed{}, fmt.Errorf("generate salt: %w", err)
-	}
-	nonce := make([]byte, 12)
-	if _, err := rand.Read(nonce); err != nil {
-		return EncryptedSeed{}, fmt.Errorf("generate nonce: %w", err)
-	}
-	dk, err := pbkdf2.Key(sha256.New, string(passphrase), salt, iterations, 32)
+	salt, err := randomBytes(saltSize, "salt")
 	if err != nil {
-		return EncryptedSeed{}, fmt.Errorf("derive key: %w", err)
+		return EncryptedSeed{}, err
 	}
-	block, err := aes.NewCipher(dk)
+	nonce, err := randomBytes(nonceSize, "nonce")
 	if err != nil {
-		return EncryptedSeed{}, fmt.Errorf("create cipher: %w", err)
+		return EncryptedSeed{}, err
 	}
-	aesgcm, err := cipher.NewGCM(block)
+	gcm, err := newAESGCM(passphrase, salt, iterations)
 	if err != nil {
-		return EncryptedSeed{}, fmt.Errorf("create gcm: %w", err)
+		return EncryptedSeed{}, err
 	}
-	ciphertext := aesgcm.Seal(nil, nonce, seed, nil)
 	return EncryptedSeed{
 		Version:    SeedFormatVersion,
 		Salt:       salt,
 		Nonce:      nonce,
-		Ciphertext: ciphertext,
+		Ciphertext: gcm.Seal(nil, nonce, seed, nil),
 		Iterations: iterations,
 	}, nil
 }
@@ -115,21 +136,12 @@ func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
 	if enc.Iterations == 0 {
 		return decryptPlainSeed(enc)
 	}
-	// iterations > 0 : vérifier les blobs et déchiffrer
-	if len(enc.Salt) != 16 || len(enc.Nonce) != 12 || len(enc.Ciphertext) < 16 {
-		return nil, fmt.Errorf("iterations>0 requires salt (16), nonce (12), and ciphertext with auth tag (>=16 bytes)")
+	if len(enc.Salt) != saltSize || len(enc.Nonce) != nonceSize || len(enc.Ciphertext) < gcmTagSize {
+		return nil, fmt.Errorf("iterations>0 requires salt (%d), nonce (%d), and ciphertext with auth tag (>=%d bytes)", saltSize, nonceSize, gcmTagSize)
 	}
-	key, err := pbkdf2.Key(sha256.New, string(passphrase), enc.Salt, enc.Iterations, 32)
+	gcm, err := newAESGCM(passphrase, enc.Salt, enc.Iterations)
 	if err != nil {
-		return nil, fmt.Errorf("derive key from passphrase: %w", err)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("create aes block: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("create gcm: %w", err)
+		return nil, err
 	}
 	plaintext, err := gcm.Open(nil, enc.Nonce, enc.Ciphertext, nil)
 	if err != nil {

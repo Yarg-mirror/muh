@@ -204,18 +204,31 @@ func (s *Service) createIdentityLocked(idStore IdentityStore, passphrase []byte,
 	if !noPassphrase && len(passphrase) == 0 {
 		return ErrEmptyPassphrase
 	}
+	id, row, err := newIdentityRow(passphrase, noPassphrase)
+	if err != nil {
+		return err
+	}
+	if err := idStore.UpsertIdentityRow(row); err != nil {
+		return fmt.Errorf("upsert identity row: %w", err)
+	}
+	s.activateIdentityLocked(id)
+	return nil
+}
+
+// newIdentityRow génère une identité neuve et la ligne chiffrée associée.
+func newIdentityRow(passphrase []byte, noPassphrase bool) (*identity.Identity,
+	store.IdentityRow, error) {
 	id, err := identity.Generate()
 	if err != nil {
-		return fmt.Errorf("generate identity: %w", err)
+		return nil, store.IdentityRow{}, fmt.Errorf("generate identity: %w", err)
 	}
-	seed := id.SeedBytes()
 	iterations := identity.PasswordIterations
 	if noPassphrase {
 		iterations = 0
 	}
-	enc, err := identity.EncryptSeed(seed, passphrase, iterations)
+	enc, err := identity.EncryptSeed(id.SeedBytes(), passphrase, iterations)
 	if err != nil {
-		return fmt.Errorf("encrypt seed: %w", err)
+		return nil, store.IdentityRow{}, fmt.Errorf("encrypt seed: %w", err)
 	}
 	row := store.IdentityRow{
 		Version:    enc.Version,
@@ -225,11 +238,7 @@ func (s *Service) createIdentityLocked(idStore IdentityStore, passphrase []byte,
 		Ciphertext: enc.Ciphertext,
 		Iterations: enc.Iterations,
 	}
-	if err := idStore.UpsertIdentityRow(row); err != nil {
-		return fmt.Errorf("upsert identity row: %w", err)
-	}
-	s.activateIdentityLocked(id)
-	return nil
+	return id, row, nil
 }
 
 func (s *Service) decryptAndActivateLocked(row store.IdentityRow, passphrase []byte) error {

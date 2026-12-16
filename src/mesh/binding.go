@@ -14,24 +14,30 @@ import (
 // handleUserBinding establishes or rotates a USER_BINDING
 // received from a given address. The binding is auto-carrier:
 // it does not require a prior HELLO handshake.
-func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, binding envelope.UserBinding) {
+// validateUserBinding vérifie la signature du binding et refuse les clés
+// égales à celles de ce nœud.
+func (s *Server) validateUserBinding(remote *net.UDPAddr, binding envelope.UserBinding) bool {
 	if !s.verifyUserBindingSignature(binding) {
 		log.Warn("invalid USER_BINDING signature", "remote", remote.String())
-		return
+		return false
 	}
-
-	ownTransportKey := s.OwnPublicKey()
-	if len(ownTransportKey) > 0 && ed25519.PublicKey(binding.TransportPub).Equal(ed25519.PublicKey(ownTransportKey)) {
+	ownTransport := s.OwnPublicKey()
+	if len(ownTransport) > 0 && ed25519.PublicKey(binding.TransportPub).Equal(ed25519.PublicKey(ownTransport)) {
 		log.Warn("binding transport key equals own transport key", "remote", remote.String())
-		return
+		return false
 	}
-
-	ownUserKey := s.UserPublicKey()
-	if ownUserKey != nil && ed25519.PublicKey(binding.UserPub).Equal(ownUserKey) {
+	ownUser := s.UserPublicKey()
+	if ownUser != nil && ed25519.PublicKey(binding.UserPub).Equal(ownUser) {
 		log.Warn("binding user key equals own user key", "remote", remote.String())
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, binding envelope.UserBinding) {
+	if !s.validateUserBinding(remote, binding) {
 		return
 	}
-
 	key := endpointKey(remote)
 
 	rotated, created, ok := s.applyUserBindingLocked(remote, key, binding)
@@ -62,28 +68,42 @@ func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
 		log.Warn("contradictory binding for existing peer", "remote", remote.String())
 		return false, false, false
 	}
-
-	if exists && knownPeer.pubKey != nil && !ed25519.PublicKey(binding.TransportPub).Equal(knownPeer.pubKey) {
-		rotated = true
-		s.unindexTransportFingerprintLocked(key, knownPeer)
-		knownPeer.pubKey = ed25519.PublicKey(binding.TransportPub)
-	}
-
 	if !exists && len(s.peers) >= maxPeers {
 		log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
 		return false, false, false
 	}
-	if !exists {
-		s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), remote.String(), ModeUnknown)
-		created = true
-	}
-
+	rotated = s.rotatePeerBindingLocked(key, knownPeer, exists, binding)
+	created = s.createPeerFromBindingLocked(remote, key, exists, binding)
 	peer := s.peers[key]
 	peer.userPubKey = ed25519.PublicKey(binding.UserPub)
 	s.demoteOtherUserBindingsLocked(key, peer)
 	s.indexUserFingerprintLocked(key, peer)
 	s.indexPeerLocked(key, peer)
 	return rotated, created, true
+}
+
+// rotatePeerBindingLocked remplace la clé transport d'un pair existant
+// quand le binding en annonce une nouvelle, et déindexe l'ancienne.
+func (s *Server) rotatePeerBindingLocked(key netip.AddrPort, knownPeer *peer,
+	exists bool, binding envelope.UserBinding) bool {
+	if !exists || knownPeer.pubKey == nil ||
+		ed25519.PublicKey(binding.TransportPub).Equal(knownPeer.pubKey) {
+		return false
+	}
+	s.unindexTransportFingerprintLocked(key, knownPeer)
+	knownPeer.pubKey = ed25519.PublicKey(binding.TransportPub)
+	return true
+}
+
+// createPeerFromBindingLocked crée l'entrée de pair si le binding arrive
+// d'une adresse encore inconnue.
+func (s *Server) createPeerFromBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
+	exists bool, binding envelope.UserBinding) bool {
+	if exists {
+		return false
+	}
+	s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), remote.String(), ModeUnknown)
+	return true
 }
 
 // demoteOtherUserBindingsLocked unbinds (mono-session) any other peer
