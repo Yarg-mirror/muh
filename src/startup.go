@@ -49,7 +49,7 @@ func initNodeServices(cfg config.Config) (*store.Store, *web.Broker, *identity.I
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	nodeIdentity, err := loadNodeIdentity(cfg.DBPath)
+	nodeIdentity, err := nodeTransportIdentity(cfg)
 	if err != nil {
 		broker.Close()
 		messageStore.Close()
@@ -95,19 +95,33 @@ func initStoreAndBroker(dbPath string) (*store.Store, *web.Broker, error) {
 
 // loadNodeIdentity loads the durable key pair beside the DB (binary dir
 // by default); an in-memory DB gets a fresh ephemeral identity.
+// Headless keeps a durable transport key; web modes use an ephemeral
+// transport identity (the durable user identity lives in the store).
 func loadNodeIdentity(dbPath string) (*identity.Identity, error) {
-	var nodeIdentity *identity.Identity
-	var err error
 	if dbPath == ":memory:" {
-		nodeIdentity, err = identity.Generate()
-	} else {
-		nodeIdentity, err = identity.LoadOrCreate(dbPath)
+		return ephemeralNodeIdentity()
 	}
-	if err != nil && dbPath == ":memory:" {
-		return nil, fmt.Errorf("generate node identity: %w", err)
-	}
+	nodeIdentity, err := identity.LoadOrCreate(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("load node identity: %w", err)
 	}
 	return nodeIdentity, nil
+}
+
+// ephemeralNodeIdentity generates a fresh mesh transport identity.
+func ephemeralNodeIdentity() (*identity.Identity, error) {
+	nodeIdentity, err := identity.Generate()
+	if err != nil {
+		return nil, fmt.Errorf("generate node identity: %w", err)
+	}
+	return nodeIdentity, nil
+}
+
+// nodeTransportIdentity returns the transport identity for cfg: headless
+// keeps a durable file key, web modes use an ephemeral identity.
+func nodeTransportIdentity(cfg config.Config) (*identity.Identity, error) {
+	if cfg.Mode == config.WebModeHeadless {
+		return loadNodeIdentity(cfg.DBPath)
+	}
+	return ephemeralNodeIdentity()
 }
