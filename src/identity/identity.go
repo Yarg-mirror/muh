@@ -82,22 +82,12 @@ func newAESGCM(passphrase, salt []byte, iterations int) (cipher.AEAD, error) {
 
 func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error) {
 	if iterations == 0 {
-		return EncryptedSeed{
-			Version:    SeedFormatVersion,
-			Salt:       []byte{},
-			Nonce:      []byte{},
-			Ciphertext: append([]byte(nil), seed...),
-			Iterations: 0,
-		}, nil
+		return plainSeedContainer(seed), nil
 	}
-	if iterations < MinPasswordIterations || iterations > MaxPasswordIterations {
-		return EncryptedSeed{}, fmt.Errorf("iterations must be between %d and %d", MinPasswordIterations, MaxPasswordIterations)
-	}
-	salt, err := randomBytes(saltSize, "salt")
-	if err != nil {
+	if err := validateIterations(iterations); err != nil {
 		return EncryptedSeed{}, err
 	}
-	nonce, err := randomBytes(nonceSize, "nonce")
+	salt, nonce, err := randomSaltNonce()
 	if err != nil {
 		return EncryptedSeed{}, err
 	}
@@ -106,12 +96,40 @@ func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error)
 		return EncryptedSeed{}, err
 	}
 	return EncryptedSeed{
-		Version:    SeedFormatVersion,
-		Salt:       salt,
-		Nonce:      nonce,
-		Ciphertext: gcm.Seal(nil, nonce, seed, nil),
-		Iterations: iterations,
+		Version: SeedFormatVersion, Salt: salt, Nonce: nonce,
+		Ciphertext: gcm.Seal(nil, nonce, seed, nil), Iterations: iterations,
 	}, nil
+}
+
+// randomSaltNonce tire un sel et un nonce aléatoires pour AES-GCM.
+func randomSaltNonce() ([]byte, []byte, error) {
+	salt, err := randomBytes(saltSize, "salt")
+	if err != nil {
+		return nil, nil, err
+	}
+	nonce, err := randomBytes(nonceSize, "nonce")
+	if err != nil {
+		return nil, nil, err
+	}
+	return salt, nonce, nil
+}
+
+// plainSeedContainer encadre un seed sans chiffrement (iterations=0).
+func plainSeedContainer(seed []byte) EncryptedSeed {
+	return EncryptedSeed{
+		Version:    SeedFormatVersion,
+		Salt:       []byte{},
+		Nonce:      []byte{},
+		Ciphertext: append([]byte(nil), seed...),
+		Iterations: 0,
+	}
+}
+
+func validateIterations(iterations int) error {
+	if iterations < MinPasswordIterations || iterations > MaxPasswordIterations {
+		return fmt.Errorf("iterations must be between %d and %d", MinPasswordIterations, MaxPasswordIterations)
+	}
+	return nil
 }
 
 // decryptPlainSeed valide et retourne le seed brut (iterations=0).
@@ -130,14 +148,11 @@ func decryptPlainSeed(enc EncryptedSeed) ([]byte, error) {
 
 // DecryptSeed déchiffre un seed chiffré au repos avec AES‑GCM.
 func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
-	if enc.Version != SeedFormatVersion {
-		return nil, fmt.Errorf("EncryptedSeed version must be %d, got %d", SeedFormatVersion, enc.Version)
+	if err := validateEncryptedSeed(enc); err != nil {
+		return nil, err
 	}
 	if enc.Iterations == 0 {
 		return decryptPlainSeed(enc)
-	}
-	if len(enc.Salt) != saltSize || len(enc.Nonce) != nonceSize || len(enc.Ciphertext) < gcmTagSize {
-		return nil, fmt.Errorf("iterations>0 requires salt (%d), nonce (%d), and ciphertext with auth tag (>=%d bytes)", saltSize, nonceSize, gcmTagSize)
 	}
 	gcm, err := newAESGCM(passphrase, enc.Salt, enc.Iterations)
 	if err != nil {
@@ -149,6 +164,20 @@ func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
 		return nil, ErrWrongPassphrase
 	}
 	return plaintext, nil
+}
+
+// validateEncryptedSeed vérifie la version et la forme des blobs.
+func validateEncryptedSeed(enc EncryptedSeed) error {
+	if enc.Version != SeedFormatVersion {
+		return fmt.Errorf("EncryptedSeed version must be %d, got %d", SeedFormatVersion, enc.Version)
+	}
+	if enc.Iterations == 0 {
+		return nil
+	}
+	if len(enc.Salt) != saltSize || len(enc.Nonce) != nonceSize || len(enc.Ciphertext) < gcmTagSize {
+		return fmt.Errorf("iterations>0 requires salt (%d), nonce (%d), and ciphertext with auth tag (>=%d bytes)", saltSize, nonceSize, gcmTagSize)
+	}
+	return nil
 }
 
 // Identity est une paire de clés Ed25519. La clé privée ne quitte

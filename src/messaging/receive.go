@@ -12,16 +12,7 @@ import (
 )
 
 func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte, ctx mesh.DispatchContext) {
-	if s.IsLocked() {
-		// Locked node: refuse the message so the sender keeps it pending
-		// (retryable, never terminal failed).
-		s.mesh.SendReject(remote, envelope.RejectUserUnauthenticated)
-		return
-	}
-	if !s.hasStore() {
-		// No storage: the message cannot be kept, so it is refused
-		// explicitly instead of being acknowledged and lost.
-		s.mesh.SendReject(remote, envelope.RejectUnknownSender)
+	if !s.messageReceptionAllowed(remote) {
 		return
 	}
 	limbo, admitted, senderID, recipientID := s.admitIncomingSender(remote, env)
@@ -33,6 +24,20 @@ func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []
 		return
 	}
 	s.markDelivered(env.Checksum.Hex())
+}
+
+// messageReceptionAllowed refuse explicitement un MSG quand le nœud est
+// verrouillé (RejectUserUnauthenticated) ou sans store (RejectUnknownSender).
+func (s *Service) messageReceptionAllowed(remote *net.UDPAddr) bool {
+	if s.IsLocked() {
+		s.mesh.SendReject(remote, envelope.RejectUserUnauthenticated)
+		return false
+	}
+	if !s.hasStore() {
+		s.mesh.SendReject(remote, envelope.RejectUnknownSender)
+		return false
+	}
+	return true
 }
 
 func (s *Service) handleMsgAck(env *envelope.Envelope) {

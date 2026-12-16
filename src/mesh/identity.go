@@ -43,14 +43,7 @@ func (s *Server) sendUserBinding(remote *net.UDPAddr, userID *identity.Identity)
 	if userID == nil || s.identity == nil {
 		return false
 	}
-	transportPub := s.identity.PublicKey()
-	userPub := userID.PublicKey()
-	userSig := userID.Sign(envelope.UserBindingMessage(userPub, transportPub))
-	payload, err := envelope.EncodeUserBinding(envelope.UserBinding{
-		UserPub:      userPub,
-		TransportPub: transportPub,
-		UserSig:      userSig,
-	})
+	payload, err := encodeUserBindingPayload(userID, s.identity)
 	if err != nil {
 		log.Warn("USER_BINDING encode failed", "error", err)
 		return false
@@ -60,6 +53,17 @@ func (s *Server) sendUserBinding(remote *net.UDPAddr, userID *identity.Identity)
 		return false
 	}
 	return true
+}
+
+// encodeUserBindingPayload signe et encode le binding (
+// transport=identité éphémère, user=identité utilisateur).
+func encodeUserBindingPayload(userID, transport *identity.Identity) ([]byte, error) {
+	transportPub := transport.PublicKey()
+	userPub := userID.PublicKey()
+	userSig := userID.Sign(envelope.UserBindingMessage(userPub, transportPub))
+	return envelope.EncodeUserBinding(envelope.UserBinding{
+		UserPub: userPub, TransportPub: transportPub, UserSig: userSig,
+	})
 }
 
 // userIdentityOrNil returns the current user identity (lock-protected).

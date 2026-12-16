@@ -149,19 +149,10 @@ func (s *Service) UserPublicKey() ed25519.PublicKey {
 func (s *Service) Unlock(passphrase []byte, noPassphrase bool) error {
 	s.userMu.Lock()
 	defer s.userMu.Unlock()
-	if !s.lockedMode || s.userIdentity != nil {
-		return ErrInvalidContactState
+	if err := s.checkUnlockPreconditionsLocked(); err != nil {
+		return err
 	}
-	now := time.Now()
-	if !s.lastAttempt.IsZero() && now.Sub(s.lastAttempt) < unlockMinDelay {
-		return ErrUnlockTooSoon
-	}
-	s.lastAttempt = now
-
 	idStore := s.identityStore
-	if idStore == nil {
-		return ErrNoIdentity
-	}
 	row, found, err := idStore.GetIdentityRow()
 	if err != nil {
 		return fmt.Errorf("get identity row: %w", err)
@@ -175,22 +166,40 @@ func (s *Service) Unlock(passphrase []byte, noPassphrase bool) error {
 	return s.decryptAndActivateLocked(row, passphrase)
 }
 
+// checkUnlockPreconditionsLocked vérifie l'état verrouillé, le délai
+// anti-rejeu et la présence d'un store identité.
+func (s *Service) checkUnlockPreconditionsLocked() error {
+	if !s.lockedMode || s.userIdentity != nil {
+		return ErrInvalidContactState
+	}
+	now := time.Now()
+	if !s.lastAttempt.IsZero() && now.Sub(s.lastAttempt) < unlockMinDelay {
+		return ErrUnlockTooSoon
+	}
+	s.lastAttempt = now
+	if s.identityStore == nil {
+		return ErrNoIdentity
+	}
+	return nil
+}
+
 // AutoUnlock déverrouille automatiquement une ligne existante
 // iterations == 0 (opt-in sans passphrase). Ne crée rien.
 func (s *Service) AutoUnlock() error {
 	s.userMu.Lock()
 	defer s.userMu.Unlock()
-	if !s.lockedMode {
+	if !s.lockedMode || s.userIdentity != nil {
 		return ErrInvalidContactState
 	}
-	if s.userIdentity != nil {
-		return ErrInvalidContactState
-	}
-	idStore := s.identityStore
-	if idStore == nil {
+	return s.autoUnlockLocked()
+}
+
+// autoUnlockLocked active l'identité stockée iterations==0 sans rien créer.
+func (s *Service) autoUnlockLocked() error {
+	if s.identityStore == nil {
 		return ErrNoIdentity
 	}
-	row, found, err := idStore.GetIdentityRow()
+	row, found, err := s.identityStore.GetIdentityRow()
 	if err != nil {
 		return fmt.Errorf("get identity row: %w", err)
 	}
@@ -230,7 +239,12 @@ func newIdentityRow(passphrase []byte, noPassphrase bool) (*identity.Identity,
 	if err != nil {
 		return nil, store.IdentityRow{}, fmt.Errorf("encrypt seed: %w", err)
 	}
-	row := store.IdentityRow{
+	return id, identityRowFromEncrypted(id, enc), nil
+}
+
+// identityRowFromEncrypted construit la ligne store depuis le chiffré.
+func identityRowFromEncrypted(id *identity.Identity, enc identity.EncryptedSeed) store.IdentityRow {
+	return store.IdentityRow{
 		Version:    enc.Version,
 		Pubkey:     id.PublicKey(),
 		Salt:       enc.Salt,
@@ -238,7 +252,6 @@ func newIdentityRow(passphrase []byte, noPassphrase bool) (*identity.Identity,
 		Ciphertext: enc.Ciphertext,
 		Iterations: enc.Iterations,
 	}
-	return id, row, nil
 }
 
 func (s *Service) decryptAndActivateLocked(row store.IdentityRow, passphrase []byte) error {

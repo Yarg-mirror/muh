@@ -246,14 +246,19 @@ func toFileConfig(cfg Config, exeDir executableDirectory) fileConfig {
 		UPnPEnabled:      &cfg.UPnPEnabled,
 		UPnPExternalPort: &cfg.UPnPExternalPort,
 	}
-	if cfg.DBPath != "" &&
-		cfg.DBPath != defaultDBPath(cfg.Port, exeDir) {
+	overlayFilePathFields(&fileCfg, cfg, exeDir)
+	return fileCfg
+}
+
+// overlayFilePathFields renseigne les chemins seulement s'ils diffèrent
+// des défauts (BasePath n'est écrit que s'il est non standard).
+func overlayFilePathFields(fileCfg *fileConfig, cfg Config, exeDir executableDirectory) {
+	if cfg.DBPath != "" && cfg.DBPath != defaultDBPath(cfg.Port, exeDir) {
 		fileCfg.DBPath = &cfg.DBPath
 	}
 	if cfg.IdentityFile != "" {
 		fileCfg.IdentityFile = &cfg.IdentityFile
 	}
-	return fileCfg
 }
 
 func marshalFileConfig(cfg Config, exeDir executableDirectory) ([]byte, error) {

@@ -48,11 +48,15 @@ func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, 
 	if rotated || created {
 		s.sendHello(remote, envelope.HELLO_ACK)
 	}
-	// Toute liaison valide réveille le messaging : rejeu des messages en
-	// attente et des échecs rejouables vers ce fingerprint utilisateur
-	// (cas d'un nœud qui se déverrouille après un redémarrage).
+	s.notifyPeerBound(remote, binding.UserPub)
+}
+
+// notifyPeerBound réveille le messaging : rejeu des messages en attente
+// et des échecs rejouables vers ce fingerprint utilisateur (nœud qui se
+// déverrouille après un redémarrage).
+func (s *Server) notifyPeerBound(remote *net.UDPAddr, userPub ed25519.PublicKey) {
 	if s.hooks.OnPeerBound != nil {
-		s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
+		s.hooks.OnPeerBound(remote, FingerprintHex(userPub))
 	}
 }
 
@@ -64,12 +68,7 @@ func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
 	defer s.mu.Unlock()
 
 	knownPeer, exists := s.peers[key]
-	if exists && knownPeer.userPubKey != nil && !ed25519.PublicKey(binding.UserPub).Equal(knownPeer.userPubKey) {
-		log.Warn("contradictory binding for existing peer", "remote", remote.String())
-		return false, false, false
-	}
-	if !exists && len(s.peers) >= maxPeers {
-		log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
+	if !s.bindingAdmissibleLocked(remote, knownPeer, exists, binding) {
 		return false, false, false
 	}
 	rotated = s.rotatePeerBindingLocked(key, knownPeer, exists, binding)
@@ -80,6 +79,22 @@ func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
 	s.indexUserFingerprintLocked(key, peer)
 	s.indexPeerLocked(key, peer)
 	return rotated, created, true
+}
+
+// bindingAdmissibleLocked refuse un binding contradictoire ou un pair
+// quand les slots sont pleins. Caller must hold s.mu.
+func (s *Server) bindingAdmissibleLocked(remote *net.UDPAddr, knownPeer *peer,
+	exists bool, binding envelope.UserBinding) bool {
+	if exists && knownPeer.userPubKey != nil &&
+		!ed25519.PublicKey(binding.UserPub).Equal(knownPeer.userPubKey) {
+		log.Warn("contradictory binding for existing peer", "remote", remote.String())
+		return false
+	}
+	if !exists && len(s.peers) >= maxPeers {
+		log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
+		return false
+	}
+	return true
 }
 
 // rotatePeerBindingLocked remplace la clé transport d'un pair existant

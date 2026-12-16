@@ -394,23 +394,28 @@ func (s *Service) resendPending(remote *net.UDPAddr, name, fingerprint string) {
 	if s.IsLocked() || !s.hasStore() || fingerprint == "" {
 		return
 	}
+	if !s.resendContactAccepted(fingerprint) {
+		return
+	}
 	pending, err := s.store.Pending(fingerprint)
 	if err != nil {
 		log.Error("failed to list pending messages", "remote", remote.String(),
 			"error", err)
 		return
 	}
-	if !s.resendContactAccepted(fingerprint) {
-		return
-	}
 	if err := s.emissionGate(fingerprint); err != nil {
 		s.failMessages(pending)
 		return
 	}
+	s.replayPendingList(remote, pending)
+	s.reviveFailed(remote, fingerprint)
+}
+
+// replayPendingList renvoie une à une les enveloppes en attente.
+func (s *Service) replayPendingList(remote *net.UDPAddr, pending []store.Message) {
 	for _, message := range pending {
 		s.resendOne(remote, message)
 	}
-	s.reviveFailed(remote, fingerprint)
 }
 
 // resendContactAccepted reports whether replays toward fingerprint are

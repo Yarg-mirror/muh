@@ -106,20 +106,29 @@ func registerStaticRoutes(mux *http.ServeMux, name string) {
 		js:        inject(uchatJSRaw, ""),
 		chatJS:    inject(chatJSRaw, ""),
 	}
-	mux.HandleFunc("/", files.serveIndex)
-	mux.HandleFunc("/uchat.css", serveCSS)
-	mux.HandleFunc("/uchat.js", files.serveJS)
-	mux.HandleFunc("/chat.js", files.serveChatJS)
-	mux.HandleFunc("/logs.js", serveLogsJS)
-	mux.HandleFunc("/peers.js", servePeersJS)
-	mux.HandleFunc("/i18n.js", serveI18n)
-	mux.HandleFunc("/logs.html", serveLogs)
-	mux.HandleFunc("/docs.html", files.serveDocs)
-	mux.HandleFunc("/peers.html", servePeers)
-	mux.HandleFunc("/contacts.html", serveContacts)
-	mux.HandleFunc("/contacts.js", serveContactsJS)
-	mux.HandleFunc("/unlock.html", serveUnlock)
-	mux.HandleFunc("/unlock.js", serveUnlockJS)
+	for path, handler := range files.routeTable() {
+		mux.HandleFunc(path, handler)
+	}
+}
+
+// routeTable maps each static path to its handler.
+func (f staticFiles) routeTable() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"/":              f.serveIndex,
+		"/uchat.css":     serveCSS,
+		"/uchat.js":      f.serveJS,
+		"/chat.js":       f.serveChatJS,
+		"/logs.js":       serveLogsJS,
+		"/peers.js":      servePeersJS,
+		"/i18n.js":       serveI18n,
+		"/logs.html":     serveLogs,
+		"/docs.html":     f.serveDocs,
+		"/peers.html":    servePeers,
+		"/contacts.html": serveContacts,
+		"/contacts.js":   serveContactsJS,
+		"/unlock.html":   serveUnlock,
+		"/unlock.js":     serveUnlockJS,
+	}
 }
 
 // serveBytes serves embedded assets uncached (no-cache): tests always see

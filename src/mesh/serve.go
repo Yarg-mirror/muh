@@ -66,12 +66,8 @@ type decodedBodies struct {
 
 func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedBodies, bool) {
 	var bodies decodedBodies
-	hello, helloOK := decodeRemoteHelloBody(remote, env)
-	if !helloOK {
+	if !decodeHelloInto(remote, env, &bodies) {
 		return bodies, false
-	}
-	if isHelloType(env.Type) {
-		bodies.hello = &hello
 	}
 	binding, ok := decodeOptionalBinding(remote, env)
 	if !ok {
@@ -86,6 +82,19 @@ func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedB
 		bodies.goodbyeAt = goodbyeAt
 	}
 	return bodies, true
+}
+
+// decodeHelloInto décode le corps HELLO/HELLO_ACK quand l'enveloppe en
+// est un, et l'attache aux bodies.
+func decodeHelloInto(remote *net.UDPAddr, env *envelope.Envelope, bodies *decodedBodies) bool {
+	hello, ok := decodeRemoteHelloBody(remote, env)
+	if !ok {
+		return false
+	}
+	if isHelloType(env.Type) {
+		bodies.hello = &hello
+	}
+	return true
 }
 
 // decodeOptionalBinding decodes a USER_BINDING payload when the envelope

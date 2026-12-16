@@ -103,7 +103,7 @@ func lockedHandler(next http.Handler, unlocker Unlocker) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		if isUnlockPageRequest(r) {
 			serveUnlock(w, r)
 			return
 		}
@@ -111,14 +111,24 @@ func lockedHandler(next http.Handler, unlocker Unlocker) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte(`{"error":"locked"}`))
-			return
-		}
-		http.Error(w, "locked", http.StatusServiceUnavailable)
+		writeLocked(w, r)
 	})
+}
+
+// isUnlockPageRequest reports a GET or HEAD on the unlock page path.
+func isUnlockPageRequest(r *http.Request) bool {
+	return r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+}
+
+// writeLocked answers a locked request: 503 JSON for the API, text else.
+func writeLocked(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`{"error":"locked"}`))
+		return
+	}
+	http.Error(w, "locked", http.StatusServiceUnavailable)
 }
 
 // isLockedExempt reports whether path is served while the node is locked.

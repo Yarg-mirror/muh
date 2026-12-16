@@ -178,21 +178,9 @@ func (s *Server) SendReject(remote *net.UDPAddr, reason uint8) {
 
 // sendHello sends a HELLO or HELLO_ACK envelope to a remote peer.
 func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error {
-	var pubKey []byte
-	if s.identity != nil {
-		pubKey = s.identity.PublicKey()
-	}
-	observed := ""
-	if typ == envelope.HELLO_ACK && pubKey != nil {
-		observed = observedText(remote)
-	}
-	candidates := envelope.FitLanCandidates(observed, s.ownLanCandidates())
-	if pubKey == nil {
-		candidates = nil
-	}
-	payload, err := envelope.EncodeHelloObserved(s.mode, s.Name(), s.advertisedPeerCount(remote), pubKey, observed, candidates)
+	payload, err := s.helloPayload(remote, typ)
 	if err != nil {
-		return fmt.Errorf("encode HELLO payload: %w", err)
+		return err
 	}
 	if err := s.sendPayload(remote, typ, payload); err != nil {
 		return err
@@ -201,4 +189,31 @@ func (s *Server) sendHello(remote *net.UDPAddr, typ envelope.EnvelopeType) error
 	// le pair rejette le HELLO par TOFU et le binding reste indispensable.
 	s.SendUserBindingTo(remote)
 	return nil
+}
+
+// helloPayload assemble le payload HELLO observé (endpoint vu + candidats).
+func (s *Server) helloPayload(remote *net.UDPAddr, typ envelope.EnvelopeType) ([]byte, error) {
+	var pubKey []byte
+	if s.identity != nil {
+		pubKey = s.identity.PublicKey()
+	}
+	observed := ""
+	if typ == envelope.HELLO_ACK && pubKey != nil {
+		observed = observedText(remote)
+	}
+	candidates := s.helloCandidates(observed, pubKey)
+	payload, err := envelope.EncodeHelloObserved(s.mode, s.Name(), s.advertisedPeerCount(remote), pubKey, observed, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("encode HELLO payload: %w", err)
+	}
+	return payload, nil
+}
+
+// helloCandidates retourne les candidats LAN bornés à l'observed, vide
+// sans clé publique.
+func (s *Server) helloCandidates(observed string, pubKey []byte) []netip.AddrPort {
+	if pubKey == nil {
+		return nil
+	}
+	return envelope.FitLanCandidates(observed, s.ownLanCandidates())
 }

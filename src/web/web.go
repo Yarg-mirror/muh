@@ -96,25 +96,26 @@ type contactRequest struct {
 
 func buildHandler(sender Sender, contactManager ContactManager, renamer NodeRenamer, messages MessageLister, contacts ContactStore, peers PeerManager, logs LogSource, broker *Broker, name string, apiOnly bool, unlocker Unlocker) http.Handler {
 	mux := http.NewServeMux()
-
 	registerStaticRoutes(mux, name)
-	registerAPIRoutes(mux, apiHandler{
-		sender:         sender,
-		messages:       messages,
-		contacts:       contacts,
-		peers:          peers,
-		logs:           logs,
-		broker:         broker,
-		contactManager: contactManager,
-		renamer:        renamer,
-		unlocker:       unlocker,
-	})
-
+	registerAPIRoutes(mux, newAPIHandler(sender, contactManager, renamer,
+		messages, contacts, peers, logs, broker, unlocker))
 	handler := wrapAPIMux(mux, apiOnly)
 	if unlocker != nil {
 		handler = lockedHandler(handler, unlocker)
 	}
 	return withSecurityHeaders(handler)
+}
+
+// newAPIHandler assemble l'apiHandler depuis les dépendances web.
+func newAPIHandler(sender Sender, contactManager ContactManager,
+	renamer NodeRenamer, messages MessageLister, contacts ContactStore,
+	peers PeerManager, logs LogSource, broker *Broker, unlocker Unlocker,
+) apiHandler {
+	return apiHandler{
+		sender: sender, messages: messages, contacts: contacts, peers: peers,
+		logs: logs, broker: broker, contactManager: contactManager,
+		renamer: renamer, unlocker: unlocker,
+	}
 }
 
 func wrapAPIMux(mux *http.ServeMux, apiOnly bool) http.Handler {

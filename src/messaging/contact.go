@@ -232,16 +232,22 @@ func (s *Service) maybeOfferContact(remote *net.UDPAddr) {
 	if !stored {
 		return
 	}
-	settled, err := s.settleUndeliverableOffer(contact, remote, true)
-	if err != nil {
-		log.Error("contact drop failed", "id", contact.ID, "error", err)
-	}
-	if settled || err != nil {
+	if s.offerSettled(contact, remote) {
 		return
 	}
 	if pendingOfferState(contact.State) {
 		s.sendOfferLogged(contact, remote)
 	}
+}
+
+// offerSettled tente de solder une offre indélivrable et retourne true
+// si le contact ne doit plus être offert.
+func (s *Service) offerSettled(contact store.Contact, remote *net.UDPAddr) bool {
+	settled, err := s.settleUndeliverableOffer(contact, remote, true)
+	if err != nil {
+		log.Error("contact drop failed", "id", contact.ID, "error", err)
+	}
+	return settled || err != nil
 }
 
 func (s *Service) sendOfferLocked(contact store.Contact, remote *net.UDPAddr, force bool) error {

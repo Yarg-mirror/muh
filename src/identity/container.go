@@ -76,23 +76,35 @@ func decodeEncryptedSeedFile(raw []byte) (EncryptedSeed, error) {
 	if len(raw) < seedFileHeaderSize {
 		return EncryptedSeed{}, fmt.Errorf("encrypted seed file too short")
 	}
-	enc := EncryptedSeed{Version: int(raw[0])}
-	enc.Iterations = int(binary.BigEndian.Uint32(raw[1:5]))
-	offset := 5
-	var err error
-	if enc.Salt, offset, err = readField(raw, offset); err != nil {
-		return EncryptedSeed{}, err
-	}
-	if enc.Nonce, offset, err = readField(raw, offset); err != nil {
-		return EncryptedSeed{}, err
-	}
-	if enc.Ciphertext, offset, err = readField(raw, offset); err != nil {
+	fields, offset, err := readSeedFileFields(raw)
+	if err != nil {
 		return EncryptedSeed{}, err
 	}
 	if offset != len(raw) {
 		return EncryptedSeed{}, fmt.Errorf("encrypted seed file has trailing bytes")
 	}
-	return enc, nil
+	return EncryptedSeed{
+		Version:    int(raw[0]),
+		Iterations: int(binary.BigEndian.Uint32(raw[1:5])),
+		Salt:       fields[0],
+		Nonce:      fields[1],
+		Ciphertext: fields[2],
+	}, nil
+}
+
+// readSeedFileFields lit salt, nonce et ciphertext depuis raw à partir
+// de l'offset 5, retournant les trois champs et la nouvelle offset.
+func readSeedFileFields(raw []byte) ([3][]byte, int, error) {
+	var fields [3][]byte
+	offset := 5
+	var err error
+	for idx := range fields {
+		fields[idx], offset, err = readField(raw, offset)
+		if err != nil {
+			return fields, offset, err
+		}
+	}
+	return fields, offset, nil
 }
 
 func readField(raw []byte, offset int) ([]byte, int, error) {

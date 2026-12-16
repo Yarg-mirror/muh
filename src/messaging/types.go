@@ -145,7 +145,18 @@ type Service struct {
 // a contact store (partial wiring, tests only) disables the contact
 // gate on emission and admission, mirroring the pre-split behavior.
 func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
-	service := &Service{
+	service := newServiceStruct(meshSrv, messages, contacts)
+	if idStore, ok := messages.(IdentityStore); ok {
+		service.identityStore = idStore
+	}
+	service.seedSeqs(messages, meshSrv.OwnFingerprint())
+	service.installMeshHooks(meshSrv)
+	return service
+}
+
+// newServiceStruct initialise les champs et maps d'un Service.
+func newServiceStruct(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
+	return &Service{
 		mesh:          meshSrv,
 		store:         messages,
 		contacts:      contacts,
@@ -155,18 +166,17 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		retries:       make(map[string]*retryEntry),
 		seqs:          make(map[string]uint64),
 	}
-	if idStore, ok := messages.(IdentityStore); ok {
-		service.identityStore = idStore
-	}
-	service.seedSeqs(messages, meshSrv.OwnFingerprint())
+}
+
+// installMeshHooks branche les callbacks du mesh vers ce service.
+func (s *Service) installMeshHooks(meshSrv *mesh.Server) {
 	meshSrv.SetHooks(mesh.Hooks{
-		OnPeerLearned: service.peerLearned,
-		OnTick:        service.retryDue,
-		OnMessage:     service.dispatch,
-		OnReject:      service.peerRejected,
-		OnPeerBound:   service.peerBound,
+		OnPeerLearned: s.peerLearned,
+		OnTick:        s.retryDue,
+		OnMessage:     s.dispatch,
+		OnReject:      s.peerRejected,
+		OnPeerBound:   s.peerBound,
 	})
-	return service
 }
 
 // dispatch routes a messaging envelope delivered by the mesh.
@@ -243,6 +253,11 @@ func (s *Service) persistLearnedName(remote *net.UDPAddr, name, fingerprint stri
 	if !found || contact.Name == name {
 		return
 	}
+	s.writeLearnedName(fingerprint, contact, name)
+}
+
+// writeLearnedName met à jour le nom du contact appris par HELLO.
+func (s *Service) writeLearnedName(fingerprint string, contact store.Contact, name string) {
 	contact.Name = name
 	if _, err := s.contacts.UpdateContact(contact); err != nil {
 		log.Error("persist learned contact name failed",
