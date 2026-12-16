@@ -93,6 +93,46 @@ func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error)
 	}, nil
 }
 
+// DecryptSeed déchiffre un seed chiffré au repos avec AES‑GCM.
+func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
+	if enc.Version != SeedFormatVersion {
+		return nil, fmt.Errorf("EncryptedSeed version must be %d, got %d", SeedFormatVersion, enc.Version)
+	}
+	if enc.Iterations == 0 {
+		if len(enc.Ciphertext) != ed25519.SeedSize {
+			return nil, fmt.Errorf("iterations=0 requires ciphertext equal to raw seed (%d bytes), got %d", ed25519.SeedSize, len(enc.Ciphertext))
+		}
+		if len(enc.Salt) != 0 {
+			return nil, fmt.Errorf("iterations=0 requires empty salt, got %d bytes", len(enc.Salt))
+		}
+		if len(enc.Nonce) != 0 {
+			return nil, fmt.Errorf("iterations=0 requires empty nonce, got %d bytes", len(enc.Nonce))
+		}
+		return append([]byte(nil), enc.Ciphertext...), nil // copy, never internal slice
+	}
+	// iterations > 0 : vérifier les blobs et déchiffrer
+	if len(enc.Salt) != 16 || len(enc.Nonce) != 12 || len(enc.Ciphertext) < 16 {
+		return nil, fmt.Errorf("iterations>0 requires salt (16), nonce (12), and ciphertext with auth tag (>=16 bytes)")
+	}
+	key, err := pbkdf2.Key(sha256.New, string(passphrase), enc.Salt, enc.Iterations, 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive key from passphrase: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("create aes block: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("create gcm: %w", err)
+	}
+	plaintext, err := gcm.Open(nil, enc.Nonce, enc.Ciphertext, nil)
+	if err != nil {
+		return nil, fmt.Errorf("open gcm: %w", err)
+	}
+	return plaintext, nil
+}
+
 // Identity est une paire de clés Ed25519. La clé privée ne quitte
 // jamais le package ; la clé publique est toujours dérivée de la
 // privée, jamais stockée séparément.
