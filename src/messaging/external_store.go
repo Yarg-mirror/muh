@@ -29,15 +29,20 @@ func newExternalIdentityStore(db IdentityStore, filePath string) IdentityStore {
 
 // GetIdentityRow returns the database row when present, else the
 // external file (converted to a row), else found=false.
+func (s *externalIdentityStore) dbRow() (store.IdentityRow, bool, error) {
+	if s.db == nil {
+		return store.IdentityRow{}, false, nil
+	}
+	return s.db.GetIdentityRow()
+}
+
 func (s *externalIdentityStore) GetIdentityRow() (store.IdentityRow, bool, error) {
-	if s.db != nil {
-		row, found, err := s.db.GetIdentityRow()
-		if err != nil {
-			return store.IdentityRow{}, false, err
-		}
-		if found {
-			return row, true, nil
-		}
+	row, found, err := s.dbRow()
+	if err != nil {
+		return store.IdentityRow{}, false, err
+	}
+	if found {
+		return row, true, nil
 	}
 	enc, err := identity.LoadEncryptedSeedFile(s.filePath)
 	if errors.Is(err, os.ErrNotExist) {

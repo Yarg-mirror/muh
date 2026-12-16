@@ -26,6 +26,26 @@ var ErrUnlockTooSoon = errors.New("unlock attempt too soon")
 // fatalExit est remplacé dans les tests pour éviter os.Exit.
 var fatalExit = func(code int) { os.Exit(code) }
 
+// ensureSeed returns seed, or the plain decrypted seed from the row when
+// seed is nil (iterations==0 auto-unlock path).
+func ensureSeed(row store.IdentityRow, seed []byte) ([]byte, error) {
+	if seed != nil {
+		return seed, nil
+	}
+	return identity.DecryptSeed(encryptedSeedFromRow(row), nil)
+}
+
+// encryptedSeedFromRow converts a stored row to the decrypt input.
+func encryptedSeedFromRow(row store.IdentityRow) identity.EncryptedSeed {
+	return identity.EncryptedSeed{
+		Version:    row.Version,
+		Salt:       row.Salt,
+		Nonce:      row.Nonce,
+		Ciphertext: row.Ciphertext,
+		Iterations: row.Iterations,
+	}
+}
+
 // ErrEmptyPassphrase est retournée pour une passphrase vide sans
 // l'option explicite noPassphrase.
 var ErrEmptyPassphrase = errors.New("empty passphrase")
@@ -222,28 +242,25 @@ func (s *Service) decryptAndActivateLocked(row store.IdentityRow, passphrase []b
 	}
 	seed, err := identity.DecryptSeed(enc, passphrase)
 	if err != nil {
-		if errors.Is(err, identity.ErrWrongPassphrase) {
-			return s.handleWrongPassphraseLocked()
-		}
-		return err
+		return s.decryptErrorLocked(err)
 	}
 	return s.activateFromRowLocked(row, seed)
 }
 
+// decryptErrorLocked maps a DecryptSeed error: wrong passphrase is counted
+// and may terminate the process, any other error is returned as is.
+func (s *Service) decryptErrorLocked(err error) error {
+	if errors.Is(err, identity.ErrWrongPassphrase) {
+		return s.handleWrongPassphraseLocked()
+	}
+	return err
+}
+
 func (s *Service) activateFromRowLocked(row store.IdentityRow, seed []byte) error {
-	if seed == nil {
-		enc := identity.EncryptedSeed{
-			Version:    row.Version,
-			Salt:       row.Salt,
-			Nonce:      row.Nonce,
-			Ciphertext: row.Ciphertext,
-			Iterations: row.Iterations,
-		}
-		plain, err := identity.DecryptSeed(enc, nil)
-		if err != nil {
-			return err
-		}
-		seed = plain
+	var err error
+	seed, err = ensureSeed(row, seed)
+	if err != nil {
+		return err
 	}
 	id, err := identity.FromSeed(seed)
 	if err != nil {
@@ -294,11 +311,8 @@ func (s *Service) handleWrongPassphraseLocked() error {
 // identité émettrice : l'identité utilisateur déverrouillée si présente,
 // sinon le fingerprint transport du mesh (headless/legacy).
 func (s *Service) ownSenderFingerprint() (identity.Fingerprint, bool) {
-	if userFP := s.UserFingerprint(); userFP != "" {
-		fp, err := identity.ParseFingerprintHex(userFP)
-		if err == nil {
-			return fp, true
-		}
+	if fp, ok := boundFingerprint(s.UserFingerprint()); ok {
+		return fp, true
 	}
 	return ownFingerprintBytes(s.mesh.OwnPublicKey())
 }

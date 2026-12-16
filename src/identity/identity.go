@@ -93,22 +93,27 @@ func EncryptSeed(seed, passphrase []byte, iterations int) (EncryptedSeed, error)
 	}, nil
 }
 
+// decryptPlainSeed valide et retourne le seed brut (iterations=0).
+func decryptPlainSeed(enc EncryptedSeed) ([]byte, error) {
+	if len(enc.Ciphertext) != ed25519.SeedSize {
+		return nil, fmt.Errorf("iterations=0 requires ciphertext equal to raw seed (%d bytes), got %d", ed25519.SeedSize, len(enc.Ciphertext))
+	}
+	if len(enc.Salt) != 0 {
+		return nil, fmt.Errorf("iterations=0 requires empty salt, got %d bytes", len(enc.Salt))
+	}
+	if len(enc.Nonce) != 0 {
+		return nil, fmt.Errorf("iterations=0 requires empty nonce, got %d bytes", len(enc.Nonce))
+	}
+	return append([]byte(nil), enc.Ciphertext...), nil // copy, never internal slice
+}
+
 // DecryptSeed déchiffre un seed chiffré au repos avec AES‑GCM.
 func DecryptSeed(enc EncryptedSeed, passphrase []byte) ([]byte, error) {
 	if enc.Version != SeedFormatVersion {
 		return nil, fmt.Errorf("EncryptedSeed version must be %d, got %d", SeedFormatVersion, enc.Version)
 	}
 	if enc.Iterations == 0 {
-		if len(enc.Ciphertext) != ed25519.SeedSize {
-			return nil, fmt.Errorf("iterations=0 requires ciphertext equal to raw seed (%d bytes), got %d", ed25519.SeedSize, len(enc.Ciphertext))
-		}
-		if len(enc.Salt) != 0 {
-			return nil, fmt.Errorf("iterations=0 requires empty salt, got %d bytes", len(enc.Salt))
-		}
-		if len(enc.Nonce) != 0 {
-			return nil, fmt.Errorf("iterations=0 requires empty nonce, got %d bytes", len(enc.Nonce))
-		}
-		return append([]byte(nil), enc.Ciphertext...), nil // copy, never internal slice
+		return decryptPlainSeed(enc)
 	}
 	// iterations > 0 : vérifier les blobs et déchiffrer
 	if len(enc.Salt) != 16 || len(enc.Nonce) != 12 || len(enc.Ciphertext) < 16 {

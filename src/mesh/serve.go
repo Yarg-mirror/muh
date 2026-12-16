@@ -73,14 +73,11 @@ func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedB
 	if isHelloType(env.Type) {
 		bodies.hello = &hello
 	}
-	if env.Type == envelope.USER_BINDING {
-		binding, err := envelope.DecodeUserBinding(env.Payload)
-		if err != nil {
-			log.Debug("undecodable USER_BINDING payload", "remote", remote.String(), "error", err)
-			return bodies, false
-		}
-		bodies.binding = &binding
+	binding, ok := decodeOptionalBinding(remote, env)
+	if !ok {
+		return bodies, false
 	}
+	bodies.binding = binding
 	goodbyeAt, goodbyeOK := decodeRemoteGoodbyeBody(remote, env)
 	if !goodbyeOK {
 		return bodies, false
@@ -89,6 +86,29 @@ func decodeDatagramBodies(remote *net.UDPAddr, env *envelope.Envelope) (decodedB
 		bodies.goodbyeAt = goodbyeAt
 	}
 	return bodies, true
+}
+
+// decodeOptionalBinding decodes a USER_BINDING payload when the envelope
+// is of that type; nil otherwise. Reports false on a malformed payload.
+func decodeOptionalBinding(remote *net.UDPAddr, env *envelope.Envelope) (*envelope.UserBinding, bool) {
+	if env.Type != envelope.USER_BINDING {
+		return nil, true
+	}
+	binding, ok := decodeRemoteBinding(remote, env.Payload)
+	if !ok {
+		return nil, false
+	}
+	return &binding, true
+}
+
+// decodeRemoteBinding decodes a USER_BINDING payload, logging on failure.
+func decodeRemoteBinding(remote *net.UDPAddr, payload []byte) (envelope.UserBinding, bool) {
+	binding, err := envelope.DecodeUserBinding(payload)
+	if err != nil {
+		log.Debug("undecodable USER_BINDING payload", "remote", remote.String(), "error", err)
+		return envelope.UserBinding{}, false
+	}
+	return binding, true
 }
 
 func decodeRemoteHelloBody(remote *net.UDPAddr, env *envelope.Envelope) (envelope.HelloBody, bool) {

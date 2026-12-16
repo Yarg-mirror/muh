@@ -51,21 +51,29 @@ func registerAPIRoutes(mux *http.ServeMux, handler apiHandler) {
 
 // parseMessageQuery extracts limit, offset, and order from request
 // query parameters.
+// parsePositiveInt parses a non-empty, non-negative integer query value.
+func parsePositiveInt(text string) (int, bool) {
+	if text == "" {
+		return 0, false
+	}
+	parsed, err := strconv.Atoi(text)
+	if err != nil || parsed < 0 {
+		return 0, false
+	}
+	return parsed, true
+}
+
 func parseMessageQuery(r *http.Request) (limit, offset int, descending bool) {
 	query := r.URL.Query()
 	limit = defaultMessagesLimit
-	if limitText := query.Get("limit"); limitText != "" {
-		if parsedLimit, err := strconv.Atoi(limitText); err == nil && parsedLimit > 0 {
-			limit = parsedLimit
-		}
+	if parsedLimit, ok := parsePositiveInt(query.Get("limit")); ok {
+		limit = parsedLimit
 	}
 	if limit > maxMessagesLimit {
 		limit = maxMessagesLimit
 	}
-	if offsetText := query.Get("offset"); offsetText != "" {
-		if parsedOffset, err := strconv.Atoi(offsetText); err == nil && parsedOffset >= 0 {
-			offset = parsedOffset
-		}
+	if parsedOffset, ok := parsePositiveInt(query.Get("offset")); ok {
+		offset = parsedOffset
 	}
 	descending = query.Get("order") == "desc"
 	return

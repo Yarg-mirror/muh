@@ -232,10 +232,11 @@ func (s *Service) maybeOfferContact(remote *net.UDPAddr) {
 	if !stored {
 		return
 	}
-	if settled, err := s.settleUndeliverableOffer(contact, remote, true); settled || err != nil {
-		if err != nil {
-			log.Error("contact drop failed", "id", contact.ID, "error", err)
-		}
+	settled, err := s.settleUndeliverableOffer(contact, remote, true)
+	if err != nil {
+		log.Error("contact drop failed", "id", contact.ID, "error", err)
+	}
+	if settled || err != nil {
 		return
 	}
 	if pendingOfferState(contact.State) {

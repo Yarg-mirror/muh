@@ -69,11 +69,11 @@ func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort,
 		knownPeer.pubKey = ed25519.PublicKey(binding.TransportPub)
 	}
 
+	if !exists && len(s.peers) >= maxPeers {
+		log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
+		return false, false, false
+	}
 	if !exists {
-		if len(s.peers) >= maxPeers {
-			log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
-			return false, false, false
-		}
 		s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), remote.String(), ModeUnknown)
 		created = true
 	}

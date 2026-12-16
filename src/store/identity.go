@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -23,10 +24,10 @@ func (s *Store) GetIdentityRow() (IdentityRow, bool, error) {
 		SELECT version, pubkey, salt, nonce, ciphertext, iterations
 		FROM identity
 		WHERE id = 1`).Scan(&row.Version, &row.Pubkey, &row.Salt, &row.Nonce, &row.Ciphertext, &row.Iterations)
+	if errors.Is(err, sql.ErrNoRows) {
+		return IdentityRow{}, false, nil
+	}
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return IdentityRow{}, false, nil
-		}
 		return IdentityRow{}, false, fmt.Errorf("get identity row: %w", err)
 	}
 	return row, true, nil

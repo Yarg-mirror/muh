@@ -65,9 +65,7 @@ func advertiseUPnPMapping(udpServer *mesh.Server, mapping *upnp.Mapping) bool {
 	if err := udpServer.SetLockedAdvertise(mapping.ExternalEndpoint().String()); err != nil {
 		log.Warn("UPnP endpoint rejected",
 			"endpoint", mapping.ExternalEndpoint(), "error", err)
-		if err := mapping.Close(); err != nil {
-			log.Warn("failed to close UPnP mapping", "error", err)
-		}
+		closeUPnPMapping(mapping)
 		return false
 	}
 	return true

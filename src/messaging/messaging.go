@@ -101,15 +101,31 @@ func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg strin
 		env.SenderID = ownFingerprint
 	}
 	if snapshot.PubKey != nil {
-		if snapshot.UserID != "" {
-			if fp, err := identity.ParseFingerprintHex(snapshot.UserID); err == nil {
-				env.RecipientID = fp
-			}
-		} else {
-			env.RecipientID = identity.FingerprintOf(snapshot.PubKey)
-		}
+		env.RecipientID = peerRecipientID(snapshot)
 	}
 	return env
+}
+
+// boundFingerprint parses a bound user fingerprint hex, reporting whether
+// it is usable.
+func boundFingerprint(userID string) (identity.Fingerprint, bool) {
+	if userID == "" {
+		return identity.Fingerprint{}, false
+	}
+	fp, err := identity.ParseFingerprintHex(userID)
+	if err != nil {
+		return identity.Fingerprint{}, false
+	}
+	return fp, true
+}
+
+// peerRecipientID returns the recipient fingerprint for an address send:
+// the bound user fingerprint when known, else the transport fingerprint.
+func peerRecipientID(snapshot mesh.PeerSnapshot) identity.Fingerprint {
+	if fp, ok := boundFingerprint(snapshot.UserID); ok {
+		return fp
+	}
+	return identity.FingerprintOf(snapshot.PubKey)
 }
 
 // sendByFingerprint delivers a message to a contact identified by its

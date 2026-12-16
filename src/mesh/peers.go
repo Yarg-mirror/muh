@@ -243,22 +243,25 @@ func (s *Server) indexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 
 // unindexPeerLocked removes the mapping only when it still points at key.
 // Caller must hold s.mu.
+// deleteDirectoryEntryLocked removes the fingerprint of pubKey from the
+// directory when it still points to key.
+func deleteDirectoryEntryLocked(directory map[identity.Fingerprint]netip.AddrPort,
+	key netip.AddrPort, pubKey ed25519.PublicKey) {
+	if pubKey == nil {
+		return
+	}
+	fingerprint := identity.FingerprintOf(pubKey)
+	if directory[fingerprint] == key {
+		delete(directory, fingerprint)
+	}
+}
+
 func (s *Server) unindexPeerLocked(key netip.AddrPort, knownPeer *peer) {
 	if s.directory == nil {
 		return
 	}
-	if knownPeer.pubKey != nil {
-		fingerprint := identity.FingerprintOf(knownPeer.pubKey)
-		if s.directory[fingerprint] == key {
-			delete(s.directory, fingerprint)
-		}
-	}
-	if knownPeer.userPubKey != nil {
-		userFP := identity.FingerprintOf(knownPeer.userPubKey)
-		if s.directory[userFP] == key {
-			delete(s.directory, userFP)
-		}
-	}
+	deleteDirectoryEntryLocked(s.directory, key, knownPeer.pubKey)
+	deleteDirectoryEntryLocked(s.directory, key, knownPeer.userPubKey)
 }
 
 // registerNewPeerLocked inserts a new peer and increments the counter.
