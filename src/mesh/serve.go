@@ -151,7 +151,7 @@ func (s *Server) decodeAndValidate(remote *net.UDPAddr, data []byte) (*envelope.
 // admitDatagram gates an envelope: signature check, GOODBYE freshness
 // window, then peer admission. Reports whether it may be dispatched.
 func (s *Server) admitDatagram(remote *net.UDPAddr, env *envelope.Envelope, data []byte, bodies decodedBodies) bool {
-	if !s.verifyEnvelope(remote, env, data, bodies.hello) {
+	if !s.verifyEnvelope(remote, env, data, bodies) {
 		s.rejectUnverified(remote, env)
 		return false
 	}
