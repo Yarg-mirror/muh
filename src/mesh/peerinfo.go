@@ -51,6 +51,9 @@ func peerInfo(address string, peer *peer, includeLatency bool) PeerInfo {
 	if peer.pubKey != nil {
 		info.ID = fmt.Sprintf("%x", identity.FingerprintOf(peer.pubKey))
 	}
+	if peer.userPubKey != nil {
+		info.UserID = fmt.Sprintf("%x", identity.FingerprintOf(peer.userPubKey))
+	}
 	if includeLatency {
 		info.Latency = formatDuration(peer.rtt)
 	}

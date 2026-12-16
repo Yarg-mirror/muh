@@ -155,11 +155,10 @@ func (s *Service) UnblockContact(contactID string) error {
 // handshakeContact returns the stored contact authenticated by the
 // peer at remote, if any.
 func (s *Service) handshakeContact(remote *net.UDPAddr) (store.Contact, bool) {
-	publicKey, found := s.mesh.PubKeyByAddr(remote)
-	if !found {
+	contactID := s.peerFingerprint(remote)
+	if contactID == "" {
 		return store.Contact{}, false
 	}
-	contactID := mesh.FingerprintHex(publicKey)
 	contact, stored, err := s.contacts.GetContact(contactID)
 	if err != nil {
 		log.Error("contact lookup failed", "id", contactID, "error", err)
@@ -208,8 +207,12 @@ func (s *Service) dropPendingContact(contact store.Contact) error {
 	return nil
 }
 
-// ownFingerprint returns our hex fingerprint, or "" without identity.
+// ownFingerprint returns our hex fingerprint (user identity when locked
+// mode is active and unlocked, mesh transport otherwise), or "".
 func (s *Service) ownFingerprint() string {
+	if userFP := s.UserFingerprint(); userFP != "" {
+		return userFP
+	}
 	return s.mesh.OwnFingerprint()
 }
 
@@ -377,15 +380,44 @@ func (s *Service) handleContactOfferAck(remote *net.UDPAddr, env *envelope.Envel
 }
 
 func (s *Service) authenticatedOfferContact(remote *net.UDPAddr, publicKey []byte, kind string) (string, bool) {
-	learnedKey, found := s.mesh.PubKeyByAddr(remote)
-	if !found || !bytes.Equal(publicKey, []byte(learnedKey)) {
-		log.Debug(kind+" key mismatch", "remote", remote.String())
+	if !s.authenticatedOfferKey(remote, publicKey, kind) {
 		return "", false
 	}
 	if !s.hasContacts() {
 		return "", false
 	}
 	return mesh.FingerprintHex(ed25519.PublicKey(publicKey)), true
+}
+
+// authenticatedOfferKey vérifie que publicKey est la clé authentifiée du pair :
+// la clé utilisateur liée si le pair est bound, sinon la clé transport apprise.
+func (s *Service) authenticatedOfferKey(remote *net.UDPAddr, publicKey []byte, kind string) bool {
+	if len(publicKey) == ed25519.PublicKeySize {
+		if snapshot, known := s.mesh.PeerSnapshotByAddr(remote); known &&
+			snapshot.UserID != "" &&
+			mesh.FingerprintHex(ed25519.PublicKey(publicKey)) == snapshot.UserID {
+			return true
+		}
+	}
+	learnedKey, found := s.mesh.PubKeyByAddr(remote)
+	if !found || !bytes.Equal(publicKey, []byte(learnedKey)) {
+		log.Debug(kind+" key mismatch", "remote", remote.String())
+		return false
+	}
+	return true
+}
+
+// peerFingerprint returns the peer's user fingerprint when bound, else the
+// transport fingerprint of its learned key.
+func (s *Service) peerFingerprint(remote *net.UDPAddr) string {
+	if snapshot, known := s.mesh.PeerSnapshotByAddr(remote); known && snapshot.UserID != "" {
+		return snapshot.UserID
+	}
+	publicKey, found := s.mesh.PubKeyByAddr(remote)
+	if !found {
+		return ""
+	}
+	return mesh.FingerprintHex(publicKey)
 }
 
 func (s *Service) acceptConfirmedOffer(contact store.Contact, stored bool, offerNonce []byte) {

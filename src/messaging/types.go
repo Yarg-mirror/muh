@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Yarg-mirror/muh/src/envelope"
+	"github.com/Yarg-mirror/muh/src/identity"
 	"github.com/Yarg-mirror/muh/src/log"
 	"github.com/Yarg-mirror/muh/src/mesh"
 	"github.com/Yarg-mirror/muh/src/store"
@@ -115,17 +116,23 @@ func (s *Service) hasContacts() bool {
 
 // Service drives messages and contacts over a mesh server.
 type Service struct {
-	mesh          *mesh.Server
-	store         Store
-	contacts      ContactStore
-	mode          wiringMode
-	contactMu     sync.Mutex
-	offerSentAt   map[string]time.Time
-	refusedOffers map[refusedOfferKey]struct{}
-	retryMu       sync.Mutex
-	retries       map[string]*retryEntry
-	seqMu         sync.Mutex
-	seqs          map[string]uint64
+	mesh           *mesh.Server
+	store          Store
+	contacts       ContactStore
+	mode           wiringMode
+	contactMu      sync.Mutex
+	offerSentAt    map[string]time.Time
+	refusedOffers  map[refusedOfferKey]struct{}
+	retryMu        sync.Mutex
+	retries        map[string]*retryEntry
+	seqMu          sync.Mutex
+	seqs           map[string]uint64
+	userMu         sync.Mutex
+	userIdentity   *identity.Identity
+	lockedMode     bool
+	unlockAttempts int
+	lastAttempt    time.Time
+	identityStore  IdentityStore
 }
 
 // New builds the messaging service on meshSrv and installs its hooks.
@@ -145,12 +152,16 @@ func New(meshSrv *mesh.Server, messages Store, contacts ContactStore) *Service {
 		retries:       make(map[string]*retryEntry),
 		seqs:          make(map[string]uint64),
 	}
+	if idStore, ok := messages.(IdentityStore); ok {
+		service.identityStore = idStore
+	}
 	service.seedSeqs(messages, meshSrv.OwnFingerprint())
 	meshSrv.SetHooks(mesh.Hooks{
 		OnPeerLearned: service.peerLearned,
 		OnTick:        service.retryDue,
 		OnMessage:     service.dispatch,
 		OnReject:      service.peerRejected,
+		OnPeerBound:   service.peerBound,
 	})
 	return service
 }

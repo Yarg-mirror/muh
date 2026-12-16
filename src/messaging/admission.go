@@ -20,7 +20,9 @@ const limboMaxPerSender = 3
 // and only used when no key is learned (identity-less test harness).
 func (s *Service) senderIdentity(remote *net.UDPAddr, env *envelope.Envelope) (string, string, bool) {
 	senderID := ""
-	if publicKey, learned := s.mesh.PubKeyByAddr(remote); learned {
+	if snapshot, known := s.mesh.PeerSnapshotByAddr(remote); known && snapshot.UserID != "" {
+		senderID = snapshot.UserID
+	} else if publicKey, learned := s.mesh.PubKeyByAddr(remote); learned {
 		senderID = mesh.FingerprintHex(publicKey)
 	} else if !identity.Fingerprint(env.SenderID).IsZero() {
 		senderID = hex.EncodeToString(env.SenderID[:])
@@ -29,7 +31,7 @@ func (s *Service) senderIdentity(remote *net.UDPAddr, env *envelope.Envelope) (s
 		log.Warn("MSG without sender identity", "remote", remote.String())
 		return "", "", false
 	}
-	return senderID, s.mesh.OwnFingerprint(), true
+	return senderID, s.ownFingerprint(), true
 }
 
 // admitIncomingSender applies the admission policy: accepted contacts are

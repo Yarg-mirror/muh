@@ -53,7 +53,10 @@ func (s *Service) handleChangeNameAck(remote *net.UDPAddr, env *envelope.Envelop
 func (s *Service) authenticatedSenderFingerprint(remote *net.UDPAddr, env *envelope.Envelope) string {
 	sender := hex.EncodeToString(env.SenderID[:])
 	for _, peer := range s.mesh.PeerInfos() {
-		if peer.Address == remote.String() && peer.ID == sender {
+		if peer.Address != remote.String() {
+			continue
+		}
+		if peer.ID == sender || peer.UserID == sender {
 			return sender
 		}
 	}

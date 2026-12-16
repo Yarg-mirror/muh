@@ -150,6 +150,19 @@ func Generate() (*Identity, error) {
 	return &Identity{private: priv}, nil
 }
 
+// Seed retourne une copie du seed Ed25519 de 32 octets de l'identité.
+func (id *Identity) Seed() []byte {
+	seed := make([]byte, ed25519.SeedSize)
+	copy(seed, id.private.Seed())
+	return seed
+}
+
+// FromSeed reconstruit une identité depuis un seed Ed25519 de 32 octets
+// (contrepartie exportée de fromSeed pour le stockage en base).
+func FromSeed(seed []byte) (*Identity, error) {
+	return fromSeed(seed)
+}
+
 // fromSeed reconstruit une identité depuis un seed Ed25519 de 32 octets,
 // le format décodé depuis le fichier .key en base64.
 func fromSeed(seed []byte) (*Identity, error) {

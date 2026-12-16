@@ -12,6 +12,12 @@ import (
 )
 
 func (s *Service) handleMsg(remote *net.UDPAddr, env *envelope.Envelope, data []byte, ctx mesh.DispatchContext) {
+	if s.IsLocked() {
+		// Locked node: refuse the message so the sender keeps it pending
+		// (retryable, never terminal failed).
+		s.mesh.SendReject(remote, envelope.RejectUserUnauthenticated)
+		return
+	}
 	if !s.hasStore() {
 		// No storage: the message cannot be kept, so it is refused
 		// explicitly instead of being acknowledged and lost.

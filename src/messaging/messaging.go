@@ -96,7 +96,7 @@ func (s *Service) sendByAddress(server, msg string) error {
 // key fingerprints once the peer key is learned.
 func (s *Service) buildAddressMessage(snapshot mesh.PeerSnapshot, key, msg string) *envelope.Envelope {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(key), msg, s.addressSeq(snapshot))
-	ownFingerprint, ownOK := ownFingerprintBytes(s.mesh.OwnPublicKey())
+	ownFingerprint, ownOK := s.ownSenderFingerprint()
 	if snapshot.PubKey != nil && ownOK {
 		env.SenderID = ownFingerprint
 	}
@@ -128,7 +128,7 @@ func (s *Service) sendByFingerprint(fingerprint identity.Fingerprint, msg string
 
 func (s *Service) encodeFingerprintMessage(addr *net.UDPAddr, text string, fingerprint identity.Fingerprint, msg string) (*envelope.Envelope, []byte, error) {
 	env := s.buildMessageEnvelope(s.mesh.PeerLabel(addr.String()), msg, s.nextSeq(text))
-	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
+	if ownFingerprint, ok := s.ownSenderFingerprint(); ok {
 		env.SenderID = ownFingerprint
 	}
 	env.RecipientID = fingerprint
@@ -251,7 +251,7 @@ func (s *Service) dropOutgoingContactLocked(contactID string) {
 // the revival resend at the next handshake passes verification.
 func (s *Service) recordFailedSend(text string, fingerprint identity.Fingerprint, msg string) error {
 	env := s.buildMessageEnvelope(text, msg, s.nextSeq(text))
-	if ownFingerprint, ok := ownFingerprintBytes(s.mesh.OwnPublicKey()); ok {
+	if ownFingerprint, ok := s.ownSenderFingerprint(); ok {
 		env.SenderID = ownFingerprint
 	}
 	env.RecipientID = fingerprint
