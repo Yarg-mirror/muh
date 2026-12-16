@@ -176,3 +176,32 @@ func TestResolveLearnedContactIDUnboundFallback(t *testing.T) {
 		t.Fatalf("unbound resolve = %q, want transport-fp", got)
 	}
 }
+
+// Unlock sur un service déjà déverrouillé -> ErrInvalidContactState (409).
+func TestUnlockAlreadyUnlockedReturnsInvalidState(t *testing.T) {
+	srv, _ := newIdentityTestService(t)
+	unlockWithPassphrase(t, srv, "pw")
+	if err := srv.Unlock([]byte("pw"), false); !errors.Is(err, ErrInvalidContactState) {
+		t.Fatalf("Unlock while unlocked = %v, want ErrInvalidContactState", err)
+	}
+}
+
+// peerBound rejoue les messages en attente d'un contact accepté pour le
+// fingerprint utilisateur lié (OnPeerBound après redémarrage/déverrouillage).
+func TestPeerBoundReplaysPendingForBoundUser(t *testing.T) {
+	contactStore := openEmissionStore(t, "contacts.db")
+	conn := newFakeConn()
+	fake := &fakeStore{pending: []store.Message{validPendingMessage(t)}}
+	service := bareService(conn, fake, nil)
+	service.contacts = contactStore
+	service.mode = wiringFull
+	fingerprint := "00112233445566778899aabbccddeeff"
+	seedContact(t, contactStore, fingerprint, store.ContactStateAccepted)
+	remote := mustUDPAddr(t, "127.0.0.1:9301")
+
+	service.peerBound(remote, fingerprint)
+
+	if len(conn.writes) == 0 {
+		t.Fatal("peerBound did not replay pending messages for the bound user")
+	}
+}

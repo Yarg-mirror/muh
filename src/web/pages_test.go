@@ -198,6 +198,27 @@ func TestWebI18nTranslatesAllMessages(t *testing.T) {
 	}
 }
 
+func TestWebI18nUnlockKeys(t *testing.T) {
+	webServer, messageStore, _ := newTestServer(t)
+	defer messageStore.Close()
+	req := httptest.NewRequest(http.MethodGet, "/i18n.js", nil)
+	rec := httptest.NewRecorder()
+	webServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("i18n.js status: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, key := range []string{
+		`"chat.unlock_title"`, `"chat.unlock_create_title"`,
+		`"chat.unlock_passphrase"`, `"chat.unlock_button"`,
+		`"chat.unlock_failed"`, `"chat.unlock_no_passphrase"`,
+	} {
+		if !strings.Contains(body, key) {
+			t.Fatalf("i18n.js missing unlock key %s", key)
+		}
+	}
+}
+
 func TestWebSharedCSS(t *testing.T) {
 	webServer, messageStore, _ := newTestServer(t)
 	defer messageStore.Close()
