@@ -35,43 +35,52 @@ func (s *Server) handleUserBinding(remote *net.UDPAddr, env *envelope.Envelope, 
 
 	key := endpointKey(remote)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	knownPeer, ok := s.peers[key]
-
-	if ok && knownPeer.userPubKey != nil && !ed25519.PublicKey(binding.UserPub).Equal(knownPeer.userPubKey) {
-		log.Warn("contradictory binding for existing peer", "remote", remote.String())
+	rotated, created, ok := s.applyUserBindingLocked(remote, key, binding)
+	if !ok {
 		return
 	}
 
-	rotated := false
-	if ok && knownPeer.pubKey != nil && !ed25519.PublicKey(binding.TransportPub).Equal(knownPeer.pubKey) {
+	if rotated || created {
+		s.sendHello(remote, envelope.HELLO_ACK)
+		if s.hooks.OnPeerBound != nil {
+			s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
+		}
+	}
+}
+
+// applyUserBindingLocked applies a validated binding under s.mu.
+// Returns whether the peer was rotated/created and whether the state
+// change was accepted (ok=false means contradictory or slots full).
+func (s *Server) applyUserBindingLocked(remote *net.UDPAddr, key netip.AddrPort, binding envelope.UserBinding) (rotated, created, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	knownPeer, exists := s.peers[key]
+	if exists && knownPeer.userPubKey != nil && !ed25519.PublicKey(binding.UserPub).Equal(knownPeer.userPubKey) {
+		log.Warn("contradictory binding for existing peer", "remote", remote.String())
+		return false, false, false
+	}
+
+	if exists && knownPeer.pubKey != nil && !ed25519.PublicKey(binding.TransportPub).Equal(knownPeer.pubKey) {
 		rotated = true
 		s.unindexTransportFingerprintLocked(key, knownPeer)
 		knownPeer.pubKey = ed25519.PublicKey(binding.TransportPub)
-		s.indexUserFingerprintLocked(key, knownPeer)
 	}
 
-	if !ok {
-		if s.peerSlotsFull() {
+	if !exists {
+		if len(s.peers) >= maxPeers {
 			log.Warn("peer slots full, rejecting USER_BINDING", "remote", remote.String())
-			return
+			return false, false, false
 		}
-		s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), s.peerLabel(remote.String()), ModeUnknown)
+		s.createPeerLocked(remote, ed25519.PublicKey(binding.TransportPub), remote.String(), ModeUnknown)
+		created = true
 	}
 
 	peer := s.peers[key]
 	peer.userPubKey = ed25519.PublicKey(binding.UserPub)
 	s.indexUserFingerprintLocked(key, peer)
 	s.indexPeerLocked(key, peer)
-
-	if rotated || !ok {
-		s.sendHello(remote, envelope.HELLO_ACK)
-		if s.hooks.OnPeerBound != nil {
-			s.hooks.OnPeerBound(remote, FingerprintHex(binding.UserPub))
-		}
-	}
+	return rotated, created, true
 }
 
 // verifyUserBindingSignature checks the cryptographic validity of a USER_BINDING
@@ -95,24 +104,14 @@ func (s *Server) UserPublicKey() ed25519.PublicKey {
 	return s.userIdentity.PublicKey()
 }
 
-// UserPublicKeyByAddr returns the transport key of the peer at addr if linked,
-// otherwise nil and false.
+// UserPublicKeyByAddr returns the user's public key for the given peer
+// if linked, otherwise nil and false.
 func (s *Server) UserPublicKeyByAddr(remote *net.UDPAddr) (ed25519.PublicKey, bool) {
-	s.userMu.RLock()
-	defer s.userMu.RUnlock()
-	if s.userIdentity == nil {
+	pub := s.UserPublicKey()
+	if pub == nil {
 		return nil, false
 	}
-	return s.userPublicKey(), true
-}
-
-func (s *Server) userPublicKey() ed25519.PublicKey {
-	s.userMu.RLock()
-	defer s.userMu.RUnlock()
-	if s.userIdentity == nil {
-		return nil
-	}
-	return s.userIdentity.PublicKey()
+	return pub, true
 }
 
 // unindexTransportFingerprintLocked removes the old transport key directory
